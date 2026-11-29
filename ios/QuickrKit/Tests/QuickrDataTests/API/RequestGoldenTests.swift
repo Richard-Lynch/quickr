@@ -27,7 +27,7 @@ import Testing
     static let pushEndpoint = "https://web.push.apple.com/QGuQyavXutnMlB5k"
     /// The run of the timed v2 topic; its start event has the run's id (timers.md §3.2).
     static let runId = UUID(uuidString: "55555555-5555-4555-8555-000000000001")!
-    static let eventIds = (1...10).map { String(format: "66666666-6666-4666-8666-%012d", $0) }
+    static let eventIds = (1...11).map { String(format: "66666666-6666-4666-8666-%012d", $0) }
     static let device = RunEventInDTO.Device(apnsToken: apnsToken, liveActivity: false)
 
     static let directory = Fixtures.root.appendingPathComponent("requests", isDirectory: true)
@@ -280,6 +280,12 @@ import Testing
         runEvent(
             "remove",
             RunEventInDTO(id: eventIds[9], type: "remove", at: at("2026-03-05T08:09:30.5Z"), target: eventIds[3])),
+        // lap-move.md §3.2: on the finished run, a move of its lap 10 s earlier (a late merge).
+        runEvent(
+            "move",
+            RunEventInDTO(
+                id: eventIds[10], type: "move", at: at("2026-03-05T08:09:45Z"), target: eventIds[2],
+                to: at("2026-03-05T08:02:50.75Z"))),
         // Push
         Case(name: "createPushSubscription") { client in
             let json =

@@ -492,6 +492,8 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
     /// A reopen's or remove's target (timers2.md §7.1); nil for a reopen means "the current
     /// terminal".
     public var target: String?
+    /// A move's new instant for its target (lap-move.md §3.2); nil for every other type.
+    public var to: String?
     public var topicId: String?
     public var version: Int?
     public var answers: [String: WireAnswer?]?
@@ -517,8 +519,8 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
 
     public init(
         id: String, type: String, at: String, seg: Int? = nil, step: String? = nil, pauseId: String? = nil,
-        target: String? = nil, topicId: String? = nil, version: Int? = nil, answers: [String: WireAnswer?]? = nil,
-        notes: String? = nil,
+        target: String? = nil, to: String? = nil, topicId: String? = nil, version: Int? = nil,
+        answers: [String: WireAnswer?]? = nil, notes: String? = nil,
         meta: [String: String]? = nil, source: String? = nil, device: Device? = nil
     ) {
         self.id = id
@@ -528,6 +530,7 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
         self.step = step
         self.pauseId = pauseId
         self.target = target
+        self.to = to
         self.topicId = topicId
         self.version = version
         self.answers = answers
@@ -538,7 +541,7 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, type, at, seg, step, version, answers, notes, meta, source, device, target
+        case id, type, at, seg, step, version, answers, notes, meta, source, device, target, to
         case pauseId = "pause_id"
         case topicId = "topic_id"
     }
