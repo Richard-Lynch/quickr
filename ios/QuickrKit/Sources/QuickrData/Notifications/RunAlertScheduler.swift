@@ -216,10 +216,18 @@ public actor RunAlertScheduler {
             self.ledger = ledger
             if ledger != before { ledgerStore.save(ledger) }
         }
+        /// Codex r2: whether the request added as `id` has fired since `recordFired` (its time
+        /// passed while this pass awaited the centre): recorded then, and not added again.
+        func firedDuringThePass(_ id: String) -> Bool {
+            guard let fireAt = ledger.scheduled[id], fireAt <= now() else { return false }
+            ledger.scheduled[id] = nil
+            ledger.record([id])
+            return true
+        }
         let wanted = Dictionary(desired.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stale = pending.filter { wanted[$0.id] == nil }.map(\.id)
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
-        for id in stale { ledger.scheduled[id] = nil }
+        for id in stale where !firedDuringThePass(id) { ledger.scheduled[id] = nil }
         let current = Dictionary(pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for request in desired where !(current[request.id].map { Self.matches($0, request) } ?? false) {
             // M1-REVIEW P2-2: one that came due during the pass (planned ahead of `now`) was
@@ -227,7 +235,7 @@ public actor RunAlertScheduler {
             // The clock is read right before each add, as an earlier add may have suspended. Not a
             // window ahead of it: an alert planned less than a second out is still to schedule.
             // A pending one it would have replaced goes: its new time has passed.
-            if let fireAt = request.fireAt, fireAt <= now() {
+            if firedDuringThePass(request.id) || request.fireAt.map({ $0 <= now() }) == true {
                 if current[request.id] != nil {
                     center.removePendingNotificationRequests(withIdentifiers: [request.id])
                     ledger.scheduled[request.id] = nil
