@@ -207,10 +207,11 @@ describe('alertSchedule', () => {
     expect(alertSchedule([merged], at, new Set(fired)).due).toEqual([]);
   });
 
-  it('re-arms when the segment start moves (a removed lap reopens an earlier one)', () => {
+  it('re-arms when another segment opens in its place (a removed lap reopens an earlier one)', () => {
     const at = REST_AT + 30 * S;
     const fired = alertSchedule(sources, at, new Set()).due.flatMap(alertKeys);
-    const moved = { run: run([start, ev('l1', 'lap', REST_AT - S, { seg: 0 })]), timer: TIMER };
+    // Another opener (l0), not l1 moved: the fired record is by opener (lap-move.md §3.6).
+    const moved = { run: run([start, ev('l0', 'lap', REST_AT - S, { seg: 0 })]), timer: TIMER };
     expect(alertSchedule([moved], at - S, new Set(fired)).due.map((a) => a.key)).toEqual(['half']);
   });
 
@@ -274,5 +275,48 @@ describe('backdated taps', () => {
     expect(alertFloor(resumed, TIMER, NOW + 5 * S)).toBe(REST_AT + 40 * S);
     // An untyped lap (no alerts): none.
     expect(alertFloor(run([start]), TIMER, NOW)).toBeNull();
+  });
+});
+
+// lap-move.md §3.6: a fired alert is remembered by (run, opener, key), so a move of the open
+// segment's start can't fire it twice, and a move earlier records what is now past.
+describe('move-proof fired record', () => {
+  const move = (id: string, at: number, to: number) => ev(id, 'move', at, { target: 'l1', to });
+
+  it('a later move of the open segment’s start doesn’t re-fire an alert that fired', () => {
+    const at = REST_AT + 30 * S;
+    const before = [{ run: run([start, lap]), timer: TIMER }];
+    const fired = alertSchedule(before, at, new Set()).due.flatMap(alertKeys);
+    expect(fired).toEqual(['r1.l1.half']);
+    // Rest 1's start moved 10 s later: Half way's instant is now REST_AT + 40 s.
+    const moved = run([start, lap, move('m1', at + S, REST_AT + 10 * S)]);
+    expect(moved.state.open?.started_at).toBe(REST_AT + 10 * S);
+    const src = [{ run: moved, timer: TIMER }];
+    expect(alertSchedule(src, REST_AT + 40 * S, new Set(fired)).due).toEqual([]);
+    // Without the record it would fire again: the record is what holds it.
+    expect(alertSchedule(src, REST_AT + 40 * S, new Set()).due.map((a) => a.key)).toEqual(['half']);
+  });
+
+  it('moving it earlier marks the alerts now at or before the confirm as fired', () => {
+    // At REST_AT + 28 s nothing has fired; Rest 1's start moves 4 s earlier (to T0 + 1 s), so
+    // Half way is at T0 + 31 s: 2 s past, inside the 30 s catch-up.
+    const now = REST_AT + 28 * S;
+    const moved = run([start, lap, move('m1', now, REST_AT - 4 * S)]);
+    const src = [{ run: moved, timer: TIMER }];
+    expect(alertSchedule(src, now, new Set()).due.map((a) => a.key)).toEqual(['half']);
+    const past = pastAlerts(moved, TIMER, now);
+    expect(past.flatMap(alertKeys)).toEqual(['r1.l1.half']);
+    const after = alertSchedule(src, now, new Set(past.flatMap(alertKeys)));
+    expect(after.due).toEqual([]);
+    expect(after.next?.key).toBe('done');
+  });
+
+  it('segment 0 is known by the run’s start', () => {
+    const plan = planAlerts(
+      run([start], { steps: [{ key: 's', label: 'S', alerts: TIMER.laps?.[1]?.alerts ?? [] }] }),
+      { steps: [{ key: 's', label: 'S', alerts: TIMER.laps?.[1]?.alerts ?? [] }] },
+      T0,
+    );
+    expect(plan.flatMap(alertKeys)).toEqual(['r1.start.half', 'r1.start.done']);
   });
 });

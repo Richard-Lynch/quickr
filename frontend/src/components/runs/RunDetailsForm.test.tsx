@@ -18,6 +18,7 @@ describe('RunDetailsForm', () => {
       busy: false,
       start: vi.fn(),
       tap: vi.fn(),
+      move: vi.fn(),
       // The Problem body, as `useRunActions` throws it for the form.
       finish: vi.fn(() => {
         const body: unknown = problem;

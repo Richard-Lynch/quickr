@@ -19,7 +19,8 @@ export type RunEventType =
   | 'finish'
   | 'discard'
   | 'reopen'
-  | 'remove';
+  | 'remove'
+  | 'move';
 
 export const RUN_EVENT_TYPES: readonly RunEventType[] = [
   'start',
@@ -33,7 +34,11 @@ export const RUN_EVENT_TYPES: readonly RunEventType[] = [
   'discard',
   'reopen',
   'remove',
+  'move',
 ];
+
+/** What a `move` may name (lap-move.md §3.3): a boundary's opener or a user pause edge. */
+export const MOVE_TARGET_TYPES: readonly RunEventType[] = ['next', 'lap', 'pause', 'resume'];
 
 export type VoidReason =
   | 'merged'
@@ -50,7 +55,8 @@ export type VoidReason =
   | 'reverted'
   | 'not_stopped'
   | 'deleted'
-  | 'no_target';
+  | 'no_target'
+  | 'out_of_range';
 
 /** The void reasons the server decides outside the fold (§4.4), for `Frozen`. */
 export type FrozenReason = 'run_edited' | 'entry_deleted' | 'already_closed';
@@ -106,8 +112,10 @@ export interface FoldTimer {
 
 /**
  * One stored tap (§3.2). `seg` is set for next, lap and skip, `step` for skip, `pause_id`
- * for resume, `target` for reopen (a stop's id) and remove (a pause's, lap's or reopened
- * stop's id) (timers2.md §3.4). `target` may be left out on the other types.
+ * for resume, `target` for reopen (a stop's id), remove (a pause's, lap's or reopened
+ * stop's id) (timers2.md §3.4) and move (a next, lap, pause or resume id), `to` for move
+ * only: the boundary's new instant, epoch ms (lap-move.md §3.2). `target` and `to` may be
+ * left out on the other types.
  */
 export interface RunEvent {
   id: string;
@@ -117,9 +125,11 @@ export interface RunEvent {
   step: string | null;
   pause_id: string | null;
   target?: string | null;
+  to?: number | null;
 }
-export interface RunEventWire extends Omit<RunEvent, 'at'> {
+export interface RunEventWire extends Omit<RunEvent, 'at' | 'to'> {
   at: string;
+  to?: string | null;
 }
 
 /** Events from arrival index `after` on are void with `reason` and not folded (§4.4). */
@@ -134,15 +144,19 @@ export interface Effect {
 }
 
 /**
- * `id` is the `pause` event's id (a gap pause carries its stop's id); null on a pre-v2
- * stored timing and after an edit (timers2.md §3.3). On the wire, `start_id`/`end_id` are
- * fold v5's edge provenance (lap-move.md §3.2); this fold (v4) doesn't compute them yet and
- * writes them null (lap-move B4 ports fold v5).
+ * `id` is the pause's owner at its end: the `pause` event's id, or a gap's stop id (a gap
+ * pause, or a user pause a gap took over); null on a pre-v2 stored timing and after an edit
+ * (timers2.md §3.3). `start_id` and `end_id` are the edges' provenance (fold v5,
+ * lap-move.md §3.2, §3.3): the user `pause` that began it (null when a gap began it) and the
+ * user `resume` that ended it (null when a gap resume or the stop ended it); both null on a
+ * pre-v5 stored timing and after an edit. Only an edge with a provenance id is movable.
  */
 export interface Pause {
   start: number;
   end: number;
   id: string | null;
+  start_id: string | null;
+  end_id: string | null;
 }
 export interface PauseWire {
   start: string;
@@ -219,6 +233,14 @@ export interface RunState {
    * from the events ({@link openReopen} in `fold.ts`).
    */
   reopen_id?: string | null;
+  /**
+   * Not on the wire: the id (lowercase) of the event that opened the open segment, a next or
+   * a lap; null for segment 0 (the run's start) and while the run isn't open. Absent when not
+   * known. The move-proof key of a fired alert (lap-move.md §3.6): a move retimes the segment
+   * but never changes its opener. The fold sets it; for the server's state the local view
+   * derives it from the events ({@link openOpener} in `fold.ts`).
+   */
+  open_event_id?: string | null;
 }
 export interface RunStateWire {
   status: RunStatus;

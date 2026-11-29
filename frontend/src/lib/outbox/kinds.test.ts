@@ -208,3 +208,44 @@ describe('run.event reopen and remove requests (G2)', () => {
     });
   });
 });
+
+describe('run.event move (lap-move.md §3.5)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+  const kind = OUTBOX_KINDS[RUN_EVENT]!;
+  const start = runItem('start', { id: 'r1', run: 'r1', at: T0 });
+  const lap = runItem('lap', { id: 'l1', run: 'r1', at: T0 + 60_000, seg: 0 });
+  const move = (id: string, at: number, target = 'L1') =>
+    runItem('move', { id, run: 'r1', at, target, to: T0 + 30_000 });
+
+  it('sends target and to', () => {
+    expect(kind.toRequest(move('m1', T0 + 90_000)).body).toEqual({
+      type: 'move',
+      at: '2026-10-24T08:01:30Z',
+      target: 'L1',
+      to: '2026-10-24T08:00:30Z',
+      id: 'm1',
+    });
+  });
+
+  it('move-waits-for-target: waits for the pending lap it names, not a failed one', () => {
+    const m = move('m1', T0 + 90_000);
+    expect(kind.waitsFor?.(m, [start, lap, m])).toEqual(['r1', 'l1']);
+    expect(kind.waitsFor?.(m, [start, { ...lap, status: 'failed' }, m])).toEqual(['r1']);
+    // A target already sent (not queued) holds nothing.
+    expect(kind.waitsFor?.(m, [m])).toEqual(['r1']);
+  });
+
+  it('waits for a pending reopen of the run enqueued before it', () => {
+    const reopen = runItem('reopen', { id: 'o1', run: 'r1', at: T0 + 80_000, target: 's1' });
+    const m = move('m1', T0 + 90_000);
+    expect(kind.waitsFor?.(m, [reopen, m])).toEqual(['r1', 'o1']);
+  });
+
+  it('two quick moves of one lap both go: no coalescing, no wait on each other', () => {
+    const m1 = move('m1', T0 + 90_000);
+    const m2 = move('m2', T0 + 90_001);
+    expect(kind.coalesces?.(m1)).toBe(false);
+    expect(kind.coalesce?.(m2, [m1, m2])).toBeUndefined();
+    expect(kind.waitsFor?.(m2, [m1, m2])).toEqual(['r1']);
+  });
+});

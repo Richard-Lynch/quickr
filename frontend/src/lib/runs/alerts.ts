@@ -8,6 +8,11 @@
  * The PWA fires only while the page is open: a background tab's timers are frozen or late,
  * so `RunAlerts.tsx` recomputes on return and fires what is at most {@link LATE_DROP_MS}
  * late; an older one is dropped (a missed alert, not a late one).
+ *
+ * A fired alert is remembered by `(run, opener event id, alert key)` (lap-move.md §3.6), not
+ * by the segment's start: a move retimes the open segment but keeps its opener, so moving its
+ * start later can't fire an alert again, and a move earlier records the alerts now at or
+ * before the confirm instant as fired ({@link pastAlerts}).
  */
 import type { LapType, RunState, TimerAlert, TimerStep } from './types';
 
@@ -25,7 +30,7 @@ export interface AlertRun {
   id: string;
   /** Other ids of the run (a merged run's), so an alert fired under one isn't refired. */
   aliases?: readonly string[] | undefined;
-  state: Pick<RunState, 'open' | 'paused_since' | 'pauses'>;
+  state: Pick<RunState, 'open' | 'paused_since' | 'pauses' | 'open_event_id'>;
 }
 
 export interface PlannedAlert {
@@ -40,8 +45,15 @@ export interface PlannedAlert {
   segment: string;
   /** When it fires, epoch ms on the server's clock. */
   at: number;
-  /** The open segment's start: a moved start (an edit, a removed lap) re-arms the alert. */
+  /** The open segment's start. */
   seg_started_at: number;
+  /**
+   * What the open segment is known by in the fired record ({@link alertKeys}): its opener's
+   * event id, `start` for segment 0 (lap-move.md §3.6). A move keeps it (no re-fire); a removed
+   * lap reopens an earlier segment, another opener (re-armed). `seg{index}@{start}` when the
+   * opener isn't known here.
+   */
+  opener: string;
   /** The run's other ids (aliases), for {@link alertKeys}. */
   aliases: readonly string[];
 }
@@ -78,6 +90,13 @@ function segmentPlan(
   );
   const runId = run.id.toLowerCase();
   const aliases = (run.aliases ?? []).map((a) => a.toLowerCase());
+  const known = run.state.open_event_id;
+  const opener =
+    open.index === 0
+      ? 'start'
+      : known != null
+        ? known.toLowerCase()
+        : `seg${String(open.index)}@${String(open.started_at)}`;
   return segmentAlerts(timer, open)
     .flatMap((alert, index) => {
       // An alert at the segment's start (`at_ms` 0, e.g. `0s` or `t-t`) never fires, as iOS
@@ -95,6 +114,7 @@ function segmentPlan(
       segment: open.label,
       at,
       seg_started_at: open.started_at,
+      opener,
       aliases,
     }));
 }
@@ -132,7 +152,10 @@ export function pastAlerts(
       : {
           ...run.state,
           paused_since: null,
-          pauses: [...pauses, { start: since, end: Math.max(since, until), id: null }],
+          pauses: [
+            ...pauses,
+            { start: since, end: Math.max(since, until), id: null, start_id: null, end_id: null },
+          ],
         };
   return segmentPlan({ ...run, state }, timer, until).filter((a) => a.at <= until);
 }
@@ -161,14 +184,11 @@ export function nextAlert(
 }
 
 /**
- * The keys an alert is remembered by once fired: one per id of its run (aliases too), each
- * with its segment's start.
+ * The keys an alert is remembered by once fired: `{run}.{opener}.{alert key}`, one per id of
+ * its run (aliases too). The opener, not the segment's start (lap-move.md §3.6): move-proof.
  */
 export function alertKeys(alert: PlannedAlert): string[] {
-  const rest = alert.id.slice(alert.run_id.length);
-  return [alert.run_id, ...alert.aliases].map(
-    (id) => `${id}${rest}@${String(alert.seg_started_at)}`,
-  );
+  return [alert.run_id, ...alert.aliases].map((id) => `${id}.${alert.opener}.${alert.key}`);
 }
 
 export interface AlertSchedule {

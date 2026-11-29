@@ -17,6 +17,7 @@ import {
   fold,
   lapTyping,
   MAX_RUN_MS,
+  openOpener,
   openReopen,
   overlap,
   projectTiming,
@@ -115,6 +116,7 @@ function queuedEvent(item: QueuedRunEvent): RunEvent {
     step: e.step ?? null,
     pause_id: e.pause_id == null ? null : lc(e.pause_id),
     target: e.target == null ? null : lc(e.target),
+    ...(e.to != null ? { to: parseInstant(e.to) } : {}),
   };
 }
 
@@ -127,16 +129,22 @@ function serverEvent(e: RunOut['events'][number]): RunEvent {
     step: e.step,
     pause_id: e.pause_id == null ? null : lc(e.pause_id),
     target: e.target == null ? null : lc(e.target),
+    to: e.to,
   });
 }
 
 const applied = (state: RunState, id: string) => state.effects[lc(id)]?.effect === 'applied';
 
-/** The server's state, with the open reopen its events show (`RunState.reopen_id`). */
+/**
+ * The server's state, with the open reopen its events show (`RunState.reopen_id`) and the
+ * open segment's opener (`RunState.open_event_id`).
+ */
 function serverState(server: RunOut): RunState {
   const state = stateFromWire(server.state);
-  const reopenId = openReopen(server.events.map(serverEvent), state.effects, state.status);
-  return reopenId === null ? state : { ...state, reopen_id: reopenId };
+  const events = server.events.map(serverEvent);
+  const reopenId = openReopen(events, state.effects, state.status);
+  const withOpener = { ...state, open_event_id: openOpener(events, state.effects, state.open) };
+  return reopenId === null ? withOpener : { ...withOpener, reopen_id: reopenId };
 }
 
 /** The run's events of `type` that the state applied. */
@@ -256,10 +264,21 @@ function reopenState(
       started_at: last.started_at,
       lap_type: last.lap_type,
     },
+    open_event_id: last.event_id === null ? null : lc(last.event_id),
     next_step: steps?.find((x) => !done.has(x.key))?.key ?? null,
     paused_since: null,
     segments,
-    pauses: [...state.pauses, { start: state.ended_at, end: reopen.at, id: state.terminal_id }],
+    // The gap pause: a gap began it and a gap resume ends it, so neither edge is movable.
+    pauses: [
+      ...state.pauses,
+      {
+        start: state.ended_at,
+        end: reopen.at,
+        id: state.terminal_id,
+        start_id: null,
+        end_id: null,
+      },
+    ],
     effects: { ...state.effects, [reopen.id]: { effect: 'applied', reason: null } },
     terminal_id: null,
     next_lap_type: laps?.length
@@ -311,10 +330,14 @@ function overlay(
     next_lap_type: nextLapType,
     terminal_id: terminalId,
   } = base;
-  // The event that opened the open segment: the start's for the first, else not known here
-  // for the server's (its state doesn't name it), and this device's lap for one it opened.
+  // The event that opened the open segment: the start's for the first, the server's opener
+  // as its events show it (`open_event_id`), and this device's lap for one it opened.
   let opener: [string | null, OpenedBy | null] =
-    base.open?.index === 0 ? [null, 'start'] : [null, null];
+    base.open?.index === 0
+      ? [null, 'start']
+      : base.open_event_id != null
+        ? [base.open_event_id, null]
+        : [null, null];
   // The server's open pause, which a resume must name: the applied pause that began it.
   let pauseId: string | null = null;
   if (pausedSince !== null) {
@@ -378,7 +401,7 @@ function overlay(
     if (e.pause_id !== pauseId) return 'stale';
     // A resume before its pause began would make a negative pause.
     if (e.at < pausedSince) return 'stale';
-    pauses.push({ start: pausedSince, end: e.at, id: pauseId });
+    pauses.push({ start: pausedSince, end: e.at, id: pauseId, start_id: pauseId, end_id: e.id });
     pausedSince = null;
     pauseId = null;
     status = 'running';
@@ -411,7 +434,14 @@ function overlay(
   for (const e of rest) decide(e, inRange(e) ?? apply(e));
   if (terminal !== null && open !== null) {
     if (terminal.type === 'stop') {
-      if (pausedSince !== null) pauses.push({ start: pausedSince, end: terminal.at, id: pauseId });
+      if (pausedSince !== null)
+        pauses.push({
+          start: pausedSince,
+          end: terminal.at,
+          id: pauseId,
+          start_id: pauseId,
+          end_id: null,
+        });
       pausedSince = null;
       close(open, terminal.at);
       endedAt = terminal.at;
@@ -437,6 +467,7 @@ function overlay(
     terminal_id: terminalId,
     next_lap_type: nextLapType,
     lap_count: segments.filter((x) => x.kind === 'lap').length,
+    open_event_id: open === null ? null : opener[0],
     // A close here (stop or discard) ends the reopen transaction.
     reopen_id: open === null ? null : (base.reopen_id ?? null),
   };
@@ -735,34 +766,117 @@ export function hiddenEntryIds(runs: readonly LocalRun[]): ReadonlySet<string> {
 }
 
 /**
- * An entry's timing with this device's pending `remove`s of its run applied (timers2.md
- * §5.3, A14): a removed pause's time becomes active, a removed lap boundary joins its
- * segment to the previous one and later laps renumber (and so flip type, §3.2). `pending`
- * marks it until the ack, when the server's entry (its revision bumped) replaces it; the
- * entry's revision is unchanged here. A remove whose target isn't in the timing changes
- * nothing (the server answers `no_target`).
+ * This device's pending `run.event` items of run `runId` (lowercase) as events, in outbox
+ * order: what a move's windows and an entry's projection fold after the fetched run's events
+ * (lap-move.md §3.5).
+ */
+export function queuedEventsOf(items: readonly OutboxItem[], runId: string): RunEvent[] {
+  const id = lc(runId);
+  return items
+    .filter(isRunEvent)
+    .filter((i) => i.status === 'pending' && lc(i.payload.run_id) === id)
+    .sort(outboxOrder)
+    .map(queuedEvent);
+}
+
+/**
+ * `timing` with its boundaries and pause edges at the instants of `state` (a fold of the
+ * same run with moves applied, lap-move.md §3.3): the labels, kinds, steps, lap types and ids
+ * stay the timing's (a move never changes them), each segment's paused time is recomputed.
+ * Null when `state` doesn't line up with the timing (another structure: the fetched events
+ * are older or newer than the entry), so the caller keeps the timing as it is.
+ */
+function retimed(timing: Timing, state: RunState): Timing | null {
+  if (state.status !== 'stopped' || state.ended_at !== timing.ended_at) return null;
+  if (state.segments.length !== timing.segments.length) return null;
+  if (state.pauses.length !== timing.pauses.length) return null;
+  const sameId = (a: string | null, b: string | null) =>
+    a === null || b === null || lc(a) === lc(b);
+  const lined = state.segments.every((x, i) =>
+    sameId(x.event_id, timing.segments[i]?.event_id ?? null),
+  );
+  if (!lined || !state.pauses.every((p, i) => sameId(p.id, timing.pauses[i]?.id ?? null)))
+    return null;
+  const pauses = state.pauses.map((p, i) => ({
+    ...(timing.pauses[i] ?? p),
+    start: p.start,
+    end: p.end,
+  }));
+  const segments = timing.segments.map((x, i) => {
+    const folded = state.segments[i] ?? x;
+    const paused = overlap(folded.started_at, folded.ended_at, pauses);
+    return {
+      ...x,
+      started_at: folded.started_at,
+      ended_at: folded.ended_at,
+      paused_ms: paused,
+      active_ms: folded.ended_at - folded.started_at - paused,
+    };
+  });
+  const paused = pauses.reduce((sum, p) => sum + p.end - p.start, 0);
+  return {
+    ...timing,
+    paused_ms: paused,
+    active_ms: timing.ended_at - timing.started_at - paused,
+    segments,
+    pauses,
+  };
+}
+
+/**
+ * An entry's timing with this device's pending `remove`s and `move`s of its run applied
+ * (timers2.md §5.3, A14; lap-move.md §3.5): a removed pause's time becomes active, a removed
+ * lap boundary joins its segment to the previous one and later laps renumber (and so flip
+ * type, §3.2); a moved boundary or pause edge takes its new instant, from a local fold v5 of
+ * the run's `fetched` events (`getRun`) and the queued moves. `pending` marks it until the
+ * ack, when the server's entry (its revision bumped) replaces it; the entry's revision is
+ * unchanged here. A remove whose target isn't in the timing changes nothing (the server
+ * answers `no_target`); a move without the fetched events changes nothing but the mark.
  */
 export function projectedEntryTiming(
   entry: { id: string; timing: Timing },
   items: readonly OutboxItem[],
+  fetched?: Pick<RunOut, 'events'> | null,
 ): { timing: Timing; pending: boolean } {
   const id = lc(entry.id);
-  const removes = items
+  const ofRun = items
     .filter(isRunEvent)
     .filter(
       (i) =>
         i.status === 'pending' &&
-        i.payload.event.type === 'remove' &&
+        (i.payload.event.type === 'remove' || i.payload.event.type === 'move') &&
         i.payload.event.target != null &&
         lc(i.payload.run_id) === id,
     )
     .sort(outboxOrder);
+  const removes = ofRun.filter((i) => i.payload.event.type === 'remove');
+  const moves = ofRun.filter((i) => i.payload.event.type === 'move');
   let timing = entry.timing;
+  // lap-move.md §3.5: the queued moves, by a local fold v5 of the run's fetched events and
+  // the moves (the timer doesn't matter to the instants). Without the events (or when they
+  // don't line up with the entry), the times stay and only the pending mark shows.
+  if (moves.length > 0 && fetched) {
+    try {
+      const events = [...fetched.events.map(serverEvent), ...moves.map(queuedEvent)];
+      timing = retimed(timing, fold(id, { steps: [], laps: [] }, events)) ?? timing;
+    } catch (err) {
+      console.error('[runs] could not project the queued moves', err);
+    }
+  }
+  // Then the removes: a removed boundary goes whether or not it was moved (removal wins).
   for (const item of removes) {
     const laps = item.payload.laps ?? null;
     timing = removeFromTiming(timing, lc(item.payload.event.target ?? ''), laps, item.payload.gap);
   }
-  return { timing, pending: removes.length > 0 };
+  return { timing, pending: ofRun.length > 0 };
+}
+
+/**
+ * Whether this device has a `move` of run `runId` queued (pending): Edit times holds back
+ * meanwhile, as for a remove (lap-move.md §3.5; saving times would void it `run_edited`).
+ */
+export function hasQueuedMove(items: readonly OutboxItem[], runId: string): boolean {
+  return queuedEventsOf(items, runId).some((e) => e.type === 'move');
 }
 
 /**

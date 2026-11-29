@@ -1,7 +1,7 @@
 /**
  * TS/Python parity for the run fold: every case in shared/fixtures/run-fold-vectors.json
- * (generated from backend/app/services/run_fold.py by `make vectors`; fold v4,
- * timers2.md §3) must give the same state, effects and timing here, and every stored
+ * (generated from backend/app/services/run_fold.py by `make vectors`; fold v5,
+ * timers2.md §3, lap-move.md §3.3) must give the same state, effects and timing here, and every stored
  * timing in its `timings` section must decode to the served one. Instants are parsed to
  * integer milliseconds.
  */
@@ -62,8 +62,8 @@ function timer(c: Case): FoldTimer {
 }
 
 describe('run fold vectors (shared with the backend and iOS)', () => {
-  it('is fold v4, with cases with unique names, and the same limit', () => {
-    expect(vectors.meta.generator_version).toBe(4);
+  it('is fold v5, with cases with unique names, and the same limit', () => {
+    expect(vectors.meta.generator_version).toBe(5);
     expect(vectors.cases.length).toBeGreaterThanOrEqual(90);
     const names = [...vectors.cases, ...vectors.timings].map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);

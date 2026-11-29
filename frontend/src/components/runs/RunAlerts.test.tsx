@@ -289,7 +289,7 @@ describe('RunAlerts', () => {
     mount(source([start, lap]));
     advance(10 * S);
     // The other tab fires "Half way" first and records it.
-    localStorage.setItem(FIRED_ALERTS_KEY, JSON.stringify([`r1.1.half@${String(REST_AT)}`]));
+    localStorage.setItem(FIRED_ALERTS_KEY, JSON.stringify(['r1.l1.half']));
     advance(20 * S);
     expect(toastShown('Half way · Rest 1')).toBe(false);
     expect(vibrate).not.toHaveBeenCalled();
@@ -297,7 +297,8 @@ describe('RunAlerts', () => {
     advance(30 * S);
     expect(toastShown('Done · Rest 1')).toBe(true);
     const stored = JSON.parse(localStorage.getItem(FIRED_ALERTS_KEY) ?? '[]') as string[];
-    expect(stored).toContain(`r1.1.done@${String(REST_AT)}`);
+    // Keyed by the segment's opener (lap-move.md §3.6), not its start.
+    expect(stored).toContain('r1.l1.done');
   });
 
   it('claims an alert under the cross-tab lock where Web Locks exist (P3-7)', async () => {

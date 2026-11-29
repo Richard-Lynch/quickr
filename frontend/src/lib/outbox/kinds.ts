@@ -156,7 +156,8 @@ const runEvent: OutboxKind<RunEventPayload> = {
    *
    * timers2.md §5.5: a reopen or remove also waits for the pending item whose id is its
    * `target`, and any event of the run enqueued after a pending reopen waits for that
-   * reopen (A7). A reopen also waits for its run's pending finishes enqueued before it, so a
+   * reopen (A7). A move (lap-move.md §3.5) waits for its target and a pending reopen alike;
+   * moves never coalesce (two quick moves of one lap both go, in arrival order). A reopen also waits for its run's pending finishes enqueued before it, so a
    * retrying finish isn't overtaken (and refused with `run_open`). Failed items hold none of
    * them.
    *
@@ -195,7 +196,12 @@ const runEvent: OutboxKind<RunEventPayload> = {
     }
     // timers2.md §5.5: a reopen or remove waits for the queued item it names (its stop, or
     // the pause or lap it removes), while pending; a failed one holds nothing (no_target).
-    if ((event.type === 'reopen' || event.type === 'remove') && event.target != null) {
+    // lap-move.md §3.5: so does a move (the lap, next, pause or resume it retimes): sent
+    // first, the server would void it `no_target` for good.
+    if (
+      (event.type === 'reopen' || event.type === 'remove' || event.type === 'move') &&
+      event.target != null
+    ) {
       const target = lc(event.target);
       const named = queue.find((i) => lc(i.id) === target && pendingOfRun(i));
       if (named) deps.push(named.id);

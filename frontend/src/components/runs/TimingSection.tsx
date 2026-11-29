@@ -13,7 +13,7 @@ import { useOutbox } from '../../lib/outbox/useOutbox';
 import { tapRun, type EntryRef, type RunContext } from '../../lib/runs/actions';
 import { timingFromWire, timingToWire } from '../../lib/runs/fold';
 import { fmtDuration } from '../../lib/runs/format';
-import { isOpen, projectedEntryTiming } from '../../lib/runs/localView';
+import { hasQueuedMove, isOpen, projectedEntryTiming } from '../../lib/runs/localView';
 import { resumableFromDetail } from './model';
 import type { LapType } from '../../lib/runs/types';
 import { useRuns } from '../../lib/runs/useRuns';
@@ -23,6 +23,7 @@ import { Icon } from '../ui/Icon';
 import { ConfirmSheet, Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
 import { TimingEditor } from './TimingEditor';
+import { useEntryRun } from './useMoves';
 import { timingFieldOf, type FieldErrors } from './timingEdit';
 
 interface Props {
@@ -67,10 +68,13 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   const { runs, deps, loaded: runsLoaded } = useRuns();
   const navigate = useNavigate();
   // A14: this device's queued removes of the run, applied to the entry's timing until the
-  // ack replaces the entry (revision unchanged here, a pending mark meanwhile).
+  // ack replaces the entry (revision unchanged here, a pending mark meanwhile). Its queued
+  // moves too (lap-move.md §3.5), by a local fold of the run's fetched events.
+  const fetched = useEntryRun(entry);
   const projected = useMemo(
-    () => projectedEntryTiming({ id: entry.id, timing: timingFromWire(entry.timing) }, items),
-    [entry.id, entry.timing, items],
+    () =>
+      projectedEntryTiming({ id: entry.id, timing: timingFromWire(entry.timing) }, items, fetched),
+    [entry.id, entry.timing, items, fetched],
   );
   const pending = projected.pending;
   const timing: Timing = pending
@@ -127,9 +131,14 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   const save = async (edit: TimingEdit) => {
     if (!opened) return;
     if (pending) {
-      // A remove queued since the form opened (here or in another tab): saving now would
-      // mark the run edited and void it (timers2.md §3.6).
-      setServer({ errors: {}, message: 'A removal is waiting to sync. Save once it has.' });
+      // A remove or move queued since the form opened (here or in another tab): saving now
+      // would mark the run edited and void it (timers2.md §3.6, lap-move.md §3.5).
+      setServer({
+        errors: {},
+        message: hasQueuedMove(items, entry.id)
+          ? 'A change is waiting to sync. Save once it has.'
+          : 'A removal is waiting to sync. Save once it has.',
+      });
       return;
     }
     try {
@@ -291,7 +300,13 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
         <Button
           icon={<Icon name="clock" />}
           disabled={pending}
-          title={pending ? 'Waiting for a removal to sync' : undefined}
+          title={
+            pending
+              ? hasQueuedMove(items, entry.id)
+                ? 'Waiting for a change to sync'
+                : 'Waiting for a removal to sync'
+              : undefined
+          }
           data-testid="entry-timing-edit"
           onClick={() => open(entry.revision, entry.timing)}
         >
