@@ -467,6 +467,14 @@ import Testing
         #expect(move.identifier == "entry.timing.move.1")
         #expect(move.enabled)
         #expect(move.choices.first?.target.edge == .segmentStart(1))
+        // Once a move is queued the entry is pending: Move waits for the ack (§4.3).
+        guard case .enqueued = await model.move(try #require(move.choices.first?.target), to: ms(50)) else {
+            Issue.record("not enqueued")
+            return
+        }
+        model.entryChanged(try #require(try h.view(entry.id)))
+        #expect(model.isPending)
+        #expect(model.moveAction(EntryTimingModel.rows(try #require(model.entry.entry.timing))[1])?.enabled == false)
     }
 
     @Test("B3 · an entry changed elsewhere (a move pulled) fetches the run's events again, once")

@@ -192,12 +192,16 @@ extension EntryTimingModel {
 
     /// The disabled Move's words without the run's events (lap-move.md §3.5).
     public static let connectToMove = "Connect to move times."
+    /// The disabled Move's words while the entry has a change waiting to sync (§4.3: "pending").
+    public static let moveAfterSync = "Move once the last change has synced."
 
     /// Move… on `row`, or nil: by Remove's rules, never on an edited timing or a row without ids
     /// (pre-v2/v5), and never on the first segment (the run's start). `targets` are the windows
     /// from the run's events (`EntryMoveAvailability.available`); nil while the events aren't here,
     /// which shows the Move disabled ("Connect to move times."). With the events, a boundary or
-    /// edge that isn't a target (a gap's edge) has no Move. `busy`: a Move is being sent.
+    /// edge that isn't a target (a gap's edge) has no Move. `busy`: a Move is being sent, or the
+    /// entry has a change waiting to sync (pending): shown disabled, "Move once the last change has
+    /// synced."
     public static func move(_ row: Row, in timing: Timing, targets: [RunMoveTarget]?, busy: Bool = false) -> Move? {
         guard !timing.edited else { return nil }
         switch row {
@@ -211,7 +215,7 @@ extension EntryTimingModel {
             }
             return Move(
                 choices: choices, enabled: targets != nil && !busy, identifier: "entry.timing.move.\(index)",
-                label: "Move \(segment.label)", hint: targets == nil ? connectToMove : nil, sheetTitle: title)
+                label: "Move \(segment.label)", hint: hint(targets: targets, busy: busy), sheetTitle: title)
         case .pause(let index, let pause):
             let ids = [pause.startId, pause.endId].map { $0?.lowercased() }
             guard ids.contains(where: { $0 != nil }) else { return nil }
@@ -228,8 +232,14 @@ extension EntryTimingModel {
             return Move(
                 choices: choices, enabled: targets != nil && !busy, identifier: "entry.timing.pause.move.\(index)",
                 label: "Move pause, \(RunPresentation.spoken(pause.end - pause.start))",
-                hint: targets == nil ? connectToMove : nil, sheetTitle: "Move the pause")
+                hint: hint(targets: targets, busy: busy), sheetTitle: "Move the pause")
         }
+    }
+}
+
+extension EntryTimingModel {
+    fileprivate static func hint(targets: [RunMoveTarget]?, busy: Bool) -> String? {
+        targets == nil ? connectToMove : busy ? moveAfterSync : nil
     }
 }
 

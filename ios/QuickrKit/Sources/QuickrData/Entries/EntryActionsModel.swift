@@ -108,13 +108,14 @@ public final class EntryActionsModel {
 
     /// Move… on `row` (`EntryTimingModel.move`), or nil: from `moveAvailability`'s windows;
     /// shown disabled ("Connect to move times.") while the run's events aren't here, and while a
-    /// Move is being sent; none while Move is unavailable (an edited timing, the run open here).
+    /// Move is being sent or the entry is pending (a queued change, lap-move.md §4.3); none while
+    /// Move is unavailable (an edited timing, the run open here).
     public func moveAction(_ row: EntryTimingModel.Row) -> EntryTimingModel.Move? {
         guard let timing = entry.entry.timing else { return nil }
         switch moveAvailability {
         case .unavailable: return nil
         case .needsEvents: return EntryTimingModel.move(row, in: timing, targets: nil)
-        case .available(let targets): return EntryTimingModel.move(row, in: timing, targets: targets, busy: moving)
+        case .available(let targets): return EntryTimingModel.move(row, in: timing, targets: targets, busy: moving || isPending)
         }
     }
 

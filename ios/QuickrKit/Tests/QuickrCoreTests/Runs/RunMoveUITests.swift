@@ -118,7 +118,9 @@ import Testing
         #expect(move.label == "Move Rest 1")
         #expect(move.choices.map(\.target) == [Self.targets[0]])
         #expect(move.sheetTitle == "Move the start of Rest 1")
-        #expect(EntryTimingModel.move(rows[1], in: timing, targets: Self.targets, busy: true)?.enabled == false)
+        let busy = EntryTimingModel.move(rows[1], in: timing, targets: Self.targets, busy: true)
+        #expect(busy?.enabled == false)
+        #expect(busy?.hint == "Move once the last change has synced.")
     }
 
     @Test("a pause row offers its movable edges: start and end, or only one")

@@ -113,8 +113,9 @@ extension RunUITests {
         XCTAssertTrue(adjust.waitForNonExistence(timeout: 10), "the sheet closes")
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         let grown = (before2 ?? 0) + 10
-        XCTAssertTrue(
-            moveWait(rest1, "label ENDSWITH %@", " \(grown) seconds"), "Rest 1 grew 10 s: \(rest1.label)")
+        let moved = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in self.moveSeconds(rest1.label) == grown }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [moved], timeout: 10), .completed, "Rest 1 grew 10 s: \(rest1.label)")
         XCTAssertEqual(moveSeconds(run1.label), (before1 ?? 0) - 10, "Run 1 shrank 10 s: \(run1.label)")
         XCTAssertTrue(moveWait(moveFind(app, "run.step.lap.3"), "value == %@", "current"), "Run 2 still open")
         moveShot(app, "move-after-table")
