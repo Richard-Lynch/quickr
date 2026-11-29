@@ -471,6 +471,9 @@ function gapOf(run: LocalRun, target: string): RunEventPayload['gap'] | null {
   const stop = run.events.find((e) => e.id === target && e.type === 'stop');
   const pause = run.state.pauses.find((p) => p.id === target);
   if (!stop || !pause) return null;
+  // Fold v5's provenance names the user pause the gap took over (its start, lap-move.md
+  // §3.3), whatever a move did to its instant; a gap that began the pause has none.
+  if (pause.start_id !== null) return { absorbs: pause.start_id };
   if (pause.start >= stop.at) return { absorbs: null };
   const user = run.events.find(
     (e) =>
