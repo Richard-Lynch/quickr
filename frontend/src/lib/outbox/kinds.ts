@@ -220,6 +220,15 @@ const runEvent: OutboxKind<RunEventPayload> = {
       (i) => pendingOfRun(i) && i.payload.event.type === 'reopen' && enqueuedBefore(i, item),
     );
     for (const r of reopens) if (!deps.includes(r.id)) deps.push(r.id);
+    // lap-move.md §3.5 (Q4): moves apply in arrival order, each judged against the last, so
+    // a move waits for the run's pending moves enqueued before it: a retrying first move
+    // must not land after the second and overwrite the later choice.
+    if (event.type === 'move') {
+      const moves = queue.filter(
+        (i) => pendingOfRun(i) && i.payload.event.type === 'move' && enqueuedBefore(i, item),
+      );
+      for (const m of moves) if (!deps.includes(m.id)) deps.push(m.id);
+    }
     return deps;
   },
   /** A run's events can't be sent without its start (§8.1): they go when it is discarded. */

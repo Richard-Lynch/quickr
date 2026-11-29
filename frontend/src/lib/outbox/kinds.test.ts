@@ -241,11 +241,14 @@ describe('run.event move (lap-move.md §3.5)', () => {
     expect(kind.waitsFor?.(m, [reopen, m])).toEqual(['r1', 'o1']);
   });
 
-  it('two quick moves of one lap both go: no coalescing, no wait on each other', () => {
+  it('two quick moves of one lap both go, in arrival order: no coalescing', () => {
     const m1 = move('m1', T0 + 90_000);
     const m2 = move('m2', T0 + 90_001);
     expect(kind.coalesces?.(m1)).toBe(false);
     expect(kind.coalesce?.(m2, [m1, m2])).toBeUndefined();
-    expect(kind.waitsFor?.(m2, [m1, m2])).toEqual(['r1']);
+    // The second waits for the first while it is pending (a retrying first can't land last).
+    expect(kind.waitsFor?.(m2, [m1, m2])).toEqual(['r1', 'm1']);
+    expect(kind.waitsFor?.(m1, [m1, m2])).toEqual(['r1']);
+    expect(kind.waitsFor?.(m2, [{ ...m1, status: 'failed' }, m2])).toEqual(['r1']);
   });
 });

@@ -311,3 +311,94 @@ describe('the local view and the entry projection', () => {
     ).not.toEqual([]);
   });
 });
+
+describe('Codex r1 fixes', () => {
+  it('the entry projection judges a move with the queued removes (room a removed lap left)', () => {
+    const events = [
+      start,
+      ev('l1', 'lap', T0 + 60 * S, { seg: 0 }),
+      ev('l2', 'lap', T0 + 120 * S, { seg: 1 }),
+      ev('s1', 'stop', T0 + 200 * S),
+    ];
+    const entry = entryOf('r1', events, { steps: [] });
+    const fetched = serverRun('r1', events, { timer: { steps: [] } });
+    // Remove l1, then move l2 to 0:30 (inside l1's old place): valid once l1 is gone.
+    const remove = runItem('remove', {
+      id: 'x1',
+      run: 'r1',
+      at: T0 + 300 * S,
+      target: 'l1',
+      steps: [],
+    });
+    const mv = runItem('move', {
+      id: 'm1',
+      run: 'r1',
+      at: T0 + 301 * S,
+      target: 'l2',
+      to: T0 + 30 * S,
+      steps: [],
+    });
+    const p = projectedEntryTiming(entry, [remove, mv], fetched);
+    const want = entryOf(
+      'r1',
+      [
+        ...events,
+        ev('x1', 'remove', T0 + 300 * S, { target: 'l1' }),
+        move('m1', T0 + 301 * S, 'l2', T0 + 30 * S),
+      ],
+      { steps: [] },
+    );
+    expect(p.timing).toEqual(want.timing);
+    expect(p.timing.segments.map((x) => x.ended_at)).toEqual([T0 + 30 * S, T0 + 200 * S]);
+  });
+
+  it('a live move shows at once on a run whose pinned steps aren’t known here', () => {
+    const server = serverRun(
+      'r1',
+      [
+        start,
+        ev('n1', 'next', T0 + 60 * S, { seg: 0 }),
+        ev('n2', 'next', T0 + 120 * S, { seg: 1 }),
+      ],
+      { timer: { steps: CTX.steps ?? [] } },
+    );
+    const mv = runItem('move', {
+      id: 'm1',
+      run: 'r1',
+      at: T0 + 150 * S,
+      target: 'n2',
+      to: T0 + 100 * S,
+      steps: null,
+    });
+    const [run] = localRuns([server], [mv]);
+    expect(run?.steps).toBeNull();
+    // The server's labels, the moved instants.
+    expect(run?.state.segments.map((x) => [x.label, x.ended_at])).toEqual([
+      ['Shower', T0 + 60 * S],
+      ['Breakfast', T0 + 100 * S],
+    ]);
+    expect(run?.state.open?.started_at).toBe(T0 + 100 * S);
+    expect(run?.state.effects.m1).toEqual({ effect: 'applied', reason: null });
+  });
+
+  it('a resume of a server pause whose start was moved applies (steps not known here)', () => {
+    const server = serverRun(
+      'r1',
+      [start, ev('p1', 'pause', T0 + 60 * S), move('m0', T0 + 70 * S, 'p1', T0 + 50 * S)],
+      { timer: { steps: CTX.steps ?? [] } },
+    );
+    expect(server.state.paused_since).not.toBe(server.events[1]?.at);
+    const resume = runItem('resume', {
+      id: 'u1',
+      run: 'r1',
+      at: T0 + 90 * S,
+      pause_id: 'p1',
+      steps: null,
+    });
+    const [run] = localRuns([server], [resume]);
+    expect(run?.status).toBe('running');
+    expect(run?.state.pauses).toEqual([
+      { start: T0 + 50 * S, end: T0 + 90 * S, id: 'p1', start_id: 'p1', end_id: 'u1' },
+    ]);
+  });
+});

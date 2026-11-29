@@ -339,11 +339,21 @@ function overlay(
         ? [base.open_event_id, null]
         : [null, null];
   // The server's open pause, which a resume must name: the applied pause that began it.
+  // Not by its instant: a move may have retimed its start (lap-move.md §3.3). The open pause
+  // is the latest applied pause that no closed pause names (by owner or provenance); none
+  // when a gap began it (every user pause is then closed).
   let pauseId: string | null = null;
   if (pausedSince !== null) {
+    const closedIds = new Set(
+      base.pauses.flatMap((p) => [p.id, p.start_id]).filter((x): x is string => x !== null),
+    );
+    let latest: RunEvent | null = null;
     for (const e of server.events.map(serverEvent)) {
-      if (e.type === 'pause' && e.at === pausedSince && applied(base, e.id)) pauseId = e.id;
+      if (e.type !== 'pause' || !applied(base, e.id) || closedIds.has(e.id)) continue;
+      if (latest === null || e.at > latest.at || (e.at === latest.at && e.id > latest.id))
+        latest = e;
     }
+    pauseId = latest?.id ?? null;
   }
   const close = (seg: OpenSegment, at: number) => {
     const paused = overlap(seg.started_at, at, pauses, pausedSince);
@@ -507,6 +517,15 @@ function buildRun(
     // The pinned version's steps aren't known here: the server's labels, with this
     // device's step-independent taps on top.
     state = overlay(server, serverState(server), mine, laps);
+    // Its moves (queued or acked here): the overlay doesn't retime, so the instants come from
+    // a fold without the steps (pass 3 doesn't depend on them, lap-move.md §3.3).
+    if (mine.some((i) => i.payload.event.type === 'move')) {
+      try {
+        state = retimedState(state, fold(id, { steps: [], laps: laps ?? [] }, events));
+      } catch (err) {
+        console.error('[runs] could not retime the local view', err);
+      }
+    }
   } else if (mine.some((i) => i.payload.event.type === 'start')) {
     // This device's start that didn't know the steps (a reminder's, nothing cached, §10.2):
     // fold over none, so the run shows its clock and can be stopped offline. `steps` stays
@@ -824,6 +843,45 @@ function retimed(timing: Timing, state: RunState): Timing | null {
 }
 
 /**
+ * `state` (the overlay's: the server's labels) with its instants from `folded`, a fold of the
+ * same events without the steps that applies the moves. Unchanged when the two don't line up
+ * (another status, or other segment or pause counts).
+ */
+function retimedState(state: RunState, folded: RunState): RunState {
+  if (folded.status !== state.status) return state;
+  if (folded.segments.length !== state.segments.length) return state;
+  if (folded.pauses.length !== state.pauses.length) return state;
+  if ((folded.open === null) !== (state.open === null)) return state;
+  const pauses = state.pauses.map((p, i) => {
+    const f = folded.pauses[i] ?? p;
+    return { ...p, start: f.start, end: f.end };
+  });
+  const segments = state.segments.map((x, i) => {
+    const f = folded.segments[i] ?? x;
+    const paused = overlap(f.started_at, f.ended_at, pauses, folded.paused_since);
+    return {
+      ...x,
+      started_at: f.started_at,
+      ended_at: f.ended_at,
+      paused_ms: paused,
+      active_ms: f.ended_at - f.started_at - paused,
+    };
+  });
+  return {
+    ...state,
+    segments,
+    pauses,
+    open:
+      state.open === null || folded.open === null
+        ? state.open
+        : { ...state.open, started_at: folded.open.started_at },
+    paused_since: folded.paused_since,
+    // The moves' effects (the overlay's own taps keep theirs).
+    effects: { ...folded.effects, ...state.effects },
+  };
+}
+
+/**
  * An entry's timing with this device's pending `remove`s and `move`s of its run applied
  * (timers2.md §5.3, A14; lap-move.md §3.5): a removed pause's time becomes active, a removed
  * lap boundary joins its segment to the previous one and later laps renumber (and so flip
@@ -855,18 +913,20 @@ export function projectedEntryTiming(
   // lap-move.md §3.5: the queued moves, by a local fold v5 of the run's fetched events and
   // the moves (the timer doesn't matter to the instants). Without the events (or when they
   // don't line up with the entry), the times stay and only the pending mark shows.
+  // The removes first (the structure: merged laps, relabelled), then the moves' instants from
+  // one fold of the events with every queued remove and move in outbox order, so a move is
+  // judged as the server will judge it (a move into the room a removed lap left applies).
+  for (const item of removes) {
+    const laps = item.payload.laps ?? null;
+    timing = removeFromTiming(timing, lc(item.payload.event.target ?? ''), laps, item.payload.gap);
+  }
   if (moves.length > 0 && fetched) {
     try {
-      const events = [...fetched.events.map(serverEvent), ...moves.map(queuedEvent)];
+      const events = [...fetched.events.map(serverEvent), ...ofRun.map(queuedEvent)];
       timing = retimed(timing, fold(id, { steps: [], laps: [] }, events)) ?? timing;
     } catch (err) {
       console.error('[runs] could not project the queued moves', err);
     }
-  }
-  // Then the removes: a removed boundary goes whether or not it was moved (removal wins).
-  for (const item of removes) {
-    const laps = item.payload.laps ?? null;
-    timing = removeFromTiming(timing, lc(item.payload.event.target ?? ''), laps, item.payload.gap);
   }
   return { timing, pending: ofRun.length > 0 };
 }
