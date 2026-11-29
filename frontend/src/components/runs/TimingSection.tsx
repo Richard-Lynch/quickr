@@ -25,6 +25,7 @@ import type { LapType } from '../../lib/runs/types';
 import { useRuns } from '../../lib/runs/useRuns';
 import { Button, IconButton } from '../ui/Button';
 import { Badge, Card } from '../ui/Card';
+import { cn } from '../ui/cn';
 import { Icon } from '../ui/Icon';
 import { ConfirmSheet, Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
@@ -450,8 +451,13 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
               data-testid={`entry.timing.segment.${String(row.index)}`}
             >
               <span className="w-5 shrink-0 font-mono text-xs text-muted">{row.index + 1}</span>
-              <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className={row.segment.kind === 'lap' ? 'text-ink-soft italic' : undefined}>
+              <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                <span
+                  className={cn(
+                    'whitespace-nowrap',
+                    row.segment.kind === 'lap' && 'text-ink-soft italic',
+                  )}
+                >
                   {row.segment.kind === 'step' && row.segment.step
                     ? label(row.segment.step)
                     : row.segment.label}
@@ -544,7 +550,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
           open
           mode="move"
           title={moving.title}
-          subtitle={`Now ${clockTime(moving.target.at)}`}
+          subtitle={`Currently ${clockTime(moving.target.at)}`}
           anchor={moving.target.at}
           range={{ lo: moving.target.min, hi: moving.target.max }}
           preview={(t) => {

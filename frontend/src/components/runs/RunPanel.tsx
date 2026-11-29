@@ -370,7 +370,7 @@ export function RunPanel({
           open
           mode="move"
           title={moving.title}
-          subtitle={`Now ${clockTime(moving.target.at)}`}
+          subtitle={`Currently ${clockTime(moving.target.at)}`}
           anchor={moving.target.at}
           range={{ lo: moving.target.min, hi: moving.target.max }}
           preview={(t) =>
@@ -714,10 +714,12 @@ function Steps({
 }) {
   const rows = tableRows(run, steps, live, now, move, canRemove);
   if (rows.length === 0) return null;
+  // Rows that aren't buttons keep the chevron's column, so the times line up.
+  const tappable = rows.some((r) => r.boundary !== null);
   return (
     <ol
       aria-label="Steps"
-      className="flex flex-col divide-y divide-dashed divide-line rounded-2xl border border-line"
+      className="flex flex-col divide-y divide-dashed divide-line overflow-hidden rounded-2xl border border-line"
     >
       {rows.map((r) => (
         <Row
@@ -728,6 +730,7 @@ function Steps({
           lap={r.lap}
           pause={r.pause}
           testId={r.testId}
+          chevronColumn={tappable}
           onOpen={r.boundary ? () => r.boundary && onOpen(r.boundary) : undefined}
         />
       ))}
@@ -742,6 +745,7 @@ function Row({
   lap = false,
   pause = false,
   testId,
+  chevronColumn = false,
   onOpen,
 }: {
   status: ChecklistRow['status'];
@@ -750,6 +754,8 @@ function Row({
   lap?: boolean | undefined;
   pause?: boolean | undefined;
   testId?: string | undefined;
+  /** Some row of the table has a chevron: this one keeps its column. */
+  chevronColumn?: boolean | undefined;
   /** The row opens its boundary sheet (lap-move.md §4.2): a button with a chevron. */
   onOpen?: (() => void) | undefined;
 }) {
@@ -823,7 +829,12 @@ function Row({
           <Icon name="chevronRight" className="size-4 shrink-0 text-muted" />
         </button>
       ) : (
-        <div className={rowClass}>{body}</div>
+        <div className={rowClass}>
+          {body}
+          {chevronColumn ? (
+            <Icon name="chevronRight" className="invisible size-4 shrink-0" />
+          ) : null}
+        </div>
       )}
     </li>
   );
