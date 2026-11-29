@@ -4,8 +4,9 @@ Pure functions (no DB, no clock), mirrored by the PWA (``lib/runs/fold.ts``) and
 (QuickrCore ``RunFold``): ``shared/fixtures/run-fold-vectors.json`` (generated from this
 module) is the contract all three check. The rules are docs/specs/timers.md §4 (the fold)
 as changed by docs/specs/timers2.md §3 (fold v4: the version's ``timer`` with its lap types,
-``reopen`` and ``remove``, the gap pause, ghost boundaries), timers.md §2.3 (the ``Timing``
-projection and its invariants T1 to T5) and §11.1 (the duration format).
+``reopen`` and ``remove``, the gap pause, ghost boundaries) and by docs/specs/lap-move.md §3.3
+(fold v5: ``move``, pause provenance and pass 3), timers.md §2.3 (the ``Timing`` projection and
+its invariants T1 to T5) and §11.1 (the duration format).
 
 Every instant is an integer count of milliseconds since the Unix epoch, so every duration is
 an exact integer difference and segment sums equal the totals exactly (§2.3). Wire strings
@@ -15,7 +16,8 @@ through a float.
 - :func:`fold` replays a run's events (in server arrival order) into a :class:`RunState`:
   terminals, reopens and removes by arrival (pass 1), everything else by time (pass 2) with
   the reopened stops and their reopens taking part as gap pause and gap resume roles
-  (timers2.md §3.4). Effects are outputs of one fold only: nothing is retained between folds.
+  (timers2.md §3.4), then moves by arrival against the folded boundaries (pass 3, lap-move.md
+  §3.3). Effects are outputs of one fold only: nothing is retained between folds.
 - :func:`project_timing` turns a stopped run's state into the entry's :class:`Timing`, and
   :func:`make_timing` builds one from segment boundaries and pauses (an edit).
   :func:`check_timing` enforces T1 to T5.
