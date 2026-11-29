@@ -8,8 +8,10 @@ import QuickrCore
 //
 // A stored timing's v2 fields (`terminal_id`, a segment's `lap_type`, `event_id` and
 // `opened_by`, a pause's `id`) are plain optionals: absent on a pre-v2 stored timing (timers2.md
-// §3.3). A `RunState`'s own v2 fields are required keys, and so is `RunEventOut.target` (§7.1);
-// both read as absent from a run cached before they existed.
+// §3.3). A `RunState`'s own v2 fields are required keys, and so are `RunEventOut.target` (§7.1)
+// and `RunEventOut.to` (lap-move.md §3.2); all read as absent from a run cached before they
+// existed. A pause's v5 provenance (`start_id`, `end_id`) is a plain optional, like its `id`:
+// absent on a pre-v5 stored timing (lap-move.md §3.5).
 
 /// One segment of a finished run (`TimingSegment`).
 public struct TimingSegmentDTO: Codable, Sendable, Hashable {
@@ -36,11 +38,28 @@ public struct TimingSegmentDTO: Codable, Sendable, Hashable {
     }
 }
 
-/// `TimingPause`.
+/// `TimingPause`. `start_id` and `end_id` (lap-move.md §3.2) are required on the wire but read
+/// as plain optionals (§3.5): a timing stored before fold v5 has neither.
 public struct TimingPauseDTO: Codable, Sendable, Hashable {
     public var start: String
     public var end: String
     public var id: String?
+    public var startId: String?
+    public var endId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case start, end, id
+        case startId = "start_id"
+        case endId = "end_id"
+    }
+
+    public init(start: String, end: String, id: String? = nil, startId: String? = nil, endId: String? = nil) {
+        self.start = start
+        self.end = end
+        self.id = id
+        self.startId = startId
+        self.endId = endId
+    }
 }
 
 /// `Timing`: `EntryOut.timing`, a finished run's times (timers.md §2.3).
@@ -84,18 +103,21 @@ public struct RunEventDTO: Codable, Sendable, Hashable {
     public var effect: String
     @RequiredKey public var reason: String?
     public var source: String
-    /// The resolved target of a reopen or remove (a reopen sent without one: the stop the
+    /// The resolved target of a reopen, remove or move (a reopen sent without one: the stop the
     /// server resolved it to); null for other types.
     @RequiredKey public var target: String?
+    /// A move's new instant for its target (lap-move.md §3.2); null for every other type.
+    @RequiredKey public var to: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, type, at, seg, step, arrival, effect, reason, source, target
+        case id, type, at, seg, step, arrival, effect, reason, source, target, to
         case pauseId = "pause_id"
     }
 }
 
 extension RunEventDTO {
-    /// `target` is required on the wire; a run cached before the server served it lacks it.
+    /// `target` and `to` are required on the wire, like every key of `RunEventOut`; a run cached
+    /// before the server served them lacks them.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
@@ -111,6 +133,9 @@ extension RunEventDTO {
         _target =
             decoder.isStoredJSON && !c.contains(.target)
             ? RequiredKey(wrappedValue: nil) : try c.decode(RequiredKey<String>.self, forKey: .target)
+        _to =
+            decoder.isStoredJSON && !c.contains(.to)
+            ? RequiredKey(wrappedValue: nil) : try c.decode(RequiredKey<String>.self, forKey: .to)
     }
 }
 
@@ -347,7 +372,9 @@ extension TimingSegmentDTO {
 
 extension TimingPauseDTO {
     public func toDomain() throws -> RunPause {
-        RunPause(start: try RunWire.instant(start, "pause.start"), end: try RunWire.instant(end, "pause.end"), id: id)
+        RunPause(
+            start: try RunWire.instant(start, "pause.start"), end: try RunWire.instant(end, "pause.end"), id: id,
+            startId: startId, endId: endId)
     }
 }
 
@@ -367,7 +394,7 @@ extension RunEventDTO {
         return Run.StoredEvent(
             event: RunEvent(
                 id: id, type: type, at: try RunWire.instant(at, "run_event.at"), seg: seg, step: step, pauseId: pauseId,
-                target: target),
+                target: target, to: try to.map { try RunWire.instant($0, "run_event.to") }),
             arrival: arrival, effect: try RunWire.effect(effect, reason, "run_event \(id)"), source: source)
     }
 }
@@ -422,7 +449,9 @@ extension TimingSegmentDTO {
 
 extension TimingPauseDTO {
     public init(_ pause: RunPause) {
-        self.init(start: RunInstant.format(pause.start), end: RunInstant.format(pause.end), id: pause.id)
+        self.init(
+            start: RunInstant.format(pause.start), end: RunInstant.format(pause.end), id: pause.id,
+            startId: pause.startId, endId: pause.endId)
     }
 }
 
@@ -442,7 +471,8 @@ extension RunEventDTO {
         self.init(
             id: stored.event.id, type: stored.event.type.rawValue, at: RunInstant.format(stored.event.at),
             seg: stored.event.seg, step: stored.event.step, pauseId: stored.event.pauseId, arrival: stored.arrival,
-            effect: effect.effect, reason: effect.reason, source: stored.source, target: stored.event.target)
+            effect: effect.effect, reason: effect.reason, source: stored.source, target: stored.event.target,
+            to: stored.event.to.map(RunInstant.format))
     }
 }
 

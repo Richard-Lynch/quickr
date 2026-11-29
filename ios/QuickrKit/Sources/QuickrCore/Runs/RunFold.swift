@@ -1,7 +1,7 @@
 import Foundation
 
 /// The run fold: a run's events in, its state and timing out (timers.md §4, §2.3; fold v4:
-/// timers2.md §3, whose §3.4 pseudocode is normative).
+/// timers2.md §3, whose §3.4 pseudocode is normative; fold v5: lap-move.md §3.3, normative).
 ///
 /// A port of backend/app/services/run_fold.py, the reference (the PWA's `lib/runs/fold.ts` is the
 /// other port). `shared/fixtures/run-fold-vectors.json` is the contract all three check. Every
@@ -12,7 +12,10 @@ import Foundation
 ///   `timer` (steps and lap types). Pass 1, by arrival: duplicates, starts, terminals, reopens
 ///   (and their revert by a discard) and removes. Pass 2, by `(at, rank, id)`: everything else,
 ///   with each reopened stop a gap pause and its reopen a gap resume; a resume at the same instant
-///   as the pause it names comes right after it (§4.1, §4.2). Effects are outputs of one fold.
+///   as the pause it names comes right after it (§4.1, §4.2), recording each pause's provenance
+///   (`startId`, `endId`). Pass 3, by arrival: moves, against the folded boundaries (lap-move.md
+///   §3.3); every segment and pause is rebuilt from the final instants. Effects are outputs of one
+///   fold.
 /// - `projectTiming` turns a stopped run's state into the entry's `Timing`.
 ///
 /// Decided outside the fold, by the server (§3.6, §3.7, §4.4): `finish` (no effect here), the
@@ -54,6 +57,14 @@ public enum RunFold {
     public static func fold(
         runId: String, timer: TopicTimer, events: [RunEvent], frozen: RunFrozen? = nil
     ) throws -> RunState {
+        try folded(runId: runId, timer: timer, events: events, frozen: frozen).state
+    }
+
+    /// `fold`, with pass 3's final instants (`Retime`): what a move of each boundary or pause edge
+    /// may do now (`moveTargets`).
+    static func folded(
+        runId: String, timer: TopicTimer, events: [RunEvent], frozen: RunFrozen?
+    ) throws -> (state: RunState, retime: Retime) {
         let runId = runId.lowercased()
         guard let start = events.first(where: { $0.id.lowercased() == runId && $0.type == .start }) else {
             throw FoldError.missingStart
@@ -85,9 +96,21 @@ public enum RunFold {
                 effects[e.id.lowercased()] = RunEffect(reason)
             }
         }
+        var stoppedAt: Int?
+        if let terminal, terminal.type == .stop {
+            stoppedAt = terminal.at
+            clock.endPause(at: terminal.at)  // stop while paused ends the pause (no end id: not movable)
+        }
+        let walls = arrival.roles.filter { pair in
+            arrival.removed[pair.stop.id.lowercased()] == nil && pair.stop.at >= start.at
+                && end.map { pair.stop.at <= $0 } ?? true
+        }.map { (stop: $0.stop.at, reopen: $0.reopen.at) }
+        // Pass 3 (lap-move.md §3.3), before the terminal closes the open segment.
+        let retime = clock.retime(
+            startedAt: start.at, arrival: arrival, walls: walls, stoppedAt: stoppedAt, effects: &effects)
         var state = clock.state(startedAt: start.at, terminal: terminal, effects: effects)
         if state.status.isOpen { state.reopenId = arrival.openReopen?.reopen.id.lowercased() }
-        return state
+        return (state, retime)
     }
 
     /// The applied reopen that cleared the current terminal of an open run, from its events in
@@ -120,12 +143,12 @@ public enum RunFold {
     ///
     /// Fold v4 (timers2.md §10): a lap opened here is untyped ("Lap n", no `lapType`) until the
     /// version is stored, and the next lap's type is then unknown (`nextLapType` nil); a stop sets
-    /// `terminalId`. A reopen or remove is left out (the server folds it; I1-WRITES' "resuming"
-    /// projection, §5.3, covers a queued reopen).
+    /// `terminalId`. A reopen, remove or move is left out (the server folds it; I1-WRITES'
+    /// "resuming" projection, §5.3, covers a queued reopen).
     public static func overlay(_ state: RunState, events: [RunEvent], pauseId: String? = nil) -> RunState {
         var s = state
         var pauseId = pauseId?.lowercased()
-        let leftOut: Set<RunEventType> = [.next, .skip, .reopen, .remove]
+        let leftOut: Set<RunEventType> = [.next, .skip, .reopen, .remove, .move]
         let mine = events.filter { s.effects[$0.id.lowercased()] == nil && !leftOut.contains($0.type) }
         func inRange(_ e: RunEvent) -> VoidReason? {
             if e.at < s.startedAt { return .beforeStart }
@@ -285,6 +308,8 @@ public enum RunFold {
         var roles: [(stop: RunEvent, reopen: RunEvent)] = []
         /// Target id (lowercase) → the remove that applied.
         var removed: [String: RunEvent] = [:]
+        /// Moves whose target was seen first, in arrival order (judged in pass 3).
+        var moves: [RunEvent] = []
 
         init(runId: String, start: RunEvent) {
             self.runId = runId
@@ -313,6 +338,9 @@ public enum RunFold {
                     case .discard: reason = discard(e, &effects)
                     case .reopen: reason = reopen(e)
                     case .remove: reason = remove(e, &effects)
+                    case .move:
+                        reason = move(e)
+                        if reason == nil { continue }  // its effect is pass 3's
                     case .next, .lap, .skip, .pause, .resume:
                         accepted.append(e)
                         continue
@@ -383,7 +411,21 @@ public enum RunFold {
             removed[target] = e
             return nil
         }
+
+        /// lap-move.md §3.3, pass 1: the target must have arrived BEFORE the move and be a next,
+        /// lap, pause or resume (never another move, a start, a stop, a skip or a gap edge); else
+        /// `no_target`, for good. An eligible move is judged in pass 3. A move without `to` (the
+        /// server never stores one) is `no_target` too.
+        mutating func move(_ e: RunEvent) -> VoidReason? {
+            guard e.to != nil, let t = seen[(e.target ?? "").lowercased()], RunFold.moveTargetTypes.contains(t.type)
+            else { return .noTarget }
+            moves.append(e)
+            return nil
+        }
     }
+
+    /// The types a move can target (lap-move.md §3.3).
+    static let moveTargetTypes: Set<RunEventType> = [.next, .lap, .pause, .resume]
 
     /// Pass 2's state: the open segment, the steps still to come, what has closed, the open pause
     /// and its owner, and the ghost boundaries of removed laps.
@@ -407,6 +449,8 @@ public enum RunFold {
         var pauses: [RunPause] = []
         var pausedSince: Int?
         var pauseId: String?
+        /// The open pause's start provenance: its user pause, or nil (a gap began it).
+        var startId: String?
         let removed: [String: RunEvent]
         /// (lap.at, remove.at) of removed lap boundaries.
         var ghosts: [(lapAt: Int, removedAt: Int)] = []
@@ -437,16 +481,23 @@ public enum RunFold {
             openEvent = (eventId, openedBy)
         }
 
-        mutating func endPause(at: Int) {
+        /// Close the open pause at `at`; `endId` is the user resume that ended it (nil: a gap resume
+        /// or the stop).
+        mutating func endPause(at: Int, endId: String? = nil) {
             guard let since = pausedSince else { return }
-            pauses.append(RunPause(start: since, end: at, id: pauseId))
+            pauses.append(RunPause(start: since, end: at, id: pauseId, startId: startId, endId: endId))
             pausedSince = nil
             pauseId = nil
+            startId = nil
         }
 
         /// A gap pause in range: the gap OWNS the open pause, so a user resume inside it is stale.
+        /// A gap that takes over an open user pause keeps its `startId`.
         mutating func gapPause(at: Int, id: String) {
-            if pausedSince == nil { pausedSince = at }
+            if pausedSince == nil {
+                pausedSince = at
+                startId = nil  // a gap began it
+            }
             pauseId = id
         }
 
@@ -469,13 +520,14 @@ public enum RunFold {
                 if pausedSince != nil { return .alreadyPaused }
                 pausedSince = e.at
                 pauseId = eid
+                startId = eid
             case .resume:
                 let named = (e.pauseId ?? "").lowercased()
                 if removed[named] != nil { return .deleted }
                 if pausedSince == nil { return .notPaused }
                 if named != pauseId { return .stale }  // it ends an older pause, or one the gap took over
-                endPause(at: e.at)
-            case .start, .stop, .discard, .finish, .reopen, .remove:  // never reach pass 2
+                endPause(at: e.at, endId: eid)
+            case .start, .stop, .discard, .finish, .reopen, .remove, .move:  // never reach pass 2
                 preconditionFailure("\(e.type) in pass 2")
             }
             return nil
@@ -509,6 +561,7 @@ public enum RunFold {
                 status = .discarded
                 pausedSince = nil
                 pauseId = nil
+                startId = nil
             } else {
                 status = pausedSince != nil ? .paused : .running
             }
