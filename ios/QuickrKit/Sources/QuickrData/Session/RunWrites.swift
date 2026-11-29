@@ -53,6 +53,28 @@ public enum RunTapTarget: Sendable, Hashable {
     case event(String)
 }
 
+/// A move refused before anything was enqueued (`RunWrites.move`, lap-move.md §3.5).
+public struct RunMoveRefused: Error, Sendable, Hashable {
+    public enum Reason: Sendable, Hashable {
+        /// The target isn't a boundary or pause edge a move can retime here now (a gap's edge, the
+        /// run's start or stop, an edited or unknown run).
+        case noTarget
+        /// `to` is outside the target's window now (the view changed since the sheet opened).
+        case outOfRange
+        /// An entry whose run's events aren't here (`EntryMoveAvailability.connectToMove`).
+        case needsEvents
+    }
+
+    public var reason: Reason
+    /// The target's range now (`RunMoveTarget.range(now:)`), for `.outOfRange`.
+    public var range: ClosedRange<Int>?
+
+    public init(_ reason: Reason, range: ClosedRange<Int>? = nil) {
+        self.reason = reason
+        self.range = range
+    }
+}
+
 /// What a start did.
 public struct RunStartResult: Sendable, Hashable {
     /// The run the tap went to: the new one, or the topic's open run. For a given id that was
@@ -198,6 +220,56 @@ public struct RunWrites: Sendable {
     @discardableResult
     public func backdate(_ kind: RunBackdate.Kind, runId: String, at: Int) async throws -> OutboxEnqueueResult? {
         try await tap(RunTapType(kind), runId: runId, at: at)
+    }
+
+    /// Moves a boundary or pause edge (`target`, the event a `RunMoveTarget` names) of the run
+    /// `runId` routes to, to `to` (server clock, epoch ms; lap-move.md §3.2, §3.5): one `move`
+    /// item. A live run (in the view) is judged against its view's fold v5, so the queued move
+    /// shows at once; an entry's run against the cached getRun's events and the queued ones
+    /// (`RunOverlay.entryRun`), and its entry is re-projected until the ack. `to` must be inside
+    /// the target's window and no later than the move's own stamp (`RunMoveTarget.accepts`). The
+    /// item waits for the queued item its target names and for a pending reopen of the run
+    /// (`OutboxScope`), and is never coalesced. Throws `RunMoveRefused` and enqueues nothing
+    /// otherwise.
+    @discardableResult
+    public func move(runId: String, target: String, to: Int) async throws -> OutboxEnqueueResult {
+        let tapAt = now()
+        let device = await device()
+        let origin = origin
+        return try await write { db, now, wall in
+            if try StoreFence.isRetired(db) { throw StoreError.retired }
+            let targetId = target.lowercased()
+            let ats: [Int]
+            let targets: [RunMoveTarget]
+            let topic: TopicRef?
+            let routed: String
+            if let run = try RunOverlay.localRuns(db).first(where: { $0.answers(to: runId) }) {
+                guard !run.resuming else { throw RunMoveRefused(.noTarget) }
+                ats = try Self.ats(db, run)
+                targets = run.moveTargets()
+                topic = try run.topic ?? Self.topicRef(db, run.topicId.wireString)
+                routed = run.id
+            } else {
+                switch try RunOverlay.entryRun(db, id: runId) {
+                case .unavailable: throw RunMoveRefused(.noTarget)
+                case .needsEvents: throw RunMoveRefused(.needsEvents)
+                case .ready(let entryRun):
+                    ats = entryRun.events.map(\.at)
+                    targets = try RunFold.moveTargets(runId: runId, timer: entryRun.timer, events: entryRun.events)
+                    topic = try Self.topicRef(db, entryRun.topicId)
+                    routed = runId.lowercased()
+                }
+            }
+            guard let moving = targets.target(id: targetId), let topic else { throw RunMoveRefused(.noTarget) }
+            let at = try Self.stamp(db, tapAt, ats: ats)
+            guard moving.accepts(to, stampedAt: at) else {
+                throw RunMoveRefused(.outOfRange, range: moving.range(now: at))
+            }
+            let event = RunEventInDTO(
+                id: UUID().wireString, type: RunEventType.move.rawValue, at: RunInstant.format(at), target: targetId,
+                to: RunInstant.format(to), device: device)
+            return try Self.enqueue(db, event, topic: topic, runId: routed, origin: origin, now: now, wall: wall)
+        }
     }
 
     /// Reopens the run `runId` routes to (timers2.md §3.4): its terminal stop is the target. From

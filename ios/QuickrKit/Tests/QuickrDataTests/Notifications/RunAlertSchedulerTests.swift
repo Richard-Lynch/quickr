@@ -32,8 +32,8 @@ import Testing
             uniqueKeysWithValues: pending.map { ($0.id, Int(($0.date!.timeIntervalSince1970 * 1000).rounded())) })
     }
 
-    static let half = "quickr.alert.\(RunAlertKit.runId).1.half"
-    static let go = "quickr.alert.\(RunAlertKit.runId).1.go"
+    static let half = "quickr.alert.\(RunAlertKit.runId).l1.half"
+    static let go = "quickr.alert.\(RunAlertKit.runId).l1.go"
 
     @Test("schedules the plan once; the fake centre sees time-sensitive interval requests")
     func schedules() async throws {
@@ -169,7 +169,7 @@ import Testing
         await scheduler.reconcile(input([try K.resting([K.lap("l2", 20, seg: 1), K.lap("l3", 30, seg: 2)])]))
         #expect(
             pendingMs() == [
-                "quickr.alert.\(K.runId).3.half": K.at(60), "quickr.alert.\(K.runId).3.go": K.at(90),
+                "quickr.alert.\(K.runId).l3.half": K.at(60), "quickr.alert.\(K.runId).l3.go": K.at(90),
             ])
     }
 
@@ -203,7 +203,7 @@ import Testing
         await scheduler.reconcile(input([otherRun]))
         #expect(
             Set(pending.map(\.id)) == [
-                "due-x-2026", "quickr.alert.\(other).1.half", "quickr.alert.\(other).1.go",
+                "due-x-2026", "quickr.alert.\(other).m1.half", "quickr.alert.\(other).m1.go",
             ])
         await scheduler.cancelAll()
         #expect(pending.map(\.id) == ["due-x-2026"], "only run alerts are the scheduler's")
@@ -258,7 +258,7 @@ import Testing
         #expect(await gated.queries == 2, "the two callers shared one more pass")
         #expect(
             pendingMs() == [
-                "quickr.alert.\(K.runId).3.half": K.at(60), "quickr.alert.\(K.runId).3.go": K.at(90),
+                "quickr.alert.\(K.runId).l3.half": K.at(60), "quickr.alert.\(K.runId).l3.go": K.at(90),
             ])
     }
 
@@ -357,7 +357,8 @@ import Testing
         let scheduler = RunAlertScheduler(center: center, now: { wall.now() })
         await scheduler.reconcile(input)
         let ids = center.withState { $0.pending.map(\.id) }.sorted()
-        #expect(ids == ["quickr.alert.\(runId.lowercased()).1.go", "quickr.alert.\(runId.lowercased()).1.half"])
+        let lap = try #require(subject.run.events.last { $0.type == .lap }?.id.lowercased())
+        #expect(ids == ["quickr.alert.\(runId.lowercased()).\(lap).go", "quickr.alert.\(runId.lowercased()).\(lap).half"])
         // The lap started at the device's t0 + 10 s + offset (server clock); fireAt is back on the
         // device clock: 30 s after the lap by this device's clock.
         let half = try #require(center.withState { $0.pending.first { $0.id.hasSuffix(".half") } })

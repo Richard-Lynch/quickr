@@ -19,6 +19,12 @@ import QuickrCore
 ///   detail redirects to the run). `holdsEditTimes` says one of the entry's removes is being
 ///   enqueued or still queued: Edit times waits for it, since a timing edit would void it
 ///   (`run_edited`).
+/// - **Move** (lap-move.md §3.5, §4.3) needs the run's events: `loadRunEvents()` fetches them
+///   (getRun) when the detail opens online and keeps them; `moveAvailability` is then the movable
+///   boundaries and edges with their windows (a local fold v5 of those events and the queued
+///   ones), else `.needsEvents` ("Connect to move times.") or `.unavailable`. `move(_:to:)` sends
+///   it; while it is queued the store shows the entry re-projected and pending, and Edit times
+///   waits (`holdsEditTimes`), as for a remove.
 /// - **Refused here** (nothing enqueued): `onRefused` gets what to tell the user, the PWA's
 ///   words ("That can’t be removed now", "This run can’t be resumed now").
 @MainActor @Observable
@@ -37,8 +43,16 @@ public final class EntryActionsModel {
     public private(set) var removeQueued = false
     /// A Remove tapped here is being enqueued.
     public private(set) var removing = false
-    /// Edit times waits: a remove is being enqueued or is queued (an edit would void it).
-    public var holdsEditTimes: Bool { removing || removeQueued }
+    /// A move of the entry's run is queued (lap-move.md §3.5): Edit times waits for it too.
+    public private(set) var moveQueued = false
+    /// A Move confirmed here is being enqueued.
+    public private(set) var moving = false
+    /// Edit times waits: a remove or move is being enqueued or is queued (an edit would void it,
+    /// `run_edited`).
+    public var holdsEditTimes: Bool { removing || removeQueued || moving || moveQueued }
+    /// What Move can do now (lap-move.md §3.5): read with the outbox, and after
+    /// `loadRunEvents()`. `.needsEvents` until read.
+    public private(set) var moveAvailability: EntryMoveAvailability = .needsEvents
     /// Told what to say when a Remove or Resume run wasn't enqueued (the screen shows a toast).
     @ObservationIgnored public var onRefused: (@MainActor (String) -> Void)?
 
@@ -48,13 +62,20 @@ public final class EntryActionsModel {
     @ObservationIgnored private let store: LocalStore
     @ObservationIgnored private let refresh: RefreshSignal?
     @ObservationIgnored private let runActions: RunActions
+    @ObservationIgnored private let loadRun: (@Sendable (UUID, UUID) async -> Bool)?
 
-    public init(entry: ViewEntry, store: LocalStore, refresh: RefreshSignal?, runActions: RunActions) {
+    /// - Parameter loadRun: fetches and keeps the run behind entry `(id, topicId)` for Move
+    ///   (`AppSession.loadEntryRun`); true when a fresh copy was kept. Nil: never fetched here.
+    public init(
+        entry: ViewEntry, store: LocalStore, refresh: RefreshSignal?, runActions: RunActions,
+        loadRun: (@Sendable (UUID, UUID) async -> Bool)? = nil
+    ) {
         self.entry = entry
         topicId = entry.entry.topicId
         self.store = store
         self.refresh = refresh
         self.runActions = runActions
+        self.loadRun = loadRun
     }
 
     /// Not yet the server's: a queued remove's projection, or any other queued or failed change.
@@ -107,27 +128,64 @@ public final class EntryActionsModel {
         } catch {}
     }
 
-    /// Reads `removeQueued` once: call it before the screen shows, so Edit times is never offered
-    /// over a remove queued earlier while `observe()` hasn't read the outbox yet.
+    /// Reads `removeQueued` and `moveQueued` once: call it before the screen shows, so Edit times
+    /// is never offered over a remove or move queued earlier while `observe()` hasn't read the
+    /// outbox yet. Reads `moveAvailability` too.
     public func readQueuedRemove() async throws {
-        removeQueued = queuesRemove(try await store.outbox.items(topicId: topicId.wireString))
+        let items = try await store.outbox.items(topicId: topicId.wireString)
+        removeQueued = queues(.remove, items)
+        moveQueued = queues(.move, items)
+        await readMoveAvailability()
     }
 
     private func observeRemoves() async {
         do {
             for try await snapshot in store.observeOutbox(refresh: refresh?.stream()) {
-                removeQueued = queuesRemove(snapshot.items)
+                removeQueued = queues(.remove, snapshot.items)
+                moveQueued = queues(.move, snapshot.items)
+                await readMoveAvailability()
             }
         } catch {}
     }
 
-    /// `items` hold an active `remove` of the entry's run.
-    private func queuesRemove(_ items: [OutboxItem]) -> Bool {
+    /// `items` hold an active `type` event of the entry's run.
+    private func queues(_ type: RunEventType, _ items: [OutboxItem]) -> Bool {
         let runId = entry.entry.id.wireString
         return items.contains { item in
             item.kind == .runEvent && item.state.isActive && item.entityId.lowercased() == runId
-                && (try? item.runEventPayload())??.type == .remove
+                && (try? item.runEventPayload())??.type == type
         }
+    }
+
+    // MARK: - Move (lap-move.md §3.5, §4.3)
+
+    /// Re-reads `moveAvailability` from the store.
+    public func readMoveAvailability() async {
+        moveAvailability =
+            (try? await store.entryMoveAvailability(entryId: entry.entry.id.wireString)) ?? .needsEvents
+    }
+
+    /// Fetches the run's events (getRun) and keeps them for Move, then re-reads
+    /// `moveAvailability`: call it when the detail opens. Offline, a copy kept earlier still serves
+    /// while it describes the entry. True when a fresh copy was kept.
+    @discardableResult
+    public func loadRunEvents() async -> Bool {
+        let fresh = await loadRun?(entry.entry.id, topicId) ?? false
+        await readMoveAvailability()
+        return fresh
+    }
+
+    /// Sends a move of `target` (one of `moveAvailability.targets`) to `to` (server clock), after
+    /// the sheet's confirm. Held at once (Edit times waits), and the entry is re-projected by the
+    /// store until the ack.
+    public func move(_ target: RunMoveTarget, to: Int) async -> RunActions.MoveOutcome {
+        moving = true
+        defer { moving = false }
+        let outcome = await runActions.move(
+            runId: entry.entry.id.wireString, topicId: topicId, target: target.target, to: to)
+        if case .enqueued = outcome { moveQueued = true }
+        await readMoveAvailability()
+        return outcome
     }
 
     /// Sends the row's remove, after its confirmation. True when it was enqueued; otherwise

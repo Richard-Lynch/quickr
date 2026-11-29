@@ -18,7 +18,7 @@ import Testing
         #expect(run.state.open?.label == "Rest 1")
         let plan = K.plan(run, now: 12)
         #expect(fireMs(plan) == [K.at(40), K.at(70)])
-        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).1.half", "quickr.alert.\(K.runId).1.go"])
+        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).l1.half", "quickr.alert.\(K.runId).l1.go"])
         #expect(plan.map(\.body) == ["Half way · Rest 1", "Go · Rest 1"])
         #expect(plan.allSatisfy { $0.title == "Intervals" })
         #expect(plan.allSatisfy { $0.threadIdentifier == "topic-\(K.topicId.wireString)" })
@@ -82,7 +82,7 @@ import Testing
         let rest2 = try K.run([K.lap("l1", 10, seg: 0), K.lap("l2", 20, seg: 1), K.lap("l3", 30, seg: 2)])
         #expect(rest2.state.open?.label == "Rest 2")
         let plan = K.plan(rest2, now: 31)
-        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).3.half", "quickr.alert.\(K.runId).3.go"])
+        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).l3.half", "quickr.alert.\(K.runId).l3.go"])
         #expect(fireMs(plan) == [K.at(60), K.at(90)])
         #expect(plan.first?.body == "Half way · Rest 2")
     }
@@ -129,7 +129,7 @@ import Testing
                 TopicTimer.Step(key: "shower", label: "Shower", alerts: [K.alert("half", "Half way", "30s", 30_000)])
             ])
         let plan = K.plan(try K.run([], timer: timer), now: 1, timer: timer)
-        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).0.half"])
+        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).\(K.runId).half"])
         #expect(plan.first?.body == "Half way · Shower")
     }
 
@@ -149,7 +149,7 @@ import Testing
     func lowercaseRunId() throws {
         let upper = K.runId.uppercased()
         let plan = K.plan(try K.run([K.lap("l1", 10, seg: 0)], id: upper), now: 12)
-        #expect(plan.first?.id == "quickr.alert.\(K.runId).1.half")
+        #expect(plan.first?.id == "quickr.alert.\(K.runId).l1.half")
         #expect(plan.first?.quickr?.runId == K.runId)
         #expect(RunAlerts.identifierPrefix(runId: upper) == "quickr.alert.\(K.runId).")
     }
@@ -169,19 +169,59 @@ import Testing
         #expect(K.plan(try K.run([K.lap("l1", 30, seg: 0)]), now: 100).isEmpty)
     }
 
-    @Test("A2 · alert_floor: the latest instant at or before now of the open segment's alerts, as the plan computes it")
-    func alertFloor() throws {
+    // MARK: - The fired record (lap-move.md §3.6)
+
+    @Test("B3 · identifiers are (run, opener event id, alert key): segment 0's opener is the run's id")
+    func identifiersAreKeyedByOpener() throws {
+        #expect(
+            RunAlerts.identifier(runId: K.runId.uppercased(), openerId: "L1", alertKey: "go")
+                == "quickr.alert.\(K.runId).l1.go")
+        let run = try K.resting()
+        #expect(try RunFold.openerId(runId: run.id, timer: K.timer, events: run.events) == "l1")
+        let first = try K.run([])
+        #expect(try RunFold.openerId(runId: first.id, timer: K.timer, events: first.events) == K.runId)
+        #expect(try RunFold.openerId(runId: K.runId, timer: K.timer, events: try K.resting([K.stop(15)]).events) == nil)
+    }
+
+    @Test("B3 · a move keeps the identifiers: moving the open segment's start moves fireAt, not the key")
+    func moveKeepsIdentifiers() throws {
+        let before = K.plan(try K.resting(), now: 12)
+        // Rest 1's start moved from 10 s to 5 s.
+        let moved = try K.resting([RunEvent(id: "m1", type: .move, at: K.at(12), target: "l1", to: K.at(5))])
+        #expect(moved.state.open?.startedAt == K.at(5))
+        let after = K.plan(moved, now: 12)
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(fireMs(after) == [K.at(35), K.at(65)])
+    }
+
+    @Test("B3 · fired identifiers are left out of the plan, whatever their instant now")
+    func firedAreLeftOut() throws {
+        let run = try K.resting()
+        let half = "quickr.alert.\(K.runId).l1.half"
+        let plan = RunAlertPlan.requests(
+            run: run, timer: K.timer, now: K.date(K.at(12)), topicName: "Intervals", serverId: K.serverId,
+            fired: [half])
+        #expect(plan.map(\.id) == ["quickr.alert.\(K.runId).l1.go"])
+    }
+
+    @Test("B3 · passed: the running open segment's alerts at or before now, as the plan computes them")
+    func passed() throws {
         let rest = try K.resting()  // Rest 1 since 10 s: Half way at 40 s, Go at 70 s
-        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(39)) == nil, "none has passed")
-        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(40)) == K.at(40), "exactly now")
-        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(69)) == K.at(40))
-        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(200)) == K.at(70))
+        let half = "quickr.alert.\(K.runId).l1.half"
+        let go = "quickr.alert.\(K.runId).l1.go"
+        func passed(_ run: LocalRun, _ seconds: Double) -> [String] {
+            RunAlertPlan.passed(run: run, timer: K.timer, now: K.date(K.at(seconds)))
+        }
+        #expect(passed(rest, 39).isEmpty, "none has passed")
+        #expect(passed(rest, 40) == [half], "exactly now")
+        #expect(passed(rest, 200) == [half, go])
         // A closed pause in the segment shifts the instants, as in the plan.
-        let paused = try K.resting([K.pause("p1", 15), K.resume("r1", 25, pause: "p1")])
-        #expect(RunAlertPlan.alertFloor(paused.state, timer: K.timer, nowMs: K.at(60)) == K.at(50))
-        // While paused, and in a segment without alerts: none.
-        let open = try K.resting([K.pause("p1", 15)])
-        #expect(RunAlertPlan.alertFloor(open.state, timer: K.timer, nowMs: K.at(100)) == nil)
-        #expect(RunAlertPlan.alertFloor(try K.run([]).state, timer: K.timer, nowMs: K.at(100)) == nil)
+        let resumed = try K.resting([K.pause("p1", 15), K.resume("r1", 25, pause: "p1")])
+        #expect(passed(resumed, 49).isEmpty)
+        #expect(passed(resumed, 50) == [half])
+        // While paused, closed, or in a segment without alerts: none.
+        #expect(passed(try K.resting([K.pause("p1", 15)]), 100).isEmpty)
+        #expect(passed(try K.resting([K.stop(80)]), 100).isEmpty)
+        #expect(passed(try K.run([]), 100).isEmpty)
     }
 }

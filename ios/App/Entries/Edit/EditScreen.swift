@@ -40,6 +40,9 @@ struct EditScreen: View {
                 // §3.2): an entry whose run is open or finishing here isn't shown as an entry, so
                 // the route goes to the run (a Resume tapped here lands there too, "Resuming…").
                 .task { await actions.observe() }
+                // lap-move.md §3.5: Move needs the run's events; fetch and keep them on open (a
+                // timed entry only; offline, a copy kept earlier still serves).
+                .task { if model.entry.timing != nil { await actions.loadRunEvents() } }
                 .onChange(of: actions.isOpenHere, initial: true) { _, open in
                     if open { environment.router.replaceTop(with: .run(ref)) }
                 }
@@ -157,7 +160,8 @@ struct EditScreen: View {
                 toasts: environment.entryToasts, scope: binding.scope, timerSteps: steps,
                 timerLapTypes: timer?.laps ?? [], timingWriter: SessionTopicWriter(session: session, binding: binding))
             let actions = EntryActionsModel(
-                entry: viewEntry, store: store, refresh: session.refresh, runActions: environment.runActions)
+                entry: viewEntry, store: store, refresh: session.refresh, runActions: environment.runActions,
+                loadRun: { id, topicId in await session.loadEntryRun(id: id, topicId: topicId) })
             // A remove queued earlier holds Edit times back from the first frame.
             try await actions.readQueuedRemove()
             model.removeQueued = actions.holdsEditTimes

@@ -282,3 +282,16 @@ public struct StatsLoader: Sendable {
             arguments: [key, topicId.wireString, epoch, payload, fetchedAt.timeIntervalSince1970])
     }
 }
+
+// lap-move.md §3.5: an entry's Move reads its run's events.
+extension StatsLoader {
+    /// getRun of the stopped run behind entry `id` (same id), kept in `stats_cache` under
+    /// `RunOverlay.runCacheKey` for the entry's Move (lap-move.md §3.5): the entry detail fetches
+    /// it when it opens online. `.unavailable(.offline)` without a connection; a copy fetched
+    /// earlier (this epoch) is `.stale`.
+    public func run(id: UUID, topicId: UUID) async -> StatsResult<Run> {
+        await load(RunDTO.self, key: RunOverlay.runCacheKey(id.wireString), topicId: topicId) { options in
+            try await client.getRun(id: id, options: options)
+        }
+    }
+}

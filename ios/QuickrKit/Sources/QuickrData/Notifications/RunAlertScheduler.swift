@@ -11,6 +11,16 @@ import QuickrCore
 /// requests, so all of its `quickr.alert.{run_id}.*` are cancelled; a lap leaves the old
 /// segment's and schedules the new one's.
 ///
+/// **The fired record** (lap-move.md §3.6, `Ledger`): an alert is remembered by its identifier,
+/// `(run, opener event id, alert key)`, never by `seg_started_at`, so a move or a backdated
+/// pause that puts its instant back in the future can't fire it again. Each pass first records
+/// what has fired: every request it added whose `fireAt` has passed (the system delivered it;
+/// delivered notifications are not read back, as they aren't reliable after a clear), and every
+/// alert of an open, running segment whose instant is at or before now (`RunAlertPlan.passed`:
+/// after a move earlier, those are never scheduled). The planner then leaves the recorded ones
+/// out. The record is kept by `LedgerStore` across launches (the app's: `UserDefaults`), capped
+/// at `Ledger.capacity` identifiers. It retires Phase A's `alert_floor`.
+///
 /// The app reconciles on every change to the local view (`LocalStore.observeRunAlerts`: this
 /// device's taps and sync applying a page) and when it becomes active. A Live Activity push runs
 /// no app code, so it is not a trigger (OQ-11). Calls are serialised; one that arrives while
@@ -68,27 +78,104 @@ public actor RunAlertScheduler {
     /// change to the run or the alert time moves the server instant and replaces the request.
     public static let fireAtTolerance: TimeInterval = 1
 
+    /// The fired record (lap-move.md §3.6) and the requests this scheduler added, by identifier.
+    public struct Ledger: Codable, Sendable, Hashable {
+        /// At most this many fired identifiers are kept (the oldest go first): far more than the
+        /// alerts of the runs any device has open at once.
+        public static let capacity = 512
+
+        /// Fired identifiers, oldest first.
+        public var fired: [String] = []
+        /// The requests added and not removed since, with their device-clock `fireAt`.
+        public var scheduled: [String: Date] = [:]
+
+        public init(fired: [String] = [], scheduled: [String: Date] = [:]) {
+            self.fired = fired
+            self.scheduled = scheduled
+        }
+
+        /// Records `ids` as fired (once each), dropping the oldest past `capacity`.
+        mutating func record(_ ids: some Sequence<String>) {
+            var known = Set(fired)
+            for id in ids where known.insert(id).inserted { fired.append(id) }
+            if fired.count > Self.capacity { fired.removeFirst(fired.count - Self.capacity) }
+        }
+    }
+
+    /// Where the ledger is kept between launches.
+    public struct LedgerStore: Sendable {
+        public var load: @Sendable () -> Ledger?
+        public var save: @Sendable (Ledger) -> Void
+
+        public init(load: @escaping @Sendable () -> Ledger?, save: @escaping @Sendable (Ledger) -> Void) {
+            self.load = load
+            self.save = save
+        }
+
+        /// Kept in memory only (tests, and a process that never schedules).
+        public static let memory = LedgerStore(load: { nil }, save: { _ in })
+
+        /// `defaults[key]`, JSON.
+        public static func userDefaults(_ defaults: UserDefaults, key: String = "quickr.runAlerts.ledger")
+            -> LedgerStore
+        {
+            nonisolated(unsafe) let defaults = defaults
+            return LedgerStore(
+                load: { defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Ledger.self, from: $0) } },
+                save: { ledger in defaults.set(try? JSONEncoder().encode(ledger), forKey: key) })
+        }
+    }
+
     private let center: any NotificationCenterProtocol
     private let now: @Sendable () -> Date
+    private let ledgerStore: LedgerStore
+    /// The fired record and what was added (loaded at the first pass).
+    private var ledger: Ledger?
     private var next: Input?
     private var running = false
     /// Callers coalesced into the running pass.
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(center: any NotificationCenterProtocol, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+        center: any NotificationCenterProtocol, now: @escaping @Sendable () -> Date = { Date() },
+        ledger: LedgerStore = .memory
+    ) {
         self.center = center
         self.now = now
+        ledgerStore = ledger
     }
 
-    /// The desired requests for `input`, now.
+    /// The fired record now (lap-move.md §3.6).
+    public var fired: [String] { ledger?.fired ?? ledgerStore.load()?.fired ?? [] }
+
+    /// The desired requests for `input`, now, leaving out the fired ones.
     public func desired(_ input: Input) -> [LocalNotificationRequest] {
         let now = now()
+        let fired = Set(ledger?.fired ?? [])
         return input.subjects.flatMap { subject -> [LocalNotificationRequest] in
             guard let timer = subject.timer else { return [] }
             return RunAlertPlan.requests(
                 run: subject.run, timer: timer, now: now, serverOffsetMs: input.serverOffsetMs,
-                topicName: subject.topicName, serverId: input.serverId)
+                topicName: subject.topicName, serverId: input.serverId, fired: fired)
         }
+    }
+
+    /// Records what has fired by now (lap-move.md §3.6): the requests added here whose `fireAt`
+    /// has passed, and the passed alerts of `input`'s running segments.
+    private func recordFired(_ input: Input) {
+        let now = now()
+        var ledger = ledger ?? ledgerStore.load() ?? Ledger()
+        let before = ledger
+        let delivered = ledger.scheduled.filter { $0.value <= now }.keys.sorted()
+        for id in delivered { ledger.scheduled[id] = nil }
+        ledger.record(delivered)
+        for subject in input.subjects {
+            guard let timer = subject.timer else { continue }
+            ledger.record(
+                RunAlertPlan.passed(run: subject.run, timer: timer, now: now, serverOffsetMs: input.serverOffsetMs))
+        }
+        self.ledger = ledger
+        if ledger != before { ledgerStore.save(ledger) }
     }
 
     /// Brings the pending run alerts in line with `input`. Returns once the pass that covers it
@@ -102,6 +189,7 @@ public actor RunAlertScheduler {
         running = true
         while let input = next {
             next = nil
+            recordFired(input)
             await apply(desired(input))
         }
         running = false
@@ -118,9 +206,20 @@ public actor RunAlertScheduler {
     private func apply(_ desired: [LocalNotificationRequest]) async {
         // Outside any transaction (notifications.md N6).
         let pending = await center.pendingNotificationRequests().filter { $0.id.hasPrefix(RunAlerts.identifierPrefix) }
+        var ledger = self.ledger ?? Ledger()
+        let before = ledger
+        // Pending ones added by an earlier process count as added here: they fire unless removed.
+        for snapshot in pending where ledger.scheduled[snapshot.id] == nil {
+            if let date = snapshot.date { ledger.scheduled[snapshot.id] = date }
+        }
+        defer {
+            self.ledger = ledger
+            if ledger != before { ledgerStore.save(ledger) }
+        }
         let wanted = Dictionary(desired.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stale = pending.filter { wanted[$0.id] == nil }.map(\.id)
         if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
+        for id in stale { ledger.scheduled[id] = nil }
         let current = Dictionary(pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for request in desired where !(current[request.id].map { Self.matches($0, request) } ?? false) {
             // M1-REVIEW P2-2: one that came due during the pass (planned ahead of `now`) was
@@ -131,11 +230,15 @@ public actor RunAlertScheduler {
             if let fireAt = request.fireAt, fireAt <= now() {
                 if current[request.id] != nil {
                     center.removePendingNotificationRequests(withIdentifiers: [request.id])
+                    ledger.scheduled[request.id] = nil
                 }
                 continue
             }
             // Same identifier: the system replaces the pending request.
-            try? await center.add(request)
+            do {
+                try await center.add(request)
+                ledger.scheduled[request.id] = request.fireAt
+            } catch {}
         }
     }
 

@@ -169,6 +169,8 @@ public enum ServerLayer {
         try close(
             db, runId: id, revision: run.revision, aliases: run.aliases.map(\.wireString) + [alias], wall: wall,
             layer: .live)
+        // lap-move.md §3.5: the entry's cached run follows the ack, like the entry above.
+        try RunOverlay.refreshCachedRun(db, run)
         return nil
     }
 

@@ -67,6 +67,16 @@ extension RunFold {
         return retime.targets()
     }
 
+    /// The event that opened the run's open segment: its `next` or `lap` (lowercase), or the run's
+    /// own id for segment 0, which the start opened. Nil once the run isn't open. A move retimes
+    /// the segment but never changes its opener, so this keys what must not happen twice in it
+    /// (lap-move.md §3.6: the fired-alert record).
+    public static func openerId(runId: String, timer: TopicTimer, events: [RunEvent]) throws -> String? {
+        let (state, retime) = try folded(runId: runId, timer: timer, events: events, frozen: nil)
+        guard state.status.isOpen, state.open != nil else { return nil }
+        return retime.opener ?? runId.lowercased()
+    }
+
     /// Pass 3's instants (lap-move.md §3.3). `b[i]` is boundary `b_{i+1}`, the opener of segment
     /// `i + 1` (the closed segments', then the open one's); `edges[j]` is folded pause `P_j`'s
     /// `(start, end)` in time order, gap pauses included, the open one last with `end` nil.
@@ -87,10 +97,13 @@ extension RunFold {
         /// Target id (lowercase) → what a move of it retimes. By provenance only, never by owner
         /// (`RunPause.id`).
         var movable: [String: Mark] = [:]
+        /// The open segment's opener (nil: the start).
+        let opener: String?
 
         init(_ clock: RunFold.Clock, startedAt: Int, walls: [(stop: Int, reopen: Int)], stoppedAt: Int?) {
             b0 = startedAt
             bEnd = stoppedAt
+            opener = clock.openEvent.id
             self.walls = walls
             // With no closed segment, the open one is segment 0 (the start's): nothing to move.
             let hasOpen = !clock.closed.isEmpty

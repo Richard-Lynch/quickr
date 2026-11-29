@@ -159,6 +159,12 @@ import Testing
         #expect(wanted.isSubset(of: names))
     }
 
+    /// lap-move.md §5.1's cases are there (built by `everyCaseBuildsTheServersContentState`).
+    @Test func theLapMoveCasesArePresent() throws {
+        let names = Set(try Self.load().cases.map(\.name))
+        #expect(names.isSuperset(of: ["update_moved_open_segment", "update_moved_closed_pause_into_open_segment"]))
+    }
+
     @Test func everyCaseBuildsTheServersContentState() throws {
         let vectors = try Self.load()
         let now = vectors.meta.timestamp * 1000

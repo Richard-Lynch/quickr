@@ -18,9 +18,11 @@ import QuickrCore
 ///   can't overtake a retrying stop and be merged into the run still open on the server (§4.5). A
 ///   failed one doesn't hold it (the server merges if it must), nor does one of a run whose own
 ///   start failed (that run never existed on the server).
-/// - A `reopen` or `remove` waits for the earlier active item its `target` names (timers2.md §5.5):
-///   a reopen for its stop, a remove for the pause or lap it removes. A failed one holds nothing
-///   (the server answers `no_target`). A reopen also waits for its run's earlier active `finish`
+/// - A `reopen`, `remove` or `move` waits for the earlier active item its `target` names
+///   (timers2.md §5.5, lap-move.md §3.5): a reopen for its stop, a remove for the pause or lap it
+///   removes, a move for the boundary it retimes (a move whose target arrives after it is
+///   `no_target` for good). A failed one holds nothing (the server answers `no_target`). Moves
+///   are never coalesced: two moves of one boundary both go, in order (Q4). A reopen also waits for its run's earlier active `finish`
 ///   (M1-REVIEW P2-1): sent first, it would open the run and the finish would fail on `run_open`
 ///   with its answers stranded.
 /// - Every event of a run but its start waits for the run's earlier active `reopen` (A7), so a lap
@@ -40,8 +42,8 @@ struct OutboxScope {
     /// By topic id: the active `stop`s and `discard`s that can hold another run's start, with
     /// their run ids, in `seq` order.
     private var activeEndsOfTopic: [String: [(run: String, item: OutboxItem)]] = [:]
-    /// By lowercase item id: the active `run.event` items, which a reopen's or remove's `target`
-    /// may name.
+    /// By lowercase item id: the active `run.event` items, which a reopen's, remove's or move's
+    /// `target` may name.
     private var activeRunEvent: [String: OutboxItem] = [:]
     /// By run id: the run's first active `reopen`.
     private var activeReopenOfRun: [String: OutboxItem] = [:]
@@ -76,7 +78,7 @@ struct OutboxScope {
                 blockers.append(activeStopOfRun[run])
             case .start:
                 blockers.append(activeEndsOfTopic[item.topicId]?.first { $0.run != run }?.item)
-            case .reopen, .remove:
+            case .reopen, .remove, .move:
                 blockers.append(payload?.event.target.flatMap { activeRunEvent[$0.lowercased()] })
                 if payload?.type == .reopen { blockers.append(activeFinishOfRun[run]) }
             default:
