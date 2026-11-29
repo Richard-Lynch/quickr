@@ -81,8 +81,15 @@ import Testing
 
         try await environment.handleActivityTap(
             RunActivityTap(button: .lap, serverId: "test-server", topicId: topic.id, runId: runId, seg: 0))
-        let prefix = "quickr.alert.\(runId.lowercased()).1."
-        #expect(center.alertIds == [prefix + "go", prefix + "half"], "Rest 1's alerts, scheduled by the tap")
+        // lap-move.md §3.6: `quickr.alert.{run}.{opener}.{key}`, the opener being the tap's lap.
+        let prefix = "quickr.alert.\(runId.lowercased())."
+        let ids = center.alertIds
+        #expect(ids.count == 2, "Rest 1's alerts, scheduled by the tap: \(ids)")
+        #expect(ids.allSatisfy { $0.hasPrefix(prefix) })
+        let openers = Set(ids.map { $0.dropFirst(prefix.count).split(separator: ".").first.map(String.init) ?? "" })
+        let opener = try #require(openers.count == 1 ? openers.first : nil, "one segment: \(ids)")
+        #expect(UUID(uuidString: opener) != nil && opener != runId.lowercased(), "the lap's event id: \(opener)")
+        #expect(ids == [prefix + opener + ".go", prefix + opener + ".half"])
 
         clock.advance(by: .milliseconds(500))
         try await environment.handleActivityTap(
