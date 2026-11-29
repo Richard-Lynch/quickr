@@ -86,7 +86,7 @@ The promise to the user is: **a backdated tap never changes the effect of an eve
    - pause: `F'.segments` equal `F.segments`, and `F'.open` has `F.open`'s index and `started_at`;
 6. the pause owners are unchanged: `F'.pauses` (closed, each with its `id`, `start` and `end`) equal `F.pauses`, and `F'.paused_since` is `c.at` (pause) or `F.paused_since` (lap, next).
 
-Every quantity in 3–6 is part of the fold's existing output (`RunState`: `effects`, `segments` with `event_id` and `opened_by`, `open`, `pauses` with `id`, `paused_since`), so the check needs no new fold output on any platform.
+Why 5–6 pin the open owners too, without an opener id on `open` or an owner id on the open pause: an applied `next`/`lap` opens a segment at its own `at`, and every applied `next`/`lap` of `L` is at or before the floor, so the segment of `F'` that opens at `c.at > floor` is opened by `c`. For a pause, `c` is the only applied pause after the floor, so the pause open at `c.at` is `c`'s. For a lap or next, `paused_since` is unchanged, every pause and resume keeps its effect (4) and no reopen is after the floor, so no gap takeover or other pause can have replaced the open pause's owner. Vectors `backdate-open-segment-owner` and `backdate-open-pause-owner` pin both. Every quantity in 3–6 is part of the fold's existing output (`RunState`: `effects`, `segments` with `event_id` and `opened_by`, `open`, `pauses` with `id`, `paused_since`), so the check needs no new fold output on any platform.
 
 Conditions 4–6 are the promise, mechanically. They catch every case the review raised: a pause before an applied `resume` (that resume no longer names the open pause and goes `stale`: condition 4); a lap before a `stale` lap whose `seg` would then match (4); a lap before or inside a removed lap's ghost window (the ghost stops counting, so later taps go `stale`: 4 and 5); a pause before a void `already_paused` pause or a void `resume` (their reasons change: 4).
 
@@ -139,7 +139,7 @@ Here `now` is `stamp(device_now, offset, L)`: the stamp an ordinary tap would ge
 | --- | --- |
 | **`seg` and ghosts** | Covered by the floor (§2.2): above it, `expected_seg(t) = open.index`. The tap's `seg` is `open.index`. |
 | **Typed laps (run/rest)** | Unchanged: the backdated lap is the next lap in order, so it takes the type `next_lap_type` shows (timers2.md §3.2). The sheet's subtitle says which: "Start Rest 2". |
-| **Alerts: the policy** | **A backdated tap MUST NOT fire, late, an alert whose instant is at or before the moment the tap is confirmed, on either platform**, and an alert that has fired MUST NOT fire again. The new segment's alerts are measured from `t`; the ones still in the future are planned as usual. |
+| **Alerts: the policy** | **On the device that made it, a backdated tap MUST NOT fire, late, an alert whose instant is at or before the moment the tap is confirmed, on either platform**, and an alert that has fired there MUST NOT fire again. Other devices are the exceptions in "Alerts on other devices" below. The new segment's alerts are measured from `t`; the ones still in the future are planned as usual. |
 | **Alerts [ios]** | Already true for Lap/Next: the planner schedules only instants after now (`RunAlertPlan.requests`), and the scheduler's re-plan removes the closed segment's pending alerts. For **Pause at…**, iOS keeps no fired record, so an alert that fired in `(t, now]` would be planned again after the resume (its instant moves later by the paused time). Hence `alert_floor` (§2.2): the latest instant `≤ now` of the open segment's alerts, computed as the planner computes them (`seg_started_at + paused overlap + at_ms`), or nothing when there is none. Pause at… can't go back past an alert that has fired. Phase B's fired record (§3.6) lifts this. |
 | **Alerts [pwa]** | `alertSchedule` fires alerts up to `LATE_DROP_MS` (30 s) late. So a backdated Lap/Next **records as fired**, in the same `localStorage` record (`RunAlerts.tsx`), the keys (`alertKeys`) of the new segment's alerts whose instant is at or before the confirm instant, before the optimistic state renders. The fired record is keyed by `seg_started_at`, so the closed segment's fired alerts don't carry over, and nothing re-fires. `alert_floor` applies to Pause at… exactly as on iOS, so the platforms agree. |
 | **Alerts on other devices** | The policy above is guaranteed **on the device that made the backdated tap**. Elsewhere: another iOS device re-plans from the pulled state and schedules only future instants (no late fire); another PWA tab or device can fire, once, an alert of the new segment that is at most 30 s late when the event reaches it (its catch-up window; the fired record is keyed by `seg_started_at`, so it never fires twice). A backdated pause made elsewhere (or through MCP) can push an alert that already fired on this iOS device into the future, so it can fire once more after the resume. Accepted for Phase A (two devices on one run and a forgotten pause past an alert); Phase B's move-proof fired record (§3.6) removes the re-fire on iOS, and the PWA's catch-up stays bounded at 30 s. v0.4.x clients behave like "another device". |
@@ -230,8 +230,9 @@ pass 3 (retime):
   region(x): x lies IN gap [S.at, R.at] iff S.at ≤ x ≤ R.at (inclusive: the tie order puts a user event at S.at
              after the gap pause and one at R.at before the gap resume, so both are inside); else it lies
              between two gaps (or a gap and the run's start or end).
-  wall_lo(x) = S.at when x is in gap [S, R], else the latest R.at < x (none: -∞)
-  wall_hi(x) = R.at when x is in gap [S, R], else the earliest S.at > x (none: +∞)
+  every gap is a wall, and overlapping gaps (equal-time stops, timers2.md §3.4) intersect:
+  wall_lo(x) = max over all gaps of ( S.at if x is in that gap, else R.at if R.at < x, else -∞ )
+  wall_hi(x) = min over all gaps of ( R.at if x is in that gap, else S.at if S.at > x, else +∞ )
   window(b_k):          lo = max(b_{k-1}, wall_lo(b_k))
                         hi = min(b_{k+1}, else b_end, else +∞; wall_hi(b_k))
   window(P_j.start):    lo = max(b_0, P_{j-1}.end if any, wall_lo(P_j.start))
@@ -383,7 +384,7 @@ active-surfaces.md §2.2's "no duplication" rule is respected: "Lap earlier…" 
 **Phase B** (`GENERATOR_VERSION 4 → 5`, fold v5):
 
 - Windows and basics: `move-lap-earlier`, `move-lap-later`, `move-lap-out-of-range-before-previous`, `move-lap-out-of-range-after-next`, `move-lap-beyond-own-at` (live "now"), `move-lap-equal-to-neighbour-out-of-range` (strict), `move-open-segment-start`, `move-next-step-boundary`, `move-pause-start`, `move-pause-end`, `move-open-pause-start`, `move-lap-across-pause` and `move-closed-pause-across-open-segment-start` (`paused_ms` of both segments, and the open clock).
-- Gaps and provenance: `move-lap-into-gap-out-of-range`, `move-lap-across-gap-out-of-range` (both directions), `move-lap-inside-gap-stays-inside`, `move-lap-at-gap-stop-edge-stays-inside` and `move-lap-at-gap-reopen-edge-stays-inside` (a lap at exactly `S.at` / `R.at`, moved both ways), `move-lap-across-removed-gap-applies`, `move-pause-into-gap-out-of-range`, `pause-open-across-stop-reopen` (the start is movable up to `S.at`; the end is `no_target`), `move-gap-pause-start-no-target`, `move-gap-edge-no-target`, `move-user-pause-in-removed-gap` (the start is movable; the end is `no_target`) and `timing-pause-start-end-id`.
+- Gaps and provenance: `move-lap-into-gap-out-of-range`, `move-lap-across-gap-out-of-range` (both directions), `move-lap-inside-gap-stays-inside`, `move-lap-at-gap-stop-edge-stays-inside` and `move-lap-at-gap-reopen-edge-stays-inside` (a lap at exactly `S.at` / `R.at`, moved both ways), `move-lap-overlapping-gaps` and `move-lap-shared-gap-edge` (two gaps: every edge is a wall), `move-lap-across-removed-gap-applies`, `move-pause-into-gap-out-of-range`, `pause-open-across-stop-reopen` (the start is movable up to `S.at`; the end is `no_target`), `move-gap-pause-start-no-target`, `move-gap-edge-no-target`, `move-user-pause-in-removed-gap` (the start is movable; the end is `no_target`) and `timing-pause-start-end-id`.
 - Arrival and frozen: `move-before-target-no-target` (permanent, even after the target arrives), `move-twice-in-order`, `move-second-judged-after-first`, `move-of-move-no-target`, `move-then-remove-deleted`, `remove-then-move-deleted`, `move-resume-of-removed-pause-deleted`, `move-stale-lap-no-target`, `move-start-no-target`, `move-stop-no-target`, `move-then-late-tap-in-window-out-of-range`, `move-offline-tap-seg-unaffected`, `move-on-stopped-run-late-merge`, `frozen-move-run-edited`, `frozen-move-entry-deleted` (the cut-off applies to a move as to any event) and `move-typed-laps-keep-labels`.
 - Every Phase B stopped output asserts T1–T5; every open output asserts `open.started_at` and the open segment's paused time.
 - `live-activity-vectors.json`: `update_moved_open_segment` and `update_moved_closed_pause_into_open_segment`.
@@ -496,6 +497,14 @@ Critical paths: Phase A is A1 → A2 → A5, about 2–3 days. Phase B is B1 →
 | 4   | P2: the pause floor can exclude safe times                 | Accepted and documented ("Deliberately conservative", §2.2), with vectors.                                                          |
 | 5   | P2: MCP skips the check after the latest event             | Fixed. MCP checks every explicit `at` earlier than the server's now; `alert_floor` isn't applied there, and that is documented.   |
 | 6   | P2: the alert policy doesn't cover other devices           | Fixed by narrowing: the guarantee is the originating device's; "Alerts on other devices" (§2.4) states the rest and Phase B's fix. |
+
+### Codex r3 (`reviews/lap-move-codex-r3.md`): no P0/P1
+
+| #   | Finding                                            | Resolution                                                                                                  |
+| --- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| 1   | P2: the alert MUST contradicts the remote exceptions | Fixed. The MUST is qualified to the originating device and points at the exceptions.                        |
+| 2   | P2: overlapping gaps make the walls ambiguous       | Fixed. `wall_lo`/`wall_hi` take every gap into account (an intersection); two vectors.                     |
+| 3   | P2: the owner argument for 5–6 is asserted, not shown | Fixed. §2.2 states why the floor and conditions 3–6 pin the open owners; two vectors.                       |
 
 ## Traceability
 
