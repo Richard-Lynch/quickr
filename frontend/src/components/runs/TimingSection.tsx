@@ -290,20 +290,26 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   // and each disabled Remove is described by it.
   const disabledWhyId = useId();
   const moveWhyId = useId();
+  /** Why a Move is disabled: the run's events aren't here, or a change is waiting to sync. */
+  const moveWhy = !mv.available ? mv.unavailable : pending ? 'Waiting for a change to sync.' : null;
 
-  /** The row's Move (lap-move.md §4.3): by Remove's rules, and only with the run's events. */
+  /**
+   * The row's Move (lap-move.md §4.3): by Remove's rules (none for null ids or an edited
+   * entry), disabled while a remove or move of the run is pending (the rows are a projection
+   * until the ack) and while the run's events aren't here.
+   */
   const moveOf = (row: TimingRow): MoveControl => {
     if (!ctx || timing.edited) return { kind: 'none' };
     if (row.kind === 'segment') {
       if (row.index === 0 || row.segment.event_id === null) return { kind: 'none' };
-      if (!mv.available) return { kind: 'disabled' };
+      if (!mv.available || pending) return { kind: 'disabled' };
       const target = mv.targetOf(row.segment.event_id);
       return target?.kind === 'boundary'
         ? { kind: 'segment', target, label: segmentLabel(row) }
         : { kind: 'none' };
     }
     if (row.pause.start_id === null && row.pause.end_id === null) return { kind: 'none' };
-    if (!mv.available) return { kind: 'disabled' };
+    if (!mv.available || pending) return { kind: 'disabled' };
     const start = mv.targetOf(row.pause.start_id);
     const end = mv.targetOf(row.pause.end_id);
     const s = start?.kind === 'pause_start' ? start : null;
@@ -326,7 +332,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
         data-testid={testId}
         disabled={control.kind === 'disabled' || tapping !== null}
         title={control.kind === 'disabled' ? undefined : `Move ${name}`}
-        aria-describedby={control.kind === 'disabled' ? moveWhyId : undefined}
+        aria-describedby={control.kind === 'disabled' && moveWhy ? moveWhyId : undefined}
         className="-my-1.5"
         onClick={() => {
           if (control.kind === 'segment')
@@ -489,9 +495,9 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
           A lap that starts at a step boundary can’t be removed: change it with Edit all times.
         </p>
       ) : null}
-      {rows.some((r) => moveOf(r).kind === 'disabled') && mv.unavailable ? (
+      {rows.some((r) => moveOf(r).kind === 'disabled') && moveWhy ? (
         <p id={moveWhyId} className="text-sm text-muted" data-testid="entry-timing-move-why">
-          {mv.unavailable}
+          {moveWhy}
         </p>
       ) : null}
       {timing.skipped.length > 0 ? (

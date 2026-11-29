@@ -205,6 +205,37 @@ describe('the run panel', () => {
       />,
     );
 
+  it('closes the boundary sheet when the panel switches to another run (lap-move.md §4.2)', async () => {
+    const user = userEvent.setup();
+    const lapped = (id: string): LocalRun => {
+      const events = [
+        ev(id, 'start', T0),
+        ev(`${id}-l1`, 'lap', T0 + 10_000, { seg: 0 }),
+        ev(`${id}-l2`, 'lap', T0 + 20_000, { seg: 1 }),
+      ];
+      return { ...run, id, state: fold(id, { steps: [] }, events), events };
+    };
+    const shown = (r: LocalRun) => (
+      <RunPanel
+        run={r}
+        ctx={{ ...CTX, steps: [] }}
+        topic="Smoke"
+        actions={taps}
+        onStopped={() => undefined}
+        onDiscarded={() => undefined}
+        onReverted={() => undefined}
+      />
+    );
+    const view = render(shown(lapped('ra')));
+    await user.click(screen.getByTestId('run-row-1'));
+    expect(screen.getByTestId('run-boundary-remove')).toBeInTheDocument();
+    view.rerender(shown(lapped('rb')));
+    // The other run's targets are never offered under this run's sheet.
+    expect(screen.queryByTestId('run-boundary-remove')).toBeNull();
+    expect(screen.queryByTestId('run-boundary-move')).toBeNull();
+    expect(tap).not.toHaveBeenCalled();
+  });
+
   it('header, then controls, then the table: the controls sit above the laps', () => {
     panel();
     const card = screen.getByLabelText('Run');

@@ -154,6 +154,11 @@ describe('TimingSection Move', () => {
     // The projection: Run 1 10 s shorter, Rest 1 10 s longer; nothing sent, no PATCH.
     await waitFor(() => expect(duration(section, 0)).toBe('0:20'));
     expect(within(section).getByRole('button', { name: 'Edit all times…' })).toBeDisabled();
+    // Move waits too: the rows are a projection until the ack (§4.3, "pending").
+    expect(within(section).getByTestId('entry-timing-move-1')).toBeDisabled();
+    expect(within(section).getByTestId('entry-timing-move-1')).toHaveAccessibleDescription(
+      'Waiting for a change to sync.',
+    );
     expect(within(section).getByRole('button', { name: 'Edit all times…' })).toHaveAttribute(
       'title',
       'Waiting for a change to sync',

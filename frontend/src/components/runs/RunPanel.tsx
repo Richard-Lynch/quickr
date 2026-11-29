@@ -177,7 +177,14 @@ export function RunPanel({
   } | null>(null);
   const [removing, setRemoving] = useState<Boundary['remove']>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
-  if ((boundary !== null || moving !== null || removing !== null) && !isOpen(run)) {
+  // The sheets belong to the run they were opened on: they close when it closes, or when the
+  // panel shows another run (its targets are another run's events).
+  const [sheetsRun, setSheetsRun] = useState(run.id);
+  if (sheetsRun !== run.id) setSheetsRun(run.id);
+  if (
+    (boundary !== null || moving !== null || removing !== null) &&
+    (!isOpen(run) || sheetsRun !== run.id)
+  ) {
     setBoundary(null);
     setMoving(null);
     setRemoving(null);
@@ -675,11 +682,18 @@ function tableRows(
   // Insert from the last, so earlier insert points stay put.
   for (const p of [...pauses].reverse()) {
     const k = segOf(p.start);
+    // The row of the segment it starts in, else of the latest segment before it shown here
+    // (by segment index: the checklist's step rows come before the lap rows, whatever the
+    // order the segments ran in).
     let at = -1;
+    let best = -1;
     rows.forEach((r, i) => {
-      if (r.seg !== null && r.seg <= k) at = i;
+      if (r.seg !== null && r.seg <= k && r.seg >= best) {
+        best = r.seg;
+        at = i;
+      }
     });
-    // Right after its segment's row (the later pauses are already there, after it).
+    // Right after that row (the later pauses are already there, after it).
     rows.splice(at + 1, 0, {
       key: `pause-${String(p.j)}`,
       status: p.end === null ? 'current' : 'done',

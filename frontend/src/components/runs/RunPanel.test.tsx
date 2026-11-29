@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runsQueryKey } from '../../api/runs';
 import { formatInstant } from '../../lib/runs/instant';
 import { normalTimer } from '../../test/timer';
-import { renderRunApp, RUN_ID, seedRun, timedTopic, type Harness } from '../../test/runUi';
+import { renderRunApp, RUN_ID, seedRun, STEPS3, timedTopic, type Harness } from '../../test/runUi';
 import { clockTime } from './AdjustTimeSheet';
 import { firedAlertKeys, resetFiredAlerts } from './RunAlerts';
 import { LONG_PRESS_MS } from './useLongPress';
@@ -352,6 +352,29 @@ describe('Moving a live boundary on the run panel', () => {
     await sent(h, 1);
     expect(h.server.events()[0]).toMatchObject({ type: 'move', target: tapId(2) });
     expect(Date.parse(h.server.events()[0]?.to ?? '')).toBe(storedAt(h, tapId(2)) - 5 * S);
+  });
+
+  it('a pause sits under the segment it fell in, also when a lap came between two steps', async () => {
+    // Shower, then Lap 1 (a lap during the steps), then Breakfast, paused 25–28 s in it: the
+    // checklist shows the steps before the laps, so the pause goes under Breakfast's row.
+    h = renderRunApp('/t/morning/record', timedTopic({ steps: STEPS3, questions: [] }), (s) =>
+      seedRun(s, [
+        { type: 'lap', s: 10, seg: 0 },
+        { type: 'next', s: 20, seg: 1 },
+        { type: 'pause', s: 25 },
+        { type: 'resume', s: 28, pause_id: tapId(2) },
+      ]),
+    );
+    await panel();
+    await screen.findByTestId('run-pause-row-0');
+    const rows = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent.split(',')[0]?.replace(/\d+:\d\d/, ''))).toEqual([
+      'Shower',
+      'Breakfast',
+      'Paused',
+      'Teeth',
+      'Lap 1',
+    ]);
   });
 
   it('the open pause’s row moves its start only', async () => {
