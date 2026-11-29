@@ -106,9 +106,9 @@ R1, R2, R3, R4, R5 = RUN_IDS
 EVENT_IDS = [f"0e000000-0000-4000-8000-{n:012d}" for n in range(1, 13)]
 # Reopen and remove (timers2.md §12.1).
 REOPEN_IDS = [f"0e000000-0000-4000-8000-{n:012d}" for n in range(13, 22)]
-# A run of a topic with lap types (timers2.md §7.4): its run id, then its laps and stop.
+# A run of a topic with lap types (timers2.md §7.4): its run id, then its laps, stop and a move.
 LAP_TYPE_IDS = ["0a000000-0000-4000-8000-000000000006"] + [
-    f"0e000000-0000-4000-8000-{n:012d}" for n in range(22, 25)
+    f"0e000000-0000-4000-8000-{n:012d}" for n in range(22, 26)
 ]
 CLIENT_IDS = [*ENTRY_IDS, *RUN_IDS, *EVENT_IDS, *REOPEN_IDS, *LAP_TYPE_IDS]
 
@@ -481,7 +481,7 @@ async def scenario(client: httpx.AsyncClient) -> dict[str, str]:
 async def lap_types(client: httpx.AsyncClient, rec: Recorder) -> None:
     """``getTopicTiming`` of a topic with lap types (timers2.md §7.4): one run whose laps cycle
     Run, Rest, Run."""
-    run_id, lap1, lap2, stop = LAP_TYPE_IDS
+    run_id, lap1, lap2, stop, move = LAP_TYPE_IDS
     timer = {"steps": [], "laps": [{"key": "run", "label": "Run"}, {"key": "rest", "label": "Rest"}]}
     topic = (await client.post("/topics", json={"name": "Intervals", "questions": [], "timer": timer})).json()
     post = f"/runs/{run_id}/events"
@@ -495,6 +495,16 @@ async def lap_types(client: httpx.AsyncClient, rec: Recorder) -> None:
         r = await client.post(post, json=body)
         assert r.status_code < 300, r.text
     await rec("getTopicTiming", "GET", "/topics/intervals/timing", status=200, variant="lap_types")
+    # lap-move.md §3.4: a move of the second lap 10 s later, after the stop: a late merge (the
+    # entry's revision 2, not edited); its labels stay.
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(move, "move", "2026-03-04T11:56:00Z", target=lap2, to="2026-03-04T11:52:40Z"),
+        status=200,
+        variant="move",
+    )
 
 
 async def live_activities(client: httpx.AsyncClient, rec: Recorder) -> None:

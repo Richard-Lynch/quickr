@@ -1,9 +1,9 @@
 {
   "body": {
-    "api_level": 2,
+    "api_level": 3,
     "min_client_level": {
-      "ios": 2,
-      "web": 2
+      "ios": 3,
+      "web": 3
     },
     "update_url": {
       "ios": "itms-beta://"

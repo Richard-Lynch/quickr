@@ -1,0 +1,241 @@
+{
+  "body": {
+    "entry": {
+      "answers": [],
+      "captured_at": "2026-03-04T11:55:00Z",
+      "channel": "api",
+      "created_at": "2026-06-01T12:00:00.123456Z",
+      "id": "0a000000-0000-4000-8000-000000000006",
+      "meta": {},
+      "notes": "",
+      "revision": 2,
+      "source": "api",
+      "timing": {
+        "active_ms": 300000,
+        "complete": true,
+        "edited": false,
+        "ended_at": "2026-03-04T11:55:00Z",
+        "paused_ms": 0,
+        "pauses": [],
+        "segments": [
+          {
+            "active_ms": 120000,
+            "ended_at": "2026-03-04T11:52:00Z",
+            "event_id": null,
+            "kind": "lap",
+            "label": "Run 1",
+            "lap_type": "run",
+            "opened_by": "start",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:50:00Z",
+            "step": null
+          },
+          {
+            "active_ms": 40000,
+            "ended_at": "2026-03-04T11:52:40Z",
+            "event_id": "0e000000-0000-4000-8000-000000000022",
+            "kind": "lap",
+            "label": "Rest 1",
+            "lap_type": "rest",
+            "opened_by": "lap",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:52:00Z",
+            "step": null
+          },
+          {
+            "active_ms": 140000,
+            "ended_at": "2026-03-04T11:55:00Z",
+            "event_id": "0e000000-0000-4000-8000-000000000023",
+            "kind": "lap",
+            "label": "Run 2",
+            "lap_type": "run",
+            "opened_by": "lap",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:52:40Z",
+            "step": null
+          }
+        ],
+        "skipped": [],
+        "started_at": "2026-03-04T11:50:00Z",
+        "terminal_id": "0e000000-0000-4000-8000-000000000024"
+      },
+      "topic_id": "00000000-0000-4000-8000-000000000013",
+      "updated_at": "2026-06-01T12:00:00.123456Z",
+      "version": 1
+    },
+    "event": {
+      "effect": "applied",
+      "id": "0e000000-0000-4000-8000-000000000025",
+      "reason": null
+    },
+    "run": {
+      "aliases": [],
+      "edited": false,
+      "ended_at": "2026-03-04T11:55:00Z",
+      "events": [
+        {
+          "arrival": 26,
+          "at": "2026-03-04T11:50:00Z",
+          "effect": "applied",
+          "id": "0a000000-0000-4000-8000-000000000006",
+          "pause_id": null,
+          "reason": null,
+          "seg": null,
+          "source": "api",
+          "step": null,
+          "target": null,
+          "to": null,
+          "type": "start"
+        },
+        {
+          "arrival": 27,
+          "at": "2026-03-04T11:52:00Z",
+          "effect": "applied",
+          "id": "0e000000-0000-4000-8000-000000000022",
+          "pause_id": null,
+          "reason": null,
+          "seg": 0,
+          "source": "api",
+          "step": null,
+          "target": null,
+          "to": null,
+          "type": "lap"
+        },
+        {
+          "arrival": 28,
+          "at": "2026-03-04T11:52:30Z",
+          "effect": "applied",
+          "id": "0e000000-0000-4000-8000-000000000023",
+          "pause_id": null,
+          "reason": null,
+          "seg": 1,
+          "source": "api",
+          "step": null,
+          "target": null,
+          "to": null,
+          "type": "lap"
+        },
+        {
+          "arrival": 29,
+          "at": "2026-03-04T11:55:00Z",
+          "effect": "applied",
+          "id": "0e000000-0000-4000-8000-000000000024",
+          "pause_id": null,
+          "reason": null,
+          "seg": null,
+          "source": "api",
+          "step": null,
+          "target": null,
+          "to": null,
+          "type": "stop"
+        },
+        {
+          "arrival": 30,
+          "at": "2026-03-04T11:56:00Z",
+          "effect": "applied",
+          "id": "0e000000-0000-4000-8000-000000000025",
+          "pause_id": null,
+          "reason": null,
+          "seg": null,
+          "source": "api",
+          "step": null,
+          "target": "0e000000-0000-4000-8000-000000000023",
+          "to": "2026-03-04T11:52:40Z",
+          "type": "move"
+        }
+      ],
+      "id": "0a000000-0000-4000-8000-000000000006",
+      "revision": 5,
+      "started_at": "2026-03-04T11:50:00Z",
+      "state": {
+        "effects": {
+          "0a000000-0000-4000-8000-000000000006": {
+            "effect": "applied",
+            "reason": null
+          },
+          "0e000000-0000-4000-8000-000000000022": {
+            "effect": "applied",
+            "reason": null
+          },
+          "0e000000-0000-4000-8000-000000000023": {
+            "effect": "applied",
+            "reason": null
+          },
+          "0e000000-0000-4000-8000-000000000024": {
+            "effect": "applied",
+            "reason": null
+          },
+          "0e000000-0000-4000-8000-000000000025": {
+            "effect": "applied",
+            "reason": null
+          }
+        },
+        "ended_at": "2026-03-04T11:55:00Z",
+        "lap_count": 3,
+        "next_lap_type": null,
+        "next_step": null,
+        "open": null,
+        "paused_since": null,
+        "pauses": [],
+        "segments": [
+          {
+            "active_ms": 120000,
+            "ended_at": "2026-03-04T11:52:00Z",
+            "event_id": null,
+            "kind": "lap",
+            "label": "Run 1",
+            "lap_type": "run",
+            "opened_by": "start",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:50:00Z",
+            "step": null
+          },
+          {
+            "active_ms": 40000,
+            "ended_at": "2026-03-04T11:52:40Z",
+            "event_id": "0e000000-0000-4000-8000-000000000022",
+            "kind": "lap",
+            "label": "Rest 1",
+            "lap_type": "rest",
+            "opened_by": "lap",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:52:00Z",
+            "step": null
+          },
+          {
+            "active_ms": 140000,
+            "ended_at": "2026-03-04T11:55:00Z",
+            "event_id": "0e000000-0000-4000-8000-000000000023",
+            "kind": "lap",
+            "label": "Run 2",
+            "lap_type": "run",
+            "opened_by": "lap",
+            "paused_ms": 0,
+            "started_at": "2026-03-04T11:52:40Z",
+            "step": null
+          }
+        ],
+        "skipped": [],
+        "started_at": "2026-03-04T11:50:00Z",
+        "status": "stopped",
+        "terminal_id": "0e000000-0000-4000-8000-000000000024"
+      },
+      "status": "stopped",
+      "topic_id": "00000000-0000-4000-8000-000000000013",
+      "version": 1
+    }
+  },
+  "operation_id": "recordRunEvent",
+  "request": {
+    "body": {
+      "at": "2026-03-04T11:56:00Z",
+      "id": "0e000000-0000-4000-8000-000000000025",
+      "target": "0e000000-0000-4000-8000-000000000023",
+      "to": "2026-03-04T11:52:40Z",
+      "type": "move"
+    },
+    "method": "POST",
+    "path": "/api/v1/runs/0a000000-0000-4000-8000-000000000006/events"
+  },
+  "status": 200
+}

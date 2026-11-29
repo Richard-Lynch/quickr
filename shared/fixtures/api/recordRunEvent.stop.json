@@ -60,6 +60,7 @@
           "source": "api",
           "step": null,
           "target": null,
+          "to": null,
           "type": "start"
         },
         {
@@ -73,6 +74,7 @@
           "source": "api",
           "step": null,
           "target": null,
+          "to": null,
           "type": "stop"
         }
       ],

@@ -25,6 +25,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "start"
             },
             {
@@ -38,6 +39,7 @@
               "source": "widget",
               "step": null,
               "target": null,
+              "to": null,
               "type": "start"
             },
             {
@@ -51,6 +53,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "next"
             },
             {
@@ -64,6 +67,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "next"
             },
             {
@@ -77,6 +81,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "pause"
             },
             {
@@ -90,6 +95,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "resume"
             },
             {
@@ -103,6 +109,7 @@
               "source": "api",
               "step": "drink",
               "target": null,
+              "to": null,
               "type": "skip"
             },
             {
@@ -116,6 +123,7 @@
               "source": "api",
               "step": null,
               "target": null,
+              "to": null,
               "type": "stop"
             }
           ],
