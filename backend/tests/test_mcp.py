@@ -801,10 +801,11 @@ async def test_run_action_move(mcp_client: Client[Any]) -> None:
         del args[missing]
         with pytest.raises(ToolError, match=missing):
             await mcp_client.call_tool("run_action", args)
-    with pytest.raises(ToolError, match="to"):  # only a move carries `to`
-        await mcp_client.call_tool(
-            "run_action", {"run_id": run_id, "action": "pause", "to": "2026-05-01T08:05:00Z"}
-        )
+    for extra in ({}, {"at": "2026-05-01T08:30:00Z"}):  # also on the backdated path
+        with pytest.raises(ToolError, match="only a move carries `to`"):
+            await mcp_client.call_tool(
+                "run_action", {"run_id": run_id, "action": "lap", "to": "2026-05-01T08:05:00Z", **extra}
+            )
     moved = await call(
         mcp_client, "run_action", run_id=run_id, action="move", target=lap_id, to="2026-05-01T08:05:00.0009Z"
     )

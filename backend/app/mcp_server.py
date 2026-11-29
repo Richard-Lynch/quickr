@@ -487,6 +487,8 @@ async def run_action(
         # (`_terminal_stop`, which covers a state stored before fold v4 with no terminal_id).
         if action == "reopen" and target is None and run.status not in ("stopped", "finishing"):
             raise InvalidRequest(f"the run isn't stopped: it is {run.status}")
+        if to is not None and action != "move":  # before the backdated path, which builds its own body
+            raise InvalidRequest("only a move carries `to`")
         if at is not None and action in ("lap", "next", "pause") and at < run_svc.now():
             kind: run_backdate.BackdateKind = (
                 "lap" if action == "lap" else "next" if action == "next" else "pause"
