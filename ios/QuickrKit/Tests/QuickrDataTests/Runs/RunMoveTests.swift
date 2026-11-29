@@ -204,6 +204,26 @@ import Testing
         #expect(server.state.segments.first?.endedAt == ms(45))
     }
 
+    @Test("B3 · Codex r1: a move waits for its run's earlier active move, so they arrive in the order made")
+    func movesArriveInOrder() async throws {
+        let h = try OutboxHarness()
+        let (runId, lap1, lap2) = try await Self.lapped(h)
+        let writes = h.runs()
+        let first = try Self.appended(try await writes.move(runId: runId, target: lap2, to: ms(80)))
+        let second = try Self.appended(try await writes.move(runId: runId, target: lap1, to: ms(75)))
+        h.server.inject(
+            where: { Self.isEvent($0) && Self.type($0) == "move" },
+            .respond(header(FakeServer.problem(503, "unavailable"))))
+        _ = try await h.outbox().flushNow()
+        #expect(Self.types(h).suffix(1) == ["move"], "the second waits while the first retries")
+        _ = try await h.outbox().flushNow()
+        #expect(Self.types(h).suffix(3) == ["move", "move", "move"])
+        let server = try #require(h.server.run(runId))
+        #expect(server.state.effects[first.id.lowercased()] == .applied)
+        #expect(server.state.effects[second.id.lowercased()] == .applied, "judged after the first: inside (0, 80)")
+        #expect(server.state.segments.map(\.endedAt) == [ms(75), ms(80)])
+    }
+
     // MARK: - From an entry
 
     @Test("B3 · from an entry: no events → Connect to move times; getRun kept → windows; a move re-projects it pending")
@@ -281,6 +301,59 @@ import Testing
         try h.applyPage(edited)
         #expect(try await h.store.entryMoveAvailability(entryId: runId) == .unavailable)
         #expect(try h.runItems.isEmpty)
+    }
+
+    @Test("B3 · Codex r1: same instants, another history (a lap removed and re-tapped at its time) isn't fresh")
+    func sameInstantsAnotherHistory() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (runId, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
+        let lap = try #require(entry.timing?.segments[1].eventId)
+        _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
+        #expect(h.server.recordElsewhere(runId, .remove, at: ms(200), target: lap) == 200)
+        #expect(h.server.recordElsewhere(runId, .lap, at: ms(60), seg: 0) == 200)
+        let server = try #require(h.server.run(runId)?.entry)
+        #expect(server.timing?.segments.map(\.endedAt) == entry.timing?.segments.map(\.endedAt), "same instants")
+        #expect(server.timing?.segments[1].eventId != lap)
+        try h.applyPage(server)
+        #expect(try await h.store.entryMoveAvailability(entryId: runId) == .needsEvents)
+    }
+
+    @Test("B3 · Codex r1: an older getRun answer doesn't replace the newer copy an ack kept")
+    func olderFetchKeepsTheNewerCache() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (runId, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
+        let lap = try #require(entry.timing?.segments[1].eventId)
+        _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
+        let old = try #require(h.server.run(runId))
+        let oldBody = try WireCoding.encoder().encode(RunDTO(old.domain))
+        _ = try Self.appended(try await h.runs().move(runId: runId, target: lap, to: ms(50)))
+        _ = try await h.outbox().flushNow()
+        #expect(try await h.store.entryMoveAvailability(entryId: runId).targets.first?.at == ms(50))
+        // A fetch that started before the ack answers the old revision.
+        h.server.inject(
+            where: { $0.method == .get && $0.url.path().contains("/runs/") },
+            .respond(header(HTTPResponse(status: 200, headers: ["Content-Type": "application/json"], body: oldBody))))
+        _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
+        #expect(try await h.store.entryMoveAvailability(entryId: runId).targets.first?.at == ms(50))
+    }
+
+    @Test("B3 · Codex r1: a move queued before a reopen from the entry shows in the resuming run")
+    func moveBeforeAReopenFromTheEntry() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (runId, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
+        let lap = try #require(entry.timing?.segments[1].eventId)
+        _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
+        h.wall.advance(by: 10)
+        _ = try Self.appended(try await h.runs().move(runId: runId, target: lap, to: ms(50)))
+        _ = try Self.appended(try await h.runs().reopen(runId: runId))
+        let resuming = try #require(try h.localRun(runId))
+        #expect(resuming.resuming)
+        #expect(resuming.state.segments.map(\.endedAt) == [ms(50)])
+        #expect(resuming.state.open?.startedAt == ms(50))
+        #expect(resuming.resumingOpenerId == lap.lowercased(), "the reopened segment's opener, for the alerts")
     }
 
     // MARK: - Notices
@@ -373,5 +446,22 @@ import Testing
 
         let refused = await model.move(target, to: ms(95))
         #expect(refused == .refused(RunMoveRefused(.outOfRange, range: (ms(0) + 1)...(ms(90) - 1))))
+    }
+
+    @Test("B3 · an entry changed elsewhere (a move pulled) fetches the run's events again, once")
+    func refetchesAfterAPull() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (runId, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
+        let lap = try #require(entry.timing?.segments[1].eventId)
+        let model = try Self.model(h, entry)
+        #expect(await model.loadRunEvents())
+        #expect(model.moveAvailability.targets.target(for: .segmentStart(1))?.at == ms(60))
+        #expect(h.server.recordElsewhere(runId, .move, at: ms(200), target: lap, to: ms(70)) == 200)
+        try h.applyPage(try #require(h.server.run(runId)?.entry))
+        model.entryChanged(try #require(try h.view(entry.id)))
+        try await eventually("refetched") {
+            await MainActor.run { model.moveAvailability.targets.target(for: .segmentStart(1))?.at == ms(70) }
+        }
     }
 }

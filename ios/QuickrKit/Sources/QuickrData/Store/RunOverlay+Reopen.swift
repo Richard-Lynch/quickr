@@ -111,9 +111,21 @@ extension RunOverlay {
         let info = try book.info(stored.topicId, stored.version)
         // M1-REVIEW P2-5 (R26): the removes queued before the reopen apply to the entry's timing
         // first, as the server folds them (`entryProjection` skips them once this run is shown).
-        for (_, payload) in mine[..<at] where payload.type == .remove {
-            guard let target = payload.event.target?.lowercased() else { continue }
-            timing = removing(target, from: timing, laps: info.timer?.laps)
+        // With a move among them (lap-move.md §3.5), a fold v5 of the run's cached events and those
+        // edits, when the events are here.
+        if mine[..<at].contains(where: { $0.1.type == .move }), case .ready(let cached) = try entryRun(db, id: id),
+            let folded = try? RunFold.fold(
+                runId: id, timer: cached.timer,
+                events: cached.run.foldEvents + mine[..<at].compactMap { queuedEvent($0.0, $0.1) }),
+            var moved = try? RunFold.projectTiming(folded, steps: cached.timer.steps)
+        {
+            moved.terminalId = moved.terminalId ?? timing.terminalId
+            timing = moved
+        } else {
+            for (_, payload) in mine[..<at] where payload.type == .remove {
+                guard let target = payload.event.target?.lowercased() else { continue }
+                timing = removing(target, from: timing, laps: info.timer?.laps)
+            }
         }
         let closed = RunState(
             status: .stopped, startedAt: timing.startedAt, endedAt: timing.endedAt, open: nil, nextStep: nil,
@@ -125,12 +137,14 @@ extension RunOverlay {
             state = closed
             state.effects = [reopen.id: .void(.reverted), discard.0.id.lowercased(): .applied]
         }
+        let last = timing.segments.last
+        let opener = timing.segments.count == 1 ? id.lowercased() : last?.eventId?.lowercased()
         return LocalRun(
             id: id, topicId: try .wire(stored.topicId, "entry.topic_id"), topic: mine[at].1.topic,
             version: stored.version, status: state.status, state: state,
             events: mine.compactMap { queuedEvent($0.0, $0.1) }, aliases: [], server: nil, queued: queued,
             steps: info.steps, requiresAnswers: info.requiresAnswers, hasQuestions: info.hasQuestions,
-            timer: info.timer, resuming: discard == nil)
+            timer: info.timer, resuming: discard == nil, resumingOpenerId: discard == nil ? opener : nil)
     }
 
     /// The server layer's entry `id`: its topic, version and timing. Nil when absent or

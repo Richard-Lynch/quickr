@@ -22,7 +22,9 @@ import QuickrCore
 ///   (timers2.md §5.5, lap-move.md §3.5): a reopen for its stop, a remove for the pause or lap it
 ///   removes, a move for the boundary it retimes (a move whose target arrives after it is
 ///   `no_target` for good). A failed one holds nothing (the server answers `no_target`). Moves
-///   are never coalesced: two moves of one boundary both go, in order (Q4). A reopen also waits for its run's earlier active `finish`
+///   are never coalesced: two moves of one boundary both go (Q4), and a move also waits for its
+///   run's earlier active move, so they arrive in the order they were made (each is judged
+///   against the instants the ones before it left, lap-move.md §3.3). A reopen also waits for its run's earlier active `finish`
 ///   (M1-REVIEW P2-1): sent first, it would open the run and the finish would fail on `run_open`
 ///   with its answers stranded.
 /// - Every event of a run but its start waits for the run's earlier active `reopen` (A7), so a lap
@@ -49,6 +51,8 @@ struct OutboxScope {
     private var activeReopenOfRun: [String: OutboxItem] = [:]
     /// By run id: the run's first active `finish`, which holds a later reopen.
     private var activeFinishOfRun: [String: OutboxItem] = [:]
+    /// By run id: the run's first active `move`, which holds a later move.
+    private var activeMoveOfRun: [String: OutboxItem] = [:]
 
     init(aliases: [String: String] = [:]) { self.aliases = aliases }
 
@@ -81,6 +85,7 @@ struct OutboxScope {
             case .reopen, .remove, .move:
                 blockers.append(payload?.event.target.flatMap { activeRunEvent[$0.lowercased()] })
                 if payload?.type == .reopen { blockers.append(activeFinishOfRun[run]) }
+                if payload?.type == .move { blockers.append(activeMoveOfRun[run]) }
             default:
                 break
             }
@@ -101,6 +106,7 @@ struct OutboxScope {
         if type == .reopen, activeReopenOfRun[run] == nil { activeReopenOfRun[run] = item }
         if type == .stop, activeStopOfRun[run] == nil { activeStopOfRun[run] = item }
         if type == .finish, activeFinishOfRun[run] == nil { activeFinishOfRun[run] = item }
+        if type == .move, activeMoveOfRun[run] == nil { activeMoveOfRun[run] = item }
         if type == .stop || type == .discard, startOfRun[run]?.state != .failed {
             activeEndsOfTopic[item.topicId, default: []].append((run, item))
         }

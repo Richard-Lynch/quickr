@@ -85,8 +85,10 @@ extension RunOverlay {
 
     /// The entry `id`'s run for Move: `.unavailable` without a stored, unedited timing or the
     /// version's timer; `.needsEvents` without a cached getRun that still describes the entry (its
-    /// fold, projected, has the stored timing's instants: a move or remove made elsewhere since
-    /// makes it stale).
+    /// fold, projected, is the stored timing: a move or remove made elsewhere since
+    /// makes it stale). Whole: the same boundaries, pauses, labels and provenance ids, so a history
+    /// that reaches the same instants another way (a boundary removed and another tapped at its
+    /// time) doesn't pass for the server's.
     static func entryRun(_ db: Database, id: String) throws -> EntryRunLookup {
         let id = id.lowercased()
         guard let stored = try storedEntry(db, id: id), let timing = stored.timing, !timing.edited,
@@ -94,8 +96,7 @@ extension RunOverlay {
         else { return .unavailable }
         guard let run = try cachedRun(db, id: id), !run.edited, run.status == .stopped,
             let folded = try? RunFold.fold(runId: id, timer: timer, events: run.foldEvents),
-            let projected = try? RunFold.projectTiming(folded, steps: timer.steps),
-            sameInstants(projected, timing)
+            let projected = try? RunFold.projectTiming(folded, steps: timer.steps), projected == timing
         else { return .needsEvents }
         let queued = try Row.fetchAll(
             db,
@@ -110,13 +111,6 @@ extension RunOverlay {
         }
         return .ready(
             EntryRun(run: run, timer: timer, timing: timing, topicId: stored.topicId, events: run.foldEvents + queued))
-    }
-
-    /// Whether two timings have the same boundaries and pauses (what Move's windows read).
-    static func sameInstants(_ a: Timing, _ b: Timing) -> Bool {
-        a.startedAt == b.startedAt && a.endedAt == b.endedAt
-            && a.segments.map { [$0.startedAt, $0.endedAt] } == b.segments.map { [$0.startedAt, $0.endedAt] }
-            && a.pauses.map { [$0.start, $0.end] } == b.pauses.map { [$0.start, $0.end] }
     }
 
     /// What Move can do on entry `id` now (lap-move.md §3.5): the windows of a local fold v5 of

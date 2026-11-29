@@ -85,14 +85,13 @@ public enum RunAlertPlan {
         }
     }
 
-    /// The event that opened `run`'s open segment (`RunFold.openerId`), from the view's events.
-    /// A run "resuming" from its entry has no events to fold (timers2.md §5.3): its segment is
-    /// keyed by index (`seg{n}`) until the ack brings the server's events. The pass after the ack
-    /// records what has passed under the new key (`passed`) before it plans, so nothing fires
-    /// twice across the switch.
+    /// The event that opened `run`'s open segment (`RunFold.openerId`), from the view's events. A
+    /// run "resuming" from its entry has no events to fold (timers2.md §5.3): its opener comes from
+    /// the entry's timing (`LocalRun.resumingOpenerId`), so an alert that fired before the stop is
+    /// still known; without one (a pre-v2 timing) nothing is planned until the ack.
     static func openerId(_ run: LocalRun, timer: TopicTimer) -> String? {
-        if let id = (try? RunFold.openerId(runId: run.id, timer: timer, events: run.events)) ?? nil { return id }
-        return run.state.open.map { "seg\($0.index)" }
+        if run.resuming { return run.resumingOpenerId }
+        return (try? RunFold.openerId(runId: run.id, timer: timer, events: run.events)) ?? nil
     }
 
     /// The open segment's evaluated alerts (`at_ms` set), each at `seg_started_at +

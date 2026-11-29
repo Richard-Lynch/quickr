@@ -63,6 +63,8 @@ public final class EntryActionsModel {
     @ObservationIgnored private let refresh: RefreshSignal?
     @ObservationIgnored private let runActions: RunActions
     @ObservationIgnored private let loadRun: (@Sendable (UUID, UUID) async -> Bool)?
+    /// The entry revision the run's events were last fetched for (`loadRunEvents`).
+    @ObservationIgnored private var fetchedRevision: Int?
 
     /// - Parameter loadRun: fetches and keeps the run behind entry `(id, topicId)` for Move
     ///   (`AppSession.loadEntryRun`); true when a fresh copy was kept. Nil: never fetched here.
@@ -84,7 +86,10 @@ public final class EntryActionsModel {
     /// The store's latest for this entry (an observation of the topic's entries).
     public func entryChanged(_ latest: ViewEntry) {
         guard latest.entry.id == entry.entry.id else { return }
+        let changed = latest.entry.revision != entry.entry.revision || latest.entry.timing != entry.entry.timing
         entry = latest
+        // Move's windows follow the entry (a pull, an ack).
+        if changed { Task { await readMoveAvailability() } }
     }
 
     /// The times to show beside a form's copy of the entry (`shown`): the store's, unless the
@@ -159,10 +164,14 @@ public final class EntryActionsModel {
 
     // MARK: - Move (lap-move.md §3.5, §4.3)
 
-    /// Re-reads `moveAvailability` from the store.
+    /// Re-reads `moveAvailability` from the store. Once the events were fetched here, an entry
+    /// changed since (a move or remove elsewhere, pulled) fetches them again, once per revision.
     public func readMoveAvailability() async {
         moveAvailability =
             (try? await store.entryMoveAvailability(entryId: entry.entry.id.wireString)) ?? .needsEvents
+        if moveAvailability == .needsEvents, let fetchedRevision, fetchedRevision != entry.entry.revision {
+            await loadRunEvents()
+        }
     }
 
     /// Fetches the run's events (getRun) and keeps them for Move, then re-reads
@@ -170,7 +179,12 @@ public final class EntryActionsModel {
     /// while it describes the entry. True when a fresh copy was kept.
     @discardableResult
     public func loadRunEvents() async -> Bool {
-        let fresh = await loadRun?(entry.entry.id, topicId) ?? false
+        guard let loadRun else {
+            await readMoveAvailability()
+            return false
+        }
+        fetchedRevision = entry.entry.revision
+        let fresh = await loadRun(entry.entry.id, topicId)
         await readMoveAvailability()
         return fresh
     }

@@ -224,4 +224,15 @@ import Testing
         #expect(passed(try K.resting([K.stop(80)]), 100).isEmpty)
         #expect(passed(try K.run([]), 100).isEmpty)
     }
+
+    @Test("B3 · Codex r1: a run resuming from its entry keys its alerts by the entry's opener, or plans none")
+    func resumingKeysByTheEntrysOpener() throws {
+        var run = try K.resting()
+        run.resuming = true
+        run.events = []  // nothing to fold: only the queued reopen is here
+        run.resumingOpenerId = "l1"
+        #expect(K.plan(run, now: 12).map(\.id) == ["quickr.alert.\(K.runId).l1.half", "quickr.alert.\(K.runId).l1.go"])
+        run.resumingOpenerId = nil  // a pre-v2 timing
+        #expect(K.plan(run, now: 12).isEmpty)
+    }
 }
