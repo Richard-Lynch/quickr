@@ -157,6 +157,7 @@ export function serverRun(
       step: e.step,
       pause_id: e.pause_id,
       target: e.target ?? null,
+      to: null, // B2: the wire's move `to` (lap-move.md §3.2); the PWA fold port (B4) fills it
       arrival: i + 1,
       effect: state.effects[e.id]?.effect ?? 'applied',
       reason: state.effects[e.id]?.reason ?? null,
