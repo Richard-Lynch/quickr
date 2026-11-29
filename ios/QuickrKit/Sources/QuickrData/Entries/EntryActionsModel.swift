@@ -106,6 +106,18 @@ public final class EntryActionsModel {
         entry.entry.timing.flatMap { EntryTimingModel.remove(row, in: $0) }
     }
 
+    /// Move… on `row` (`EntryTimingModel.move`), or nil: from `moveAvailability`'s windows;
+    /// shown disabled ("Connect to move times.") while the run's events aren't here, and while a
+    /// Move is being sent; none while Move is unavailable (an edited timing, the run open here).
+    public func moveAction(_ row: EntryTimingModel.Row) -> EntryTimingModel.Move? {
+        guard let timing = entry.entry.timing else { return nil }
+        switch moveAvailability {
+        case .unavailable: return nil
+        case .needsEvents: return EntryTimingModel.move(row, in: timing, targets: nil)
+        case .available(let targets): return EntryTimingModel.move(row, in: timing, targets: targets, busy: moving)
+        }
+    }
+
     /// Whether "Resume run" shows now (`EntryTimingModel.offersResume`), once the runs are read.
     public func offersResume(now: Date) -> Bool {
         runsRead

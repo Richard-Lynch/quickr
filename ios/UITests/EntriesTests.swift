@@ -174,6 +174,75 @@ final class EntriesTests: XCTestCase {
         XCTAssertFalse(find(app, "entry.timing.pause.remove.0").exists, "no Remove")
     }
 
+    /// Move… on a lap row (lap-move.md §4.3, §5.3 B): the detail fetches the run's events
+    /// (getRun), so Rest 1's Move is enabled; +5 s moves its start later: Run 1 is 1:35, Rest 1
+    /// 0:25, the total stays 5:00. "Waiting" until the fake server applies the move (fold v5) and
+    /// acks it; the entry stays unedited, so Resume run is still offered. The row's context menu
+    /// offers Move… and Remove… too.
+    @MainActor
+    func testMoveALapFromEntryDetail() {
+        let app = launchTyped()
+        find(app, Self.newest).tap()
+        let run1 = find(app, "entry.timing.segment.0")
+        let rest1 = find(app, "entry.timing.segment.1")
+        let total = find(app, "entry.timing.total")
+        XCTAssertTrue(rest1.waitForExistence(timeout: 10), "the newest run's rows")
+        XCTAssertEqual(run1.label, "Run 1, type Run, 1 minute 30 seconds")
+        XCTAssertEqual(rest1.label, "Rest 1, type Rest, 30 seconds")
+        XCTAssertFalse(find(app, "entry.timing.move.0").exists, "no Move on the run's start")
+        let move = app.buttons["entry.timing.move.1"].firstMatch
+        XCTAssertTrue(move.waitForExistence(timeout: 10), "Rest 1's Move")
+        XCTAssertEqual(move.label, "Move Rest 1")
+        XCTAssertTrue(
+            XCTWaiter().wait(
+                for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: move)], timeout: 15)
+                == .completed, "enabled once the run's events are here")
+        XCTAssertTrue(app.buttons["entry.timing.pause.move.0"].exists, "the pause's Move")
+        XCTAssertTrue(app.buttons["entry.resume"].exists, "Resume run before the move")
+
+        // The context menu: Move… and Remove… (dismissed; the button is the path under test).
+        rest1.press(forDuration: 1.0)
+        XCTAssertTrue(app.buttons["Move…"].waitForExistence(timeout: 5), "Move… in the row's menu")
+        XCTAssertTrue(app.buttons["Remove…"].exists, "Remove… in the row's menu")
+        let menuShot = XCTAttachment(screenshot: app.screenshot())
+        menuShot.name = "entry-move-menu"
+        menuShot.lifetime = .keepAlways
+        add(menuShot)
+        app.buttons["Move…"].tap()
+        let sheet = find(app, "adjustTime")
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the menu's Move… opens the sheet")
+        app.buttons["adjustTime.cancel"].firstMatch.tap()
+        XCTAssertTrue(waitForAbsence(sheet), "Cancel closes it")
+
+        move.tap()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "the adjust-time sheet")
+        let confirm = app.buttons["adjustTime.confirm"].firstMatch
+        XCTAssertFalse(confirm.isEnabled, "disabled at the anchor")
+        app.buttons["adjustTime.step.+5"].firstMatch.tap()
+        XCTAssertTrue(find(app, "adjustTime.value").label.hasPrefix("+0:05 · "), find(app, "adjustTime.value").label)
+        XCTAssertEqual(find(app, "adjustTime.preview").label, "Run 1 1:35 · Rest 1 0:25")
+        XCTAssertTrue(confirm.label.hasPrefix("Move to "), confirm.label)
+        let sheetShot = XCTAttachment(screenshot: app.screenshot())
+        sheetShot.name = "entry-move-sheet"
+        sheetShot.lifetime = .keepAlways
+        add(sheetShot)
+        confirm.tap()
+
+        XCTAssertTrue(waitForAbsence(sheet), "the sheet closes")
+        XCTAssertTrue(waitForLabel(run1, "Run 1, type Run, 1 minute 35 seconds"), run1.label)
+        XCTAssertTrue(waitForLabel(rest1, "Rest 1, type Rest, 25 seconds"), rest1.label)
+        XCTAssertEqual(total.label, "Total 5 minutes", "a move keeps the active total")
+        XCTAssertTrue(waitForAbsence(find(app, "entry.timing.pending"), timeout: 20), "the ack clears Waiting")
+        XCTAssertEqual(run1.label, "Run 1, type Run, 1 minute 35 seconds", "the server's entry agrees")
+        XCTAssertEqual(rest1.label, "Rest 1, type Rest, 25 seconds")
+        XCTAssertTrue(app.buttons["entry.resume"].waitForExistence(timeout: 10), "not edited: Resume run stays")
+        XCTAssertTrue(find(app, "entry.timing.edit").exists, "Edit all times… is back after the ack")
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "entry-move-after"
+        after.lifetime = .keepAlways
+        add(after)
+    }
+
     /// The entry detail's timing rows at the largest accessibility size (#280): each lap row is one
     /// element, its Remove under it rather than beside it (side by side they cut "Rest 1" to
     /// "Re / st 1" and its badge to "R / es / t"); the pause row likewise. (A row's frame is its

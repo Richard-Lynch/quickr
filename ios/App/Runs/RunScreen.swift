@@ -90,6 +90,10 @@ struct RunPanel: View {
     @State private var stops = 0
     /// The open adjust-time sheet ("Lap earlier…", lap-move.md §4.2).
     @State private var adjusting: BackdateRequest?
+    /// The open boundary sheet (a tapped table row, lap-move.md §4.2), and the run it was opened on.
+    @State private var boundary: BoundaryRequest?
+    /// The live Remove's confirm, from the boundary sheet.
+    @State private var confirmingRemove: BoundaryRequest?
 
     private var link: TopicLinkRef { TopicLinkRef(id: topic.id) }
 
@@ -103,7 +107,7 @@ struct RunPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let run, run.isOpen {
-                    OpenRunView(run: run) { controls }
+                    OpenRunView(run: run, onBoundary: openBoundary) { controls }
                 } else if let run, run.status == .finishing {
                     finishing(run, controls: controls)
                 } else {
@@ -144,9 +148,34 @@ struct RunPanel: View {
                 preview: { request.run.backdatePreview(request.kind, at: $0, now: request.anchor)?.line ?? "" },
                 onConfirm: { await confirmBackdate(request, at: $0) }, onCancel: { adjusting = nil })
         }
-        // The sheet closes once the run is no longer open (the run screen shows why, §2.2).
+        .sheet(item: $boundary) { request in
+            RunBoundarySheet(
+                boundary: request.boundary, run: request.run, now: { request.run.backdateNow(serverNow: serverNow) },
+                onMove: { await confirmMove(request, target: $0, to: $1) },
+                onRemove: {
+                    boundary = nil
+                    confirmingRemove = request
+                },
+                onCancel: { boundary = nil })
+        }
+        .alert(
+            RunBoundary.removeTitle,
+            isPresented: Binding(get: { confirmingRemove != nil }, set: { if !$0 { confirmingRemove = nil } }),
+            presenting: confirmingRemove
+        ) { request in
+            Button("Remove", role: .destructive) { removeBoundary(request) }
+                .accessibilityIdentifier("run.boundary.remove.confirm")
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text(RunBoundary.removeMessage)
+        }
+        // The sheets close once the run is no longer open (the run screen shows why, §2.2).
         .onChange(of: run?.isOpen ?? false) { _, open in
-            if !open { adjusting = nil }
+            if !open {
+                adjusting = nil
+                boundary = nil
+                confirmingRemove = nil
+            }
         }
         .task(id: ResumableKey(binding: environment.session?.binding, topicId: topic.id)) { await followResumable() }
         // An idle Resume is re-read when its window closes, rescheduled when the offset moves (§2.4).
@@ -295,6 +324,44 @@ struct RunPanel: View {
         }
     }
 
+    // MARK: - Moving and removing a live boundary (lap-move.md §4.2, D5)
+
+    private func openBoundary(_ row: RunBoundary) {
+        guard let run, run.isOpen, !run.resuming else { return }
+        boundary = BoundaryRequest(boundary: row, run: run)
+    }
+
+    /// The move sheet's confirm: the writer re-judges `to` against the view's fold (§3.5).
+    /// Refused out of range → the sheet stays with the window as it is now; the boundary gone →
+    /// "can't be moved now"; the run closed → the sheet closes.
+    private func confirmMove(_ request: BoundaryRequest, target: RunMoveTarget, to: Int) async -> AdjustTimeOutcome {
+        guard let run, run.isOpen, run.answers(to: request.run.id) else {
+            boundary = nil
+            return .closed
+        }
+        switch await environment.runActions.move(runId: run.id, topicId: run.topicId, target: target.target, to: to) {
+        case .enqueued:
+            boundary = nil
+            advances += 1
+            return .done
+        case .refused(let refused):
+            switch refused.reason {
+            case .outOfRange: return .changed(range: refused.range)
+            case .noTarget, .needsEvents: return .changed(range: nil)
+            }
+        case .failed:
+            return .failed
+        }
+    }
+
+    /// The live Remove, after its confirm (the entry detail's words).
+    private func removeBoundary(_ request: BoundaryRequest) {
+        guard let run, run.isOpen, run.answers(to: request.run.id), let target = request.boundary.removeTarget
+        else { return }
+        let actions = environment.runActions
+        Task { await actions.remove(runId: run.id, topicId: run.topicId, target: target) }
+    }
+
     // MARK: - Taps
 
     private func start() {
@@ -388,6 +455,8 @@ struct RunPanel: View {
 /// segment's time, the alert line), then `controls`, then the step and lap table.
 private struct OpenRunView<Controls: View>: View {
     let run: LocalRun
+    /// A tapped table row (lap-move.md §4.2).
+    let onBoundary: (RunBoundary) -> Void
     @ViewBuilder let controls: Controls
     @Environment(AppEnvironment.self) private var environment
 
@@ -426,7 +495,12 @@ private struct OpenRunView<Controls: View>: View {
             controls
             StepList(
                 rows: RunPresentation.rows(run.state, steps: run.steps), liveMs: segment,
-                lapTypes: RunHeaderText.lapTypeBadges(run.state, timer: run.timer))
+                lapTypes: RunHeaderText.lapTypeBadges(run.state, timer: run.timer),
+                boundaries: run.resuming
+                    ? [:]
+                    : RunBoundary.boundaries(
+                        run.state, steps: run.steps, events: run.events, targets: run.moveTargets()),
+                onBoundary: onBoundary)
         }
         .runTicking(!paused)
     }
@@ -440,13 +514,19 @@ private struct StepList: View {
     let liveMs: Int
     /// The typed lap rows' type labels, by row id (§2.1's lap-type badge).
     var lapTypes: [String: String] = [:]
+    /// The rows that open the boundary sheet, by row id (lap-move.md §4.2).
+    var boundaries: [String: RunBoundary] = [:]
+    var onBoundary: ((RunBoundary) -> Void)?
 
     var body: some View {
         if !rows.isEmpty {
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     if index > 0 { Divider() }
-                    StepRow(row: row, ms: row.status == .current ? liveMs : row.ms, lapType: lapTypes[row.id])
+                    let boundary = boundaries[row.id]
+                    StepRow(
+                        row: row, ms: row.status == .current ? liveMs : row.ms, lapType: lapTypes[row.id],
+                        onTap: boundary.flatMap { b in onBoundary.map { open in { open(b) } } })
                 }
             }
             .qrCard()
@@ -459,8 +539,30 @@ private struct StepRow: View {
     let ms: Int?
     /// A typed lap's type label ("Rest"), shown as a neutral badge.
     var lapType: String?
+    /// Opens the row's boundary sheet: the row is then navigation, with a chevron and the button
+    /// trait (lap-move.md §4.2, D5).
+    var onTap: (() -> Void)?
 
     var body: some View {
+        if let onTap {
+            Button(action: onTap) { content }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityValue(row.status.rawValue)
+                .accessibilityHint("Shows when it started, to move or remove it.")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityIdentifier("run.step.\(row.id)")
+        } else {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken)
+                .accessibilityValue(row.status.rawValue)
+                .accessibilityIdentifier("run.step.\(row.id)")
+        }
+    }
+
+    private var content: some View {
         HStack(spacing: 12) {
             marker
             Text(row.label)
@@ -475,14 +577,15 @@ private struct StepRow: View {
             } else if row.status == .skipped {
                 Text("Skipped").font(.qr(.caption)).foregroundStyle(.qr.muted)
             }
+            if onTap != nil {
+                QIcon.chevronRight.view(size: 12, weight: .semibold).foregroundStyle(.qr.muted)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: QuickrMetrics.tapTarget)
         .background(row.status == .current ? Color.qr.accentSoft.opacity(0.6) : .clear)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityValue(row.status.rawValue)
-        .accessibilityIdentifier("run.step.\(row.id)")
+        .contentShape(Rectangle())
     }
 
     /// "Shower, step 1, done, 4 minutes 12 seconds".
@@ -548,4 +651,11 @@ struct BackdateRequest: Identifiable {
         case .pause: "Pause"
         }
     }
+}
+
+/// An open boundary sheet: the tapped row's boundary and the run as it was then.
+struct BoundaryRequest: Identifiable {
+    let id = UUID()
+    let boundary: RunBoundary
+    let run: LocalRun
 }

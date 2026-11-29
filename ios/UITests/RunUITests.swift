@@ -85,8 +85,10 @@ final class RunUITests: XCTestCase {
         XCTAssertEqual(stop.frame.minY, pause.frame.minY, accuracy: 1, "one row")
         XCTAssertLessThan(stop.frame.minX, pause.frame.minX, "Stop, then Pause")
 
-        // No duplicate (§2.2): one Lap button on the screen; the table's rows are not controls.
-        let lapButtons = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lap'"))
+        // No duplicate (§2.2): one Lap button on the screen; the table's rows are not controls
+        // (lap-move.md §4.2, D5: a row with a boundary sheet is navigation, a `run.step.*` button).
+        let lapButtons = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Lap' AND NOT (identifier BEGINSWITH 'run.step.')"))
         XCTAssertEqual(lapButtons.count, 1, "Lap shows once: \(lapButtons.allElementsBoundByIndex.map(\.label))")
         let lapRow = element(app, "run.step.lap.1")
         XCTAssertGreaterThanOrEqual(lapRow.frame.minY, stop.frame.maxY, "the table is under the controls")
@@ -156,7 +158,8 @@ final class RunUITests: XCTestCase {
     }
 
     /// No control sits in the step and lap table (§2.2): its rows (`run.step.*`, each one
-    /// accessibility element) are below the secondaries, no button overlaps any of them, and there
+    /// accessibility element) are below the secondaries, no button but a row itself overlaps any of
+    /// them (a row that opens the boundary sheet is navigation, lap-move.md §4.2, D5), and there
     /// is no `run.lap` anywhere. The stopwatch's table is a couple of rows, all on screen.
     private func assertNoControlsInTable(
         _ app: XCUIApplication, below secondary: XCUIElement, file: StaticString = #filePath, line: UInt = #line
@@ -170,7 +173,7 @@ final class RunUITests: XCTestCase {
             XCTAssertTrue(app.windows.firstMatch.frame.contains(row), "row \(row) on screen", file: file, line: line)
         }
         let inTable = app.buttons.allElementsBoundByIndex.filter { button in
-            rows.contains { $0.intersects(button.frame) }
+            !button.identifier.hasPrefix("run.step.") && rows.contains { $0.intersects(button.frame) }
         }
         XCTAssertEqual(inTable.map(\.identifier), [], "buttons in the table", file: file, line: line)
         XCTAssertFalse(element(app, "run.lap").exists, "no run.lap control", file: file, line: line)

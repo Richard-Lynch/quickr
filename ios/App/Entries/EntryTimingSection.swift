@@ -20,6 +20,12 @@ import SwiftUI
 /// `entry.timing.pause.remove.<j>`; `EntryTimingModel.remove`) behind a confirmation, and a
 /// queued remove's re-projected timing shows "Waiting" (`entry.timing.pending`) until the ack.
 ///
+/// With `actions`, rows also get Move… beside Remove (lap-move.md §4.3: `entry.timing.move.<i>`,
+/// `entry.timing.pause.move.<j>`; `EntryActionsModel.moveAction`), and both sit in the row's
+/// context menu. Move opens the adjust-time sheet over the boundary's window; a pause row first
+/// asks "Move start" / "Move end" (each only when that edge can move). Without the run's events
+/// Move is disabled ("Connect to move times.").
+///
 /// At accessibility sizes a row stacks (#280): the label, its badge and its time each get the
 /// whole width, one under the other, and the Remove sits under them, where side by side they cut
 /// "Rest 1" to a couple of letters per line.
@@ -37,6 +43,10 @@ struct EntryTimingSection: View {
     /// Resume run beside Edit all times… (the edit screen; it needs `actions`).
     var showsResume = false
     @State private var confirming: EntryTimingModel.Remove?
+    /// A pause row's "Move start" / "Move end" choice.
+    @State private var choosing: EntryTimingModel.Move?
+    /// The open adjust-time sheet over one boundary or edge.
+    @State private var moving: EntryMoveRequest?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -82,6 +92,8 @@ struct EntryTimingSection: View {
                                     .compactMap { $0 }.joined(separator: ", ")
                                 )
                                 .accessibilityIdentifier("entry.timing.segment.\(index)")
+                                .contextMenu { rowMenu(row) }
+                                moveButton(row)
                                 removeButton(row)
                             }
                             .padding(.horizontal, 14)
@@ -98,6 +110,8 @@ struct EntryTimingSection: View {
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel("Paused, \(RunPresentation.spoken(ms))")
                                 .accessibilityIdentifier("entry.timing.pause.\(index)")
+                                .contextMenu { rowMenu(row) }
+                                moveButton(row)
                                 removeButton(row)
                             }
                             .padding(.horizontal, 14)
@@ -129,6 +143,96 @@ struct EntryTimingSection: View {
             } message: { remove in
                 Text(remove.message)
             }
+            .confirmationDialog(
+                "Move the pause",
+                isPresented: Binding(get: { choosing != nil }, set: { if !$0 { choosing = nil } }),
+                titleVisibility: .visible, presenting: choosing
+            ) { move in
+                ForEach(move.choices) { choice in
+                    Button(choice.title) { open(choice, in: timing) }
+                        .accessibilityIdentifier("entry.timing.pause.move.\(choice.target.edge.isStart ? "start" : "end")")
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .sheet(item: $moving) { request in
+                AdjustTimeSheet(
+                    title: request.title, subtitle: nil, anchor: request.target.at,
+                    range: request.target.range(now: RunInstant.milliseconds(Date())), mode: .move, verb: "Move",
+                    preview: request.preview, onConfirm: { await confirmMove(request, to: $0) },
+                    onCancel: { moving = nil })
+            }
+        }
+    }
+
+    // MARK: - Move (lap-move.md §4.3)
+
+    /// The row's Move…, when it has one (the detail only): beside Remove.
+    @ViewBuilder private func moveButton(_ row: EntryTimingModel.Row) -> some View {
+        if let actions, let move = actions.moveAction(row) {
+            QuickrIconButton(.clock, label: move.label, small: true) { startMove(move) }
+                .disabled(!move.enabled)
+                .opacity(move.enabled ? 1 : 0.4)
+                .accessibilityHint(move.hint ?? "Pick a new time for this boundary.")
+                .accessibilityIdentifier(move.identifier)
+        }
+    }
+
+    /// The row's context menu: Move… and Remove…, each when enabled.
+    @ViewBuilder private func rowMenu(_ row: EntryTimingModel.Row) -> some View {
+        if let actions {
+            if let move = actions.moveAction(row) {
+                Button("Move…", systemImage: "clock") { startMove(move) }
+                    .disabled(!move.enabled)
+            }
+            if let remove = actions.removeAction(row) {
+                Button("Remove…", systemImage: "trash", role: .destructive) { confirming = remove }
+                    .disabled(!remove.enabled)
+            }
+        }
+    }
+
+    /// A segment's Move opens the sheet; a pause's asks which edge first.
+    private func startMove(_ move: EntryTimingModel.Move) {
+        guard move.enabled, let timing else { return }
+        if move.identifier.hasPrefix("entry.timing.pause.") {
+            choosing = move
+        } else if let choice = move.choices.first {
+            open(choice, in: timing, title: move.sheetTitle)
+        }
+    }
+
+    private func open(_ choice: EntryTimingModel.Move.Choice, in timing: Timing, title: String? = nil) {
+        let target = choice.target
+        switch target.edge {
+        case .segmentStart(let index):
+            moving = EntryMoveRequest(target: target, title: title ?? choice.title) { to in
+                RunMovePreview.boundary(
+                    index: index, at: target.at, to: to, segments: timing.segments, open: nil, pauses: timing.pauses,
+                    now: timing.endedAt)
+            }
+        case .pauseStart(let j), .pauseEnd(let j):
+            let pause =
+                timing.pauses.first { p in
+                    p.startId?.lowercased() == target.target || p.endId?.lowercased() == target.target
+                } ?? (j < timing.pauses.count ? timing.pauses[j] : nil)
+            moving = EntryMoveRequest(
+                target: target, title: target.edge.isStart ? "Move the pause’s start" : "Move the pause’s end"
+            ) { to in pause.map { RunMovePreview.pause($0, edge: target.edge, to: to) } ?? "" }
+        }
+    }
+
+    /// The sheet's confirm: enqueued → closed (the entry re-projects, "Waiting"); refused out of
+    /// range → pick again in the window as it is now.
+    private func confirmMove(_ request: EntryMoveRequest, to: Int) async -> AdjustTimeOutcome {
+        guard let actions else { return .failed }
+        switch await actions.move(request.target, to: to) {
+        case .enqueued:
+            moving = nil
+            return .done
+        case .refused(let refused):
+            return .changed(range: refused.reason == .outOfRange ? refused.range : nil)
+        case .failed:
+            return .failed
         }
     }
 
@@ -217,4 +321,12 @@ struct ResumeRunButton: View {
             }
         }
     }
+}
+
+/// An open move sheet on the entry detail: the boundary or edge, the title, the preview line.
+struct EntryMoveRequest: Identifiable {
+    let id = UUID()
+    let target: RunMoveTarget
+    let title: String
+    let preview: (Int) -> String
 }

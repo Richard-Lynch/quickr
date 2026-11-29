@@ -20,7 +20,7 @@ public enum EntryMoveAvailability: Sendable, Hashable {
     case unavailable
 
     /// The disabled Move's words without the run's events (lap-move.md §3.5).
-    public static let connectToMove = "Connect to move times."
+    public static let connectToMove = EntryTimingModel.connectToMove
 
     /// The movable boundaries and edges; none unless `.available`.
     public var targets: [RunMoveTarget] {

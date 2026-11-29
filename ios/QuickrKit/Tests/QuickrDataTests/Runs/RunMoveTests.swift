@@ -448,6 +448,27 @@ import Testing
         #expect(refused == .refused(RunMoveRefused(.outOfRange, range: (ms(0) + 1)...(ms(90) - 1))))
     }
 
+    @Test("B5 · moveAction: disabled without the events, enabled with them, by row; its id")
+    func moveActionFollowsAvailability() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (_, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
+        let model = try Self.model(h, entry)
+        try await model.readQueuedRemove()
+        let timing = try #require(model.entry.entry.timing)
+        let rows = EntryTimingModel.rows(timing)
+        #expect(model.moveAction(rows[0]) == nil, "the first segment: the run's start")
+        if model.moveAvailability == .needsEvents {
+            let offline = try #require(model.moveAction(rows[1]))
+            #expect(!offline.enabled && offline.hint == EntryMoveAvailability.connectToMove)
+        }
+        #expect(await model.loadRunEvents())
+        let move = try #require(model.moveAction(rows[1]))
+        #expect(move.identifier == "entry.timing.move.1")
+        #expect(move.enabled)
+        #expect(move.choices.first?.target.edge == .segmentStart(1))
+    }
+
     @Test("B3 · an entry changed elsewhere (a move pulled) fetches the run's events again, once")
     func refetchesAfterAPull() async throws {
         let h = try OutboxHarness()
