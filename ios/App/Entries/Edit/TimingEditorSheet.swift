@@ -6,6 +6,9 @@ import SwiftUI
 /// end, the steps without a segment (skipped or not reached), and the pauses. Durations update as
 /// you type; Save sends the whole edit, checked first with the server's rules.
 struct TimingEditorSheet: View {
+    /// What saving costs (lap-move.md §4.3): `edited` hides Resume and voids later taps.
+    static let warning = "Resume and late taps stop working once you save."
+
     @Bindable var editor: TimingEditModel
     let save: () -> Void
     let cancel: () -> Void
@@ -47,7 +50,10 @@ struct TimingEditorSheet: View {
                     timeField(
                         "Started", text: $editor.draft.startedAt, path: "started_at", id: "timing.startedAt")
                 } footer: {
-                    Text("The run’s end is the entry’s time. Later taps on this run are ignored once you save.")
+                    // lap-move.md §4.3: the cost, before the first save (the PWA's sheet says it too).
+                    let warning = Text(Self.warning).foregroundStyle(QuickrTone.warn.foreground)
+                    Text("The run’s end is the entry’s time. \(warning)")
+                        .accessibilityIdentifier("timing.warning")
                 }
                 segments
                 if !editor.unreached.isEmpty { skips }
@@ -68,7 +74,7 @@ struct TimingEditorSheet: View {
             }
             .disabled(editor.isSaving)
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle("Edit times")
+            .navigationTitle("Edit all times")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

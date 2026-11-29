@@ -14,6 +14,7 @@ The case list of timers2.md §12.1 is read from the spec (``tests/spec_cases.py`
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from app.schemas.questions import Timer as Timer_v2
@@ -833,6 +834,67 @@ CASES |= {
     ),
 }
 
+
+# lap-move.md §5.1, Phase A: backdated taps ("Lap earlier…"). Fold v4 unchanged: a backdated tap is an
+# ordinary event with an earlier `at`, often arriving after events with later instants.
+CASES |= {
+    "lap-backdated-applies": (
+        "none",
+        [START, ev(1, "pause", 10), ev(2, "resume", 20, pause=1), ev(3, "lap", 70, seg=0)],
+        None,
+    ),
+    "lap-backdated-typed": (
+        "tiktok",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "lap", 120, seg=1), ev(3, "lap", 150, seg=2)],
+        None,
+    ),
+    "lap-backdated-crosses-pause": (
+        "none",
+        [START, ev(1, "pause", 30), ev(2, "resume", 60, pause=1), ev(3, "lap", 45, seg=0)],
+        None,
+    ),
+    "lap-backdated-below-floor-skip-stale": (
+        "three",
+        [START, ev(1, "skip", 30, seg=0, step="shower"), ev(2, "next", 20, seg=0)],
+        None,
+    ),
+    "lap-backdated-in-ghost-window-stale": (
+        "none",
+        [
+            START,
+            ev(1, "lap", 60, seg=0),
+            ev(2, "lap", 90, seg=1),
+            ev(3, "remove", 100, target=2),
+            ev(4, "lap", 95, seg=1),
+        ],
+        None,
+    ),
+    "lap-backdated-two-devices": ("none", [START, ev(2, "lap", 80, seg=0), ev(1, "lap", 60, seg=0)], None),
+    "lap-backdated-two-devices-backdated-first": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "lap", 80, seg=0)],
+        None,
+    ),
+    "next-backdated-remote-skip-stale": (
+        "three",
+        [START, ev(2, "skip", 80, seg=0, step="shower"), ev(1, "next", 60, seg=0)],
+        None,
+    ),
+    "pause-backdated-spans-lap": ("none", [START, ev(1, "lap", 60, seg=0), ev(2, "pause", 40)], None),
+    "pause-backdated-unseen-resume-stale": (
+        "none",
+        [START, ev(2, "pause", 50), ev(3, "resume", 70, pause=2), ev(1, "pause", 40)],
+        None,
+    ),
+    "next-backdated": ("two", [START, ev(1, "next", 30, seg=0)], None),
+    "backdated-then-queued-lap": ("none", [START, ev(1, "lap", 60, seg=0), ev(2, "lap", 100, seg=1)], None),
+    "backdated-then-queued-lap-reversed": (
+        "none",
+        [START, ev(2, "lap", 100, seg=1), ev(1, "lap", 60, seg=0)],
+        None,
+    ),
+}
+
 # Stored timings decoded as every client decodes ``entries.timing`` (timers2.md §3.3): a pre-v2
 # timing has no event ids, no lap types and no terminal id; each reads back null.
 PRE_V2_TIMING: dict[str, Any] = {
@@ -1256,3 +1318,52 @@ def test_v4_vectors_do_what_their_names_say() -> None:
     assert [p["id"] for p in pre_v2["pauses"]] == [None]
     assert eff("frozen-reopen-run-edited", 2) == ("void", "run_edited")
     assert eff("frozen-remove-entry-deleted", 4) == ("void", "entry_deleted")
+
+
+def test_backdated_vectors_do_what_their_names_say() -> None:
+    """lap-move.md §5.1, Phase A: what a backdated tap does to a fold v4 run."""
+    applies = fold_case(*CASES["lap-backdated-applies"])
+    assert applies.open is not None
+    assert (applies.open.index, (applies.open.started_at - T0) / 1000) == (1, 70)
+    assert labels("lap-backdated-typed") == ["Run 1", "Rest 1", "Run 2"]
+    typed = fold_case(*CASES["lap-backdated-typed"])
+    assert typed.open is not None
+    assert typed.open.label == "Rest 2"
+    assert spans("lap-backdated-crosses-pause") == [(0, 45, 30, 15)]
+    crosses = fold_case(*CASES["lap-backdated-crosses-pause"])
+    assert crosses.open is not None
+    assert (crosses.open.started_at - T0) / 1000 == 45
+    assert eff("lap-backdated-below-floor-skip-stale", 1) == ("void", "stale")
+    assert eff("lap-backdated-below-floor-skip-stale", 2) == ("applied", None)
+    assert eff("lap-backdated-in-ghost-window-stale", 4) == ("void", "stale")
+    for name in ("lap-backdated-two-devices", "lap-backdated-two-devices-backdated-first"):
+        assert eff(name, 1) == ("applied", None), name
+        assert eff(name, 2) == ("void", "stale"), name
+        assert spans(name) == [(0, 60, 60, 0)], name
+    assert eff("next-backdated-remote-skip-stale", 1) == ("applied", None)
+    assert eff("next-backdated-remote-skip-stale", 2) == ("void", "stale")
+    spans_lap = fold_case(*CASES["pause-backdated-spans-lap"])
+    assert spans("pause-backdated-spans-lap") == [(0, 60, 40, 20)]
+    assert spans_lap.status == "paused"
+    assert spans_lap.paused_since is not None
+    assert (spans_lap.paused_since - T0) / 1000 == 40
+    unseen = fold_case(*CASES["pause-backdated-unseen-resume-stale"])
+    assert eff("pause-backdated-unseen-resume-stale", 2) == ("void", "already_paused")
+    assert eff("pause-backdated-unseen-resume-stale", 3) == ("void", "stale")
+    assert unseen.status == "paused"
+    nxt = fold_case(*CASES["next-backdated"])
+    assert nxt.open is not None
+    assert (nxt.open.step, (nxt.open.started_at - T0) / 1000) == ("breakfast", 30)
+    for name in ("backdated-then-queued-lap", "backdated-then-queued-lap-reversed"):
+        assert spans(name) == [(0, 60, 60, 0), (60, 100, 40, 0)], name
+
+
+def test_vectors_cover_lap_move_phase_a() -> None:
+    """lap-move.md §5.1 names the Phase A fold cases; each is here."""
+    spec = (FIXTURES_DIR.parents[1] / "docs" / "specs" / "lap-move.md").read_text()
+    phase_a = spec[
+        spec.index("**Phase A** (no fold generator") : spec.index("- A new `run-backdate-vectors.json`")
+    ]
+    named = set(re.findall(r"`([a-z]+(?:-[a-z0-9]+)+)`", phase_a))
+    assert named, "no Phase A cases named"
+    assert named <= set(CASES), sorted(named - set(CASES))

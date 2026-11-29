@@ -54,6 +54,7 @@ from app.schemas.api import (
 from app.schemas.base import describe_issues, issues_from
 from app.schemas.questions import Timer
 from app.services import entries as entry_svc
+from app.services import run_backdate
 from app.services import runs as run_svc
 from app.services import stats as stats_svc
 from app.services import topics as topic_svc
@@ -82,7 +83,9 @@ time reaches `at`, an expression over the variables (`t/2`, `t+30s`); the server
 `list_topic_versions`) to keep it, or null for untimed.
 
 Timing: `start_run`, then `run_action` for each tap (next, lap, skip, pause, resume, stop),
-acting on what is open now. A stop makes the entry, or leaves the run `finishing` when
+acting on what is open now. A lap, next or pause may carry an earlier `at` ("I forgot to
+lap 30 s ago"), after the run's last boundary of that kind; a time that would change an
+existing tap is refused. A stop makes the entry, or leaves the run `finishing` when
 required questions are unanswered: `run_action` finish with the answers then makes it. A
 stopped run can be resumed with `run_action` reopen (the gap becomes a pause); `run_action`
 remove with the id of a pause or lap event deletes it (a lap merges into the previous
@@ -444,7 +447,9 @@ async def run_action(
     last), lap, skip (the open step, or the next one during a lap), pause, resume, stop,
     finish (the answers of a stopped or finishing run), discard (after a reopen: reverts it),
     reopen (resumes a stopped run; the gap becomes a pause) or remove (deletes the pause or
-    lap event `target`; a lap merges into the previous segment). A next, lap or skip with
+    lap event `target`; a lap merges into the previous segment). `at` may be earlier than now
+    for lap, next and pause, after the run's last boundary of that kind; the tool refuses a
+    time that would change an existing tap (docs/specs/lap-move.md §2). A next, lap or skip with
     nothing open, a resume while not paused, or a reopen of a run that isn't stopped, is
     refused; other taps the run can't take (a pause while paused, a second stop) are
     recorded with effect void."""
@@ -471,6 +476,14 @@ async def run_action(
         # (`_terminal_stop`, which covers a state stored before fold v4 with no terminal_id).
         if action == "reopen" and target is None and run.status not in ("stopped", "finishing"):
             raise InvalidRequest(f"the run isn't stopped: it is {run.status}")
+        if at is not None and action in ("lap", "next", "pause") and at < run_svc.now():
+            kind: run_backdate.BackdateKind = (
+                "lap" if action == "lap" else "next" if action == "next" else "pause"
+            )
+            # Checked and stored under one lock, whatever the run did since the read above.
+            recorded = await run_svc.record_backdated_tap(db, run.id, kind, at, Channel.mcp)
+            await run_svc.after_run_event(run.id, recorded, None)
+            return recorded.result
         if at is None:  # monotonic, as every client stamps its taps (timers.md §5.1)
             latest = max(e.at for e in run.events)
             at = max(run_svc.now(), latest + timedelta(milliseconds=1))

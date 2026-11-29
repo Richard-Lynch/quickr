@@ -255,7 +255,7 @@ const localAt = (iso: string) => toLocalSeconds(parseInstant(iso));
 async function openEditor(user: ReturnType<typeof userEvent.setup>) {
   const section = await screen.findByRole('region', { name: 'Timing' });
   expect(within(section).getByTestId('run-total').textContent).toBe('5:00');
-  await user.click(within(section).getByRole('button', { name: 'Edit times' }));
+  await user.click(within(section).getByRole('button', { name: 'Edit all times…' }));
   return screen.getByRole('form', { name: 'Edit times' });
 }
 
@@ -768,7 +768,8 @@ describe('EntryEditPage entry actions: rows', () => {
     // The lap after the last step was opened by a `next`: removing it would be no_target.
     expect(within(section).getByTestId('entry.timing.remove.1')).toBeDisabled();
     // A disabled button shows no tooltip: a muted note says why, and describes the button.
-    const why = 'A lap that starts at a step boundary can’t be removed: change it with Edit times.';
+    const why =
+      'A lap that starts at a step boundary can’t be removed: change it with Edit all times.';
     expect(within(section).getByTestId('entry.timing.remove.why')).toHaveTextContent(why);
     expect(within(section).getByTestId('entry.timing.remove.1')).toHaveAccessibleDescription(why);
     expect(within(section).getByTestId('entry.timing.remove.2')).toBeEnabled();
@@ -806,7 +807,7 @@ describe('EntryEditPage Edit times with lap types', () => {
   it('reads each lap’s label after the save, relabelled in order through the lap types', async () => {
     const a = renderActions(lapFixture(), (s) => seedStopped(s, LAPS_AND_PAUSE, 90));
     const section = await a.section();
-    await a.user.click(await within(section).findByRole('button', { name: 'Edit times' }));
+    await a.user.click(await within(section).findByRole('button', { name: 'Edit all times…' }));
     const form = screen.getByRole('form', { name: 'Edit times' });
     const hints = () =>
       within(form)
@@ -887,7 +888,7 @@ describe('EntryEditPage entry actions: Remove', () => {
       offline: true,
     });
     const section = await a.section();
-    await a.user.click(await within(section).findByRole('button', { name: 'Edit times' }));
+    await a.user.click(await within(section).findByRole('button', { name: 'Edit all times…' }));
     const form = screen.getByRole('form', { name: 'Edit times' });
     // Another tab of this device removes a lap meanwhile.
     const e = stored(a.server);
@@ -913,10 +914,10 @@ describe('EntryEditPage entry actions: Remove', () => {
       offline: true,
     });
     const section = await a.section();
-    expect(await within(section).findByRole('button', { name: 'Edit times' })).toBeEnabled();
+    expect(await within(section).findByRole('button', { name: 'Edit all times…' })).toBeEnabled();
     await confirmRemove(a, 'Remove Rest 1');
     await within(section).findByTestId('entry.timing.pending');
-    expect(within(section).getByRole('button', { name: 'Edit times' })).toBeDisabled();
+    expect(within(section).getByRole('button', { name: 'Edit all times…' })).toBeDisabled();
   });
 });
 
@@ -1012,6 +1013,28 @@ describe('EntryEditPage entry actions: Resume run', () => {
   });
 });
 
+// lap-move.md §4.3: "Edit all times…" beside Resume run, above the rows; its warning shows
+// in the sheet before the first save.
+describe('EntryEditPage Edit all times…', () => {
+  it('sits beside Resume run, before the rows, and warns before the first save', async () => {
+    const a = renderActions(lapFixture(), (s) => seedStopped(s, LAPS_AND_PAUSE, 90));
+    const section = await a.section();
+    const resume = await within(section).findByTestId('entry-resume');
+    const edit = within(section).getByRole('button', { name: 'Edit all times…' });
+    expect(edit).toHaveAttribute('data-testid', 'entry-timing-edit');
+    // The same row as Resume run, and both before the segment rows in the page.
+    expect(edit.parentElement).toBe(resume.parentElement);
+    const rows = within(section).getByRole('list', { name: 'Segments' });
+    expect(edit.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await a.user.click(edit);
+    const dialog = screen.getByRole('dialog', { name: 'Edit times' });
+    expect(
+      within(dialog).getByText(/Resume and late taps stop working once you save\./),
+    ).toBeInTheDocument();
+    expect(a.server.requests.filter((r) => r.method === 'PATCH')).toEqual([]);
+  });
+});
+
 describe('EntryEditPage entry actions on an edited entry', () => {
   it('offers neither Remove nor Resume', async () => {
     renderActions(lapFixture(), (s) => seedStopped(s, LAPS_AND_PAUSE, 90), {
@@ -1021,7 +1044,7 @@ describe('EntryEditPage entry actions on an edited entry', () => {
     await within(section).findByText('edited');
     expect(within(section).queryByTestId('entry-resume')).toBeNull();
     expect(within(section).queryByTestId(/^entry\.timing\.(pause\.)?remove\./)).toBeNull();
-    expect(within(section).getByRole('button', { name: 'Edit times' })).toBeInTheDocument();
+    expect(within(section).getByRole('button', { name: 'Edit all times…' })).toBeInTheDocument();
   });
 });
 

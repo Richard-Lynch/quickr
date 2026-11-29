@@ -304,9 +304,16 @@ struct RunControls: View {
   (`.qr(.secondary, size: .large)`): Stop (`run.stop`, icon `stop`, danger text
   colour), then Pause or Resume (`run.pause` / `run.resume`). With the steps
   unknown the row still shows Stop and Pause.
+  A long press on `run.primary` (when it is Lap or Next) and on `run.pause`
+  offers the matching "…earlier" item (lap-move.md §4.2, D3); the plain tap is
+  unchanged. "Lap earlier…" is a different action from Lap, so §2.2's "no
+  duplication" holds.
 - **Overflow**: the toolbar `Menu` (`run.menu`, kept at
-  `RunScreen.swift:103-115`) lists, in order, Skip (`run.skip`, disabled when M1
-  gives none), Undo resume… (`run.revert`), Discard run… (`run.discard`).
+  `RunScreen.swift:103-115`) lists, in order, the backdate item
+  ([lap-move.md](lap-move.md) §4.2: "Lap earlier…" `run.lapAt` or "Next
+  earlier…" `run.nextAt`, following the primary, and "Pause earlier…"
+  `run.pauseAt` while running; disabled when there is nothing to backdate), Skip
+  (`run.skip`, disabled when M1 gives none), Undo resume… (`run.revert`), Discard run… (`run.discard`).
   Destructive items use `role: .destructive`; both confirm with the existing
   alert text. Then a section named after the topic with its pages (`TopicPage`):
   Stats (the Overview tab), Entries, Edit questions and Topic settings
@@ -625,8 +632,9 @@ export function RunControls({
 - Secondaries: a `grid grid-cols-2 gap-2` of `size="lg"` (56 px) secondary
   buttons: Stop (`data-testid="run-stop"`, `text-danger`), Pause/Resume
   (`run-pause` / `run-resume`).
-- Overflow: an `IconButton` "More" (`run-more`) opening a `Sheet` listing Skip,
-  Resume run, Undo resume…, Discard run… (the last two through `ConfirmSheet`
+- Overflow: an `IconButton` "More" (`run-more`) opening a `Sheet` listing the
+  backdate items first (lap-move.md §4.2: `run-lap-at`, `run-next-at`,
+  `run-pause-at`), then Skip, Resume run, Undo resume…, Discard run… (the last two through `ConfirmSheet`
   with the existing copy, `RunPanel.tsx:173-188`).
 - `disabled` = `busy || !action.enabled`.
 

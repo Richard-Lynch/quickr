@@ -13,6 +13,7 @@ import { isOnline, kickOutbox, outbox } from '../../lib/outbox/client';
 import type { RunEventPayload } from '../../lib/outbox/kinds';
 import type { OutboxItem } from '../../lib/outbox/types';
 import {
+  BackdateRefused,
   RunVersionMismatch,
   startRun,
   tapRun,
@@ -24,6 +25,7 @@ import {
   type TapType,
 } from '../../lib/runs/actions';
 import { useToast } from '../ui/Toast';
+import { recordFiredAlerts } from './RunAlerts';
 
 /** A light haptic where the platform has one (Android Chrome; iOS ignores it). */
 function buzz(): void {
@@ -153,6 +155,13 @@ export interface RunActions {
   /**
    * One tap on a run's controls. `expect` is what the control showed (see `TapExpect`); a
    * tap inside the topic's cooldown, or whose target has moved, does nothing (null).
+   *
+   * With `opts.at`, a backdated Lap, Next or Pause (lap-move.md §2.3): it was confirmed in
+   * the adjust-time sheet, so the cooldown doesn't hold it (as a discard), and `expect` isn't
+   * read. It isn't stamped; the no-change check runs against the local view, and a failure
+   * **rejects** with `BackdateRefused` (nothing queued) for the sheet to show. A Lap or Next
+   * records its new segment's past alerts as fired before it is enqueued (§2.4). Null: the
+   * run isn't in the view any more.
    */
   tap: (
     runId: string,
@@ -161,7 +170,7 @@ export interface RunActions {
     body?: TapBody,
     expect?: TapExpect,
     /** A reopen's or remove's entry, for a run not in the local view (timers2.md §5.3). */
-    opts?: Pick<TapOptions, 'entry' | 'target'>,
+    opts?: Pick<TapOptions, 'entry' | 'target' | 'at'>,
   ) => Promise<OutboxItem<RunEventPayload> | null>;
   /**
    * Send the run's answers as `finish` (§3.6) and wait briefly for the server. Throws the
@@ -263,6 +272,41 @@ export function useRunActions(): RunActions {
       }
     };
 
+    /** A backdated tap: as `guarded`, except that its refusal reaches the sheet (it rejects). */
+    const backdated = async (
+      runId: string,
+      ctx: RunContext,
+      type: TapType,
+      at: number,
+    ): Promise<OutboxItem<RunEventPayload> | null> => {
+      setBusy(true);
+      try {
+        const item = await tapRun(
+          deps,
+          runId,
+          ctx,
+          type,
+          {},
+          { at, recordFired: recordFiredAlerts },
+        );
+        if (item) {
+          buzz();
+          void kickOutbox(true);
+        }
+        return item;
+      } catch (err) {
+        if (err instanceof BackdateRefused) throw err;
+        if (err instanceof RunVersionMismatch) mismatch();
+        else {
+          console.error('[runs] backdated tap failed', err);
+          toast({ title: 'That tap wasn’t saved', description: String(err), tone: 'danger' });
+        }
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+
     return {
       busy,
       // The cooldown starts at the tap, before the await: Start becomes Next under the finger.
@@ -272,11 +316,13 @@ export function useRunActions(): RunActions {
           : guarded(() => startRun(deps, ctx, startOpts)),
       // A discard is confirmed in a sheet first: no double tap to guard (as on iOS).
       tap: (runId, ctx, type, body, expect, opts = {}) =>
-        type !== 'discard' && coolingDown(ctx.topic.id)
-          ? Promise.resolve(null)
-          : guarded(() =>
-              tapRun(deps, runId, ctx, type, body, expect ? { ...opts, expect } : opts),
-            ),
+        opts.at !== undefined
+          ? backdated(runId, ctx, type, opts.at)
+          : type !== 'discard' && coolingDown(ctx.topic.id)
+            ? Promise.resolve(null)
+            : guarded(() =>
+                tapRun(deps, runId, ctx, type, body, expect ? { ...opts, expect } : opts),
+              ),
       finish,
     };
   }, [qc, toast, busy]);

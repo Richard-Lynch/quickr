@@ -152,10 +152,17 @@ public struct RunWrites: Sendable {
     /// or voids it (§3.6); a reopen or remove of one goes by its entry (timers2.md §5.3). A
     /// discard of a run the server never saw drops the run's items instead (K6, `.cancelled`),
     /// unless a reopen is queued (A8).
+    ///
+    /// `at` makes a **backdated** lap, next or pause (lap-move.md §2.3): the event is stamped at
+    /// `at` (server clock, epoch ms) instead of the clamp, after the no-change check
+    /// (`RunBackdate.check`) against the local view, the same events the local fold uses (the
+    /// server's and the queued ones), with `now` the stamp a plain tap would get. Its `seg` is the
+    /// open segment's index. Throws `RunBackdate.Refused` when the check fails, the kind can't be
+    /// backdated, or the run has no target for it, and enqueues nothing then.
     @discardableResult
     public func tap(
         _ type: RunTapType, runId: String, target: RunTapTarget = .current, answers: [String: AnswerValue]? = nil,
-        notes: String? = nil, meta: [String: String]? = nil
+        notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil
     ) async throws -> OutboxEnqueueResult? {
         let tapAt = now()
         let device = await device()
@@ -164,6 +171,7 @@ public struct RunWrites: Sendable {
         return try await write { db, now, wall in
             let runs = try RunOverlay.localRuns(db)
             guard let run = runs.first(where: { $0.answers(to: runId) }) else {
+                if backdated != nil { throw RunBackdate.Refused(.notOffered) }
                 switch type {
                 case .finish:
                     return try Self.finishClosed(
@@ -182,8 +190,14 @@ public struct RunWrites: Sendable {
             }
             return try Self.tap(
                 db, type, run: run, target: target, body: body, tapAt: tapAt, device: device, origin: origin,
-                now: now, wall: wall)
+                now: now, wall: wall, backdated: backdated)
         }
+    }
+
+    /// A backdated `kind` at `at` on the run `runId` routes to (lap-move.md §2.3): `tap(_:at:)`.
+    @discardableResult
+    public func backdate(_ kind: RunBackdate.Kind, runId: String, at: Int) async throws -> OutboxEnqueueResult? {
+        try await tap(RunTapType(kind), runId: runId, at: at)
     }
 
     /// Reopens the run `runId` routes to (timers2.md §3.4): its terminal stop is the target. From
@@ -339,10 +353,24 @@ public struct RunWrites: Sendable {
 
     static func tap(
         _ db: Database, _ type: RunTapType, run: LocalRun, target: RunTapTarget, body: Body, tapAt: Int,
-        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date
+        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date, backdated: Int? = nil
     ) throws -> OutboxEnqueueResult? {
         if try StoreFence.isRetired(db) { throw StoreError.retired }
-        guard var fields = Self.target(run, type, target) else { return nil }
+        let id = UUID().wireString
+        // lap-move.md §2.3: a backdated tap is checked against the local view first, with the
+        // stamp a plain tap would get as its `now`; it throws when the check fails.
+        var checked: RunEvent?
+        if let backdated {
+            guard let kind = RunBackdate.Kind(rawValue: type.rawValue) else {
+                throw RunBackdate.Refused(.notOffered, runOpen: run.isOpen)
+            }
+            checked = try run.backdateCheck(
+                kind, id: id, at: backdated, now: try stamp(db, tapAt, ats: try ats(db, run)))
+        }
+        guard var fields = Self.target(run, type, target) else {
+            if backdated != nil { throw RunBackdate.Refused(.notOffered, runOpen: run.isOpen) }
+            return nil
+        }
         switch target {
         case .current, .event:
             break
@@ -356,9 +384,15 @@ public struct RunWrites: Sendable {
         let topic = try run.topic ?? topicRef(db, run.topicId.wireString)
         guard let topic else { return nil }
         let carries = type == .stop || type == .finish
+        var at = try stamp(db, tapAt, ats: try ats(db, run))
+        if let checked {
+            // The chosen instant, and the open segment's index in the local view.
+            fields.seg = checked.seg
+            at = checked.at
+        }
         let event = RunEventInDTO(
-            id: UUID().wireString, type: type.rawValue,
-            at: RunInstant.format(try stamp(db, tapAt, ats: try ats(db, run))), seg: fields.seg, step: fields.step,
+            id: id, type: type.rawValue,
+            at: RunInstant.format(at), seg: fields.seg, step: fields.step,
             pauseId: fields.pauseId, target: fields.target,
             answers: carries ? body.answers?.mapValues { WireAnswer($0) } : nil,
             notes: carries ? body.notes : nil, meta: body.meta, device: device)

@@ -554,6 +554,105 @@ async def test_run_action_stamps_after_the_latest_tap(
     assert [e["effect"] for e in lap["run"]["events"]] == ["applied"] * 3
 
 
+@pytest.mark.usefixtures("may_day")
+async def test_run_action_backdated_taps(mcp_client: Client[Any]) -> None:
+    """lap-move.md §2.4: a lap, next or pause at an explicit earlier `at` passes the no-change
+    check against the stored run or is refused, with nothing stored."""
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+
+    async def act(action: str, at: str) -> dict[str, Any]:
+        return await call(mcp_client, "run_action", run_id=run_id, action=action, at=at)
+
+    first = await act("lap", "2026-05-01T11:50:00Z")
+    assert first["event"]["effect"] == "applied"
+    # Between the latest event and now: checked too, and fine.
+    second = await act("lap", "2026-05-01T11:59:30Z")
+    assert (second["event"]["effect"], second["run"]["events"][-1]["seg"]) == ("applied", 1)
+    before = len(second["run"]["events"])
+    with pytest.raises(ToolError, match=r"`at` must be after 2026-05-01T11:59:30Z \(the run's last lap"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:55:00Z"}
+        )
+    # A pause may span laps: the pause floor ignores them.
+    pause = await act("pause", "2026-05-01T11:40:00Z")
+    assert (pause["event"]["effect"], pause["run"]["status"]) == ("applied", "paused")
+    assert pause["run"]["state"]["paused_since"] == "2026-05-01T11:40:00Z"
+    resume = await call(mcp_client, "run_action", run_id=run_id, action="resume")
+    assert resume["event"]["effect"] == "applied"
+    with pytest.raises(ToolError, match="the run's last pause or resume"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "pause", "at": "2026-05-01T11:45:00Z"}
+        )
+    got = await call(mcp_client, "get_run", run_id=run_id)
+    assert len(got["events"]) == before + 2  # the refused taps stored nothing
+    # A stopped run keeps the old handling: the fold voids the tap.
+    await call(mcp_client, "run_action", run_id=run_id, action="stop")
+    late = await call(mcp_client, "run_action", run_id=run_id, action="pause", at="2026-05-01T11:58:00Z")
+    assert late["event"]["effect"] == "void"
+
+
+@pytest.mark.usefixtures("may_day")
+async def test_backdated_tap_is_checked_and_stored_under_one_lock(
+    mcp_client: Client[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tap that lands between run_action's first read and its write can't make it store a
+    stale `seg`: the check and the write share one transaction, from the state it checked."""
+    from app.services import runs as run_svc
+
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+    stale = await call(mcp_client, "get_run", run_id=run_id)  # open index 0
+    await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T11:30:00Z")
+    real_get_run = run_svc.get_run
+
+    async def stale_get_run(db: Any, rid: UUID) -> Any:
+        out = await real_get_run(db, rid)
+        return out.model_copy(update={"state": out.state.model_copy(update={"open": stale_open(out)})})
+
+    def stale_open(out: Any) -> Any:
+        return out.state.open.model_copy(update={"index": stale["state"]["open"]["index"]})
+
+    monkeypatch.setattr(run_svc, "get_run", stale_get_run)
+    lap = await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T11:45:00Z")
+    assert (lap["event"]["effect"], lap["run"]["events"][-1]["seg"]) == ("applied", 1)
+    with pytest.raises(ToolError, match="must be after 2026-05-01T11:45:00Z"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:40:00Z"}
+        )
+
+
+@pytest.mark.usefixtures("may_day")
+async def test_backdated_tap_on_a_run_closed_since_the_read(
+    mcp_client: Client[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run stops between run_action's read and its write: the locked path decides on the
+    stored run, never on the read. A lap is refused with nothing stored; a pause keeps its old
+    handling, a late tap on a stopped run (timers2.md §3.6): before the stop it merges."""
+    from app.services import runs as run_svc
+
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+    real_get_run = run_svc.get_run
+    stale = None
+
+    async def stale_get_run(db: Any, rid: UUID) -> Any:
+        return stale if stale is not None else await real_get_run(db, rid)
+
+    async with get_sessionmaker()() as db:
+        stale = await real_get_run(db, UUID(run_id))  # open
+    await call(mcp_client, "run_action", run_id=run_id, action="stop", at="2026-05-01T11:50:00Z")
+    monkeypatch.setattr(run_svc, "get_run", stale_get_run)
+    with pytest.raises(ToolError, match="nothing is open to lap"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:40:00Z"}
+        )
+    pause = await call(mcp_client, "run_action", run_id=run_id, action="pause", at="2026-05-01T11:40:00Z")
+    assert (pause["event"]["effect"], pause["run"]["status"]) == ("applied", "stopped")
+    events = pause["run"]["events"]
+    assert [e["type"] for e in events] == ["start", "stop", "pause"]
+
+
 # --- timers v2 (timers2.md §7.3, T28 and T32) ---------------------------------------------------
 
 TIMER_V2 = {

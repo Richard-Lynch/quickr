@@ -16,12 +16,21 @@ import { RUN_EVENT, isRunEvent, type RunEventPayload } from '../outbox/kinds';
 import type { Outbox } from '../outbox/outbox';
 import type { OutboxItem } from '../outbox/types';
 import { uuid } from '../uuid';
+import { alertFloor, pastAlerts, type PlannedAlert } from './alerts';
+import {
+  backdateRange,
+  candidate,
+  checkBackdate,
+  type BackdateCheck,
+  type BackdateKind,
+  type BackdateRange,
+} from './backdate';
 import { clampToRun, latestAt, serverNow } from './clock';
-import { timingToWire } from './fold';
+import { fold, timingToWire } from './fold';
 import { formatInstant, parseInstant } from './instant';
 import { isOpen, localRuns, openPauseId, openRunOf, runById, type LocalRun } from './localView';
 import { serverOffset } from './serverClock';
-import type { LapType, RunEventType, TimerStep, Timing } from './types';
+import type { FoldTimer, LapType, RunEventType, RunState, TimerStep, Timing } from './types';
 
 /** Web Lock name for run taps; the service worker's Start action takes it too. */
 export const RUN_TAP_LOCK = 'quickr-run-tap';
@@ -98,6 +107,86 @@ export interface TapOptions {
   target?: string;
   /** The entry the tap is made from, for a run not in the local view. */
   entry?: EntryRef;
+  /**
+   * A backdated `lap`, `next` or `pause` (lap-move.md §2.3): the chosen earlier instant,
+   * epoch ms. It isn't stamped: it must pass the no-change check against the local view, or
+   * the tap throws {@link BackdateRefused} and nothing is queued. `expect` is not read.
+   */
+  at?: number;
+  /**
+   * A backdated Lap or Next: called with the new segment's alerts at or before the tap's
+   * confirm instant, before the item is enqueued (lap-move.md §2.4, "Alerts [pwa]"). The run
+   * surfaces record them as fired (`recordFiredAlerts`).
+   */
+  recordFired?: (alerts: PlannedAlert[]) => void;
+}
+
+/** A backdated tap failed the no-change check (lap-move.md §2.2): nothing was queued. */
+export class BackdateRefused extends Error {
+  readonly check: BackdateCheck;
+
+  constructor(check: BackdateCheck) {
+    super(`backdated tap refused: ${check.failure ?? 'ok'}`);
+    this.name = 'BackdateRefused';
+    this.check = check;
+  }
+}
+
+const isBackdateKind = (type: TapType): type is BackdateKind =>
+  type === 'lap' || type === 'next' || type === 'pause';
+
+/** What the fold reads of the run's context; null while its steps aren't known here. */
+function foldTimerOf(ctx: Pick<RunContext, 'steps' | 'laps'>): FoldTimer | null {
+  return ctx.steps === null ? null : { steps: ctx.steps, laps: ctx.laps ?? [] };
+}
+
+/**
+ * The stamp a plain tap on `run` would get now (lap-move.md §2.3's `now`): device now +
+ * offset, clamped after the run's latest `at` in the local view.
+ */
+export function plainStamp(
+  run: Pick<LocalRun, 'events'>,
+  deviceNow: number = Date.now(),
+  offset: number = serverOffset(),
+): number {
+  return clampToRun(serverNow(deviceNow, offset), latestAt(run.events.map((e) => e.at)));
+}
+
+/** What a backdated tap of `kind` on `run` can be (lap-move.md §2.2), for the sheet. */
+export interface BackdateWindow {
+  /** The allowed instants, or null when nothing earlier than `now` can be picked. */
+  range: BackdateRange | null;
+  /** The stamp a plain tap would get: the sheet's anchor. */
+  now: number;
+  /** The local view's fold (the one the range is computed from). */
+  state: RunState;
+}
+
+/**
+ * The range a backdated `kind` on `run` may take now, over the run's own version's context.
+ * Null when it can't be computed here (the steps aren't known, a resuming run, a view that
+ * doesn't fold): no backdated tap is offered then. Pause's floor counts the open segment's
+ * past alerts (`alert_floor`, §2.4).
+ */
+export function backdateWindow(
+  run: LocalRun,
+  ctx: Pick<RunContext, 'steps' | 'laps'>,
+  kind: BackdateKind,
+  now: number = plainStamp(run),
+): BackdateWindow | null {
+  const timer = foldTimerOf(ctx);
+  if (timer === null || run.resuming || !isOpen(run)) return null;
+  let state: RunState;
+  try {
+    state = fold(run.id, timer, run.events);
+  } catch {
+    return null;
+  }
+  const floor = kind === 'pause' ? alertFloor({ id: run.id, state }, timer, now) : null;
+  const range = backdateRange(kind, state, run.events, now, floor);
+  // `now` is clamped after the run's latest `at`, so a future-dated event in the floor leaves
+  // the range `[now, now]`: only the plain tap's own instant, nothing earlier. Empty here.
+  return { range: range !== null && range.lo < now ? range : null, now, state };
 }
 
 /** `tapRun` was given the context of another version than the run's own. */
@@ -468,6 +557,7 @@ export function tapRun(
       return deps.outbox.enqueue(RUN_EVENT, payloadOf(ctx, runId, false, event));
     }
     if (run.version !== ctx.version) throw new RunVersionMismatch(run.id, run.version, ctx.version);
+    if (opts.at !== undefined) return backdated(deps, run, ctx, type, opts.at, tapAt, items, opts);
     const target = targetOf(run, type, opts);
     if (target === null) return null;
     if (opts.expect && moved(run, type, target, opts.expect)) return null;
@@ -490,4 +580,51 @@ export function tapRun(
     if (run.aliases.length > 0) payload.run_aliases = [...run.aliases];
     return deps.outbox.enqueue(RUN_EVENT, payload);
   });
+}
+
+/**
+ * A backdated tap (lap-move.md §2.3): stamped at `at`, not clamped, with `seg` the open
+ * segment's index in the local view. The no-change check (§2.2) runs against the view at this
+ * moment (another device's tap may have arrived since the sheet opened), with `now` the stamp
+ * a plain tap would get; a failure throws {@link BackdateRefused} and queues nothing. A Lap or
+ * Next records its new segment's past alerts as fired first (`opts.recordFired`, §2.4).
+ */
+async function backdated(
+  deps: RunTapDeps,
+  run: LocalRun,
+  ctx: RunContext,
+  type: TapType,
+  at: number,
+  tapAt: number,
+  items: readonly OutboxItem[],
+  opts: TapOptions,
+): Promise<OutboxItem<RunEventPayload>> {
+  const notOffered = new BackdateRefused({ failure: 'not_offered', event_id: null });
+  if (!isBackdateKind(type)) throw notOffered;
+  const timer = foldTimerOf(ctx);
+  if (timer === null || run.resuming) throw notOffered;
+  const now = parseInstant(stamp(tapAt, run, items));
+  let before: RunState;
+  try {
+    before = fold(run.id, timer, run.events);
+  } catch {
+    throw notOffered;
+  }
+  const id = uuid();
+  const tap = candidate(type, id, at, before);
+  const floor = type === 'pause' ? alertFloor({ id: run.id, state: before }, timer, now) : null;
+  const check = checkBackdate(run.id, timer, run.events, tap, now, { alertFloor: floor });
+  if (check.failure !== null) throw new BackdateRefused(check);
+  if (type !== 'pause' && opts.recordFired) {
+    const after = fold(run.id, timer, [...run.events, tap]);
+    opts.recordFired(pastAlerts({ id: run.id, aliases: run.aliases, state: after }, timer, now));
+  }
+  const event: RunEventPayload['event'] = {
+    type,
+    at: formatInstant(at),
+    ...(tap.seg !== null ? { seg: tap.seg } : {}),
+  };
+  const payload = payloadOf(ctx, run.id, false, event);
+  if (run.aliases.length > 0) payload.run_aliases = [...run.aliases];
+  return deps.outbox.enqueue(RUN_EVENT, payload, { id });
 }

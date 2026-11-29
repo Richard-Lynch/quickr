@@ -16,7 +16,16 @@ import { OUTBOX_KINDS, type RunEventPayload } from '../outbox/kinds';
 import { createOutbox } from '../outbox/outbox';
 import { memoryOutboxStore } from '../outbox/store';
 import type { OutboxItem } from '../outbox/types';
-import { RunVersionMismatch, startRun, tapRun, type RunTapDeps } from './actions';
+import {
+  BackdateRefused,
+  backdateWindow,
+  RunVersionMismatch,
+  startRun,
+  tapRun,
+  type RunContext,
+  type RunTapDeps,
+} from './actions';
+import type { PlannedAlert } from './alerts';
 import { ackedItems, memoryAckedStore, setAckedStore } from './acked';
 import { parseInstant } from './instant';
 import { localRuns, runById } from './localView';
@@ -568,5 +577,110 @@ describe('reopen and remove (timers2.md §5.3, §5.5)', () => {
       const answered = await tapRun(b.deps, 'r1', required, 'stop', { answers: { mood: 2 } });
       expect(answered?.payload.makes_entry).toBe(true);
     });
+  });
+});
+
+// lap-move.md §2.3: a backdated tap is stamped at the chosen instant (no clamp), with `seg` the
+// open segment's index in the local view; the no-change check guards it, and a refusal
+// queues nothing.
+describe('tapRun with `at` (a backdated tap)', () => {
+  const S = 1000;
+  /** Started at T0, lapped at T0 + 60 s (Lap 2, seg 1, open); the device is at T0 + 120 s. */
+  const lapped = () =>
+    serverRun('r1', [ev('r1', 'start', T0), ev('l1', 'lap', T0 + 60 * S, { seg: 0 })]);
+
+  it('is stamped at `at` exactly, with seg = open.index', async () => {
+    const { deps, queued } = setup([lapped()], { now: T0 + 120 * S, offset: 0 });
+    const item = await tapRun(deps, 'r1', CTX, 'lap', {}, { at: T0 + 90 * S });
+    expect(item?.payload.event).toEqual({ type: 'lap', at: '2026-10-24T08:01:30Z', seg: 1 });
+    expect((await queued()).map((i) => i.id)).toEqual([item?.id]);
+  });
+
+  it('a pause carries no seg', async () => {
+    const { deps } = setup([lapped()], { now: T0 + 120 * S, offset: 0 });
+    const item = await tapRun(deps, 'r1', CTX, 'pause', {}, { at: T0 + 100 * S });
+    expect(item?.payload.event).toEqual({ type: 'pause', at: '2026-10-24T08:01:40Z' });
+  });
+
+  it('at or below the floor: rejects with the reason, and nothing is queued', async () => {
+    const { deps, queued } = setup([lapped()], { now: T0 + 120 * S, offset: 0 });
+    const refused = tapRun(deps, 'r1', CTX, 'lap', {}, { at: T0 + 60 * S });
+    await expect(refused).rejects.toBeInstanceOf(BackdateRefused);
+    await expect(refused).rejects.toMatchObject({ check: { failure: 'range' } });
+    // After now (the stamp a plain tap would get): also refused.
+    await expect(tapRun(deps, 'r1', CTX, 'lap', {}, { at: T0 + 121 * S })).rejects.toMatchObject({
+      check: { failure: 'range' },
+    });
+    // A kind that can't be backdated.
+    await expect(tapRun(deps, 'r1', CTX, 'stop', {}, { at: T0 + 90 * S })).rejects.toMatchObject({
+      check: { failure: 'not_offered' },
+    });
+    expect(await queued()).toEqual([]);
+  });
+
+  it('checks against the local view: a queued lap of this device moves the floor', async () => {
+    const { deps, queued } = setup([lapped()], { now: T0 + 120 * S, offset: 0 });
+    await tapRun(deps, 'r1', CTX, 'lap'); // a plain lap at T0 + 120 s, queued
+    const run = runById(localRuns(deps.serverRuns(), await deps.outbox.list()), 'r1');
+    if (!run) throw new Error('no run');
+    expect(backdateWindow(run, CTX, 'lap', T0 + 130 * S)?.range).toEqual({
+      lo: T0 + 120 * S + 1,
+      hi: T0 + 130 * S,
+    });
+    await expect(tapRun(deps, 'r1', CTX, 'lap', {}, { at: T0 + 90 * S })).rejects.toBeInstanceOf(
+      BackdateRefused,
+    );
+    expect(await queued()).toHaveLength(1);
+  });
+
+  it('the seven-day cap: a one-instant range before now is offered, an empty one is not', async () => {
+    const WEEK = 7 * 24 * 60 * 60 * S;
+    const { deps } = setup([serverRun('r1', [ev('r1', 'start', T0)])], {
+      now: T0 + WEEK + 60 * S,
+      offset: 0,
+    });
+    await tapRun(deps, 'r1', LAP_CTX, 'lap', {}, { at: T0 + WEEK - 1 });
+    let run = runById(localRuns(deps.serverRuns(), await deps.outbox.list()), 'r1');
+    if (!run) throw new Error('no run');
+    expect(backdateWindow(run, LAP_CTX, 'lap', T0 + WEEK + 60 * S)?.range).toEqual({
+      lo: T0 + WEEK,
+      hi: T0 + WEEK,
+    });
+    await tapRun(deps, 'r1', LAP_CTX, 'lap', {}, { at: T0 + WEEK });
+    run = runById(localRuns(deps.serverRuns(), await deps.outbox.list()), 'r1');
+    if (!run) throw new Error('no run');
+    expect(backdateWindow(run, LAP_CTX, 'lap', T0 + WEEK + 60 * S)?.range).toBeNull();
+  });
+
+  it('a backdated lap hands its new segment’s past alerts to `recordFired` first', async () => {
+    const alerts = [
+      { key: 'half', label: 'Half way', at: '30s', at_ms: 30 * S },
+      { key: 'done', label: 'Done', at: '90s', at_ms: 90 * S },
+    ];
+    const ctx: RunContext = {
+      ...LAP_CTX,
+      laps: [
+        { key: 'run', label: 'Run' },
+        { key: 'rest', label: 'Rest', alerts },
+      ],
+    };
+    const { deps } = setup([serverRun('r1', [ev('r1', 'start', T0)])], {
+      now: T0 + 120 * S,
+      offset: 0,
+    });
+    let seen: string[] | null = null;
+    const recordFired = (fired: PlannedAlert[]) => {
+      seen = fired.map((a) => `${a.key}@${String(a.seg_started_at)}`);
+    };
+    // Rest 1 opens at T0 + 80 s: Half way (T0 + 110 s) is past at T0 + 120 s, Done isn't.
+    const item = await tapRun(deps, 'r1', ctx, 'lap', {}, { at: T0 + 80 * S, recordFired });
+    expect(item?.payload.event.seg).toBe(0);
+    expect(seen).toEqual([`half@${String(T0 + 80 * S)}`]);
+    // Refused taps record nothing.
+    seen = null;
+    await expect(
+      tapRun(deps, 'r1', ctx, 'lap', {}, { at: T0 + 10 * S, recordFired }),
+    ).rejects.toBeInstanceOf(BackdateRefused);
+    expect(seen).toBeNull();
   });
 });

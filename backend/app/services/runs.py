@@ -37,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +85,7 @@ from app.schemas.api import (
 )
 from app.schemas.limits import MAX_RUN_EVENTS, RUN_START_MAX_AGE_DAYS
 from app.services import entries as entry_svc
-from app.services import run_fold
+from app.services import run_backdate, run_fold
 from app.services.answers import validate_answers
 from app.services.feed import is_deleted, log_change, tombstone, writer
 from app.services.push import live_activity
@@ -474,23 +474,62 @@ def _effect_json(effect: Effect) -> dict[str, Any]:
     return {"effect": effect[0], "reason": effect[1]}
 
 
-def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fold.RunState:
-    return run_fold.fold(
-        str(run.id),
-        entry_svc.version_timer(version),
-        [
-            run_fold.Event(
-                id=str(e.id),
-                type=e.type.value,
-                at=run_fold.to_ms(e.at),
-                seg=e.seg,
-                step=e.step,
-                pause_id=None if e.pause_id is None else str(e.pause_id),
-                target=None if e.target_id is None else str(e.target_id),
-            )
-            for e in events
-        ],
+def _fold_event(e: RunEvent) -> run_fold.Event:
+    return run_fold.Event(
+        id=str(e.id),
+        type=e.type.value,
+        at=run_fold.to_ms(e.at),
+        seg=e.seg,
+        step=e.step,
+        pause_id=None if e.pause_id is None else str(e.pause_id),
+        target=None if e.target_id is None else str(e.target_id),
     )
+
+
+def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fold.RunState:
+    return run_fold.fold(str(run.id), entry_svc.version_timer(version), [_fold_event(e) for e in events])
+
+
+@writer
+async def record_backdated_tap(
+    db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime, channel: Channel
+) -> Recorded:
+    """lap-move.md §2.4 (MCP): a ``kind`` tap at an explicit ``at`` earlier than now, checked
+    and stored in one transaction under the feed lock, so no tap can land between the check
+    and the write; the stored event (its ``seg`` included) is the checked one. A failed check
+    stores nothing (``InvalidRequest``). On a run that isn't open, a lap or next is refused (as
+    without ``at``) and a pause is stored unchecked, still in this transaction: a late tap on a
+    stopped run, as before (timers2.md §3.6)."""
+    run = await _resolve(db, run_id)
+    if run is None:
+        raise NotFound(f"run '{run_id}' not found")
+    if run.status not in OPEN:  # decided under this lock, written in this transaction
+        if kind != "pause":
+            raise InvalidRequest(f"the run is {run.status.value}: nothing is open to {kind}")
+        body = RunEventIn(id=uuid4(), type="pause", at=at)
+        return await record_event(db, run.id, body, channel)  # a late tap, as before
+    version = await db.get_one(TopicVersion, run.topic_version_id)
+    timer = entry_svc.version_timer(version)
+    events = [_fold_event(e) for e in await _events(db, run.id)]
+    state = run_fold.fold(str(run.id), timer, events)
+    tap = run_backdate.candidate(kind, str(uuid4()), run_fold.to_ms(at), state)
+    check = run_backdate.check_backdate(
+        str(run.id), timer, events, tap, run_fold.to_ms(now()), require_offered=False
+    )
+    if not check.ok:
+        raise InvalidRequest(_backdate_refusal(kind, check, run_backdate.backdate_floor(kind, state, events)))
+    body = RunEventIn(id=UUID(tap.id), type=kind, at=run_fold.from_ms(tap.at), seg=tap.seg)
+    return await record_event(db, run.id, body, channel)  # joins this transaction
+
+
+def _backdate_refusal(kind: run_backdate.BackdateKind, check: run_backdate.Check, floor: int) -> str:
+    if check.failure == "range":
+        last = "pause or resume" if kind == "pause" else "lap, next or skip"
+        after = run_fold.format_instant(floor)
+        return f"`at` must be after {after} (the run's last {last}) and not later than now"
+    if check.failure == "effect_changed":
+        return f"`at` would change an existing event ({check.event_id}); pick a later time"
+    return f"`at` would change the run's existing taps ({check.failure}); pick a later time"
 
 
 def _state_json(run: Run, state: run_fold.RunState, events: Sequence[RunEvent]) -> dict[str, Any]:

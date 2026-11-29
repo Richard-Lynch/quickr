@@ -10,8 +10,10 @@ import SwiftUI
 ///
 /// Accessibility identifiers: `entry.timing`, `entry.timing.total`, and 0-based in order
 /// `entry.timing.segment.<i>`, `entry.timing.skipped.<i>` and `entry.timing.pause.<i>`.
-/// `onEdit`, when given, adds an "Edit times" button (`entry.timing.edit`); `editUnavailable` says
-/// why there's none. `showsStatus` adds the "edited" and "incomplete" badges (the edit screen).
+/// `onEdit`, when given, adds an "Edit all times…" button (`entry.timing.edit`); `editUnavailable`
+/// says why there's none. Both sit under the header, beside Resume run (`entry.resume`, with
+/// `showsResume`), so they are reachable without scrolling past the rows (lap-move.md §4.3).
+/// `showsStatus` adds the "edited" and "incomplete" badges (the edit screen).
 ///
 /// A typed lap shows its type in a neutral badge. With `actions` (the entry detail), lap and pause
 /// rows get a one-tap Remove beside them (`entry.timing.remove.<i>`,
@@ -32,6 +34,8 @@ struct EntryTimingSection: View {
     var showsStatus = false
     var editUnavailable: String?
     var actions: EntryActionsModel?
+    /// Resume run beside Edit all times… (the edit screen; it needs `actions`).
+    var showsResume = false
     @State private var confirming: EntryTimingModel.Remove?
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -52,6 +56,7 @@ struct EntryTimingSection: View {
                         .accessibilityLabel("Total \(RunPresentation.spoken(timing.activeMs))")
                         .accessibilityIdentifier("entry.timing.total")
                 }
+                timingActions
                 VStack(spacing: 0) {
                     let rows = EntryTimingModel.rows(timing)
                     ForEach(Array(rows.enumerated()), id: \.element.id) { position, row in
@@ -106,14 +111,6 @@ struct EntryTimingSection: View {
                         .foregroundStyle(.qr.muted)
                         .accessibilityIdentifier("entry.timing.skipped.\(index)")
                 }
-                if let onEdit {
-                    Button("Edit times", action: onEdit)
-                        .buttonStyle(.qr(.secondary, size: .small))
-                        .accessibilityIdentifier("entry.timing.edit")
-                } else if let editUnavailable {
-                    Text(editUnavailable).font(.qr(.footnote)).foregroundStyle(.qr.muted)
-                        .accessibilityIdentifier("entry.timing.editUnavailable")
-                }
             }
             .padding(.horizontal, 4)
             .accessibilityElement(children: .contain)
@@ -157,6 +154,67 @@ struct EntryTimingSection: View {
                 .opacity(remove.enabled ? 1 : 0.4)
                 .accessibilityHint(remove.hint ?? "")
                 .accessibilityIdentifier(remove.identifier)
+        }
+    }
+}
+
+extension EntryTimingSection {
+    /// Resume run and Edit all times… side by side (stacked when they don't fit), or why Edit
+    /// times isn't offered (lap-move.md §4.3).
+    @ViewBuilder fileprivate var timingActions: some View {
+        let resume = showsResume ? actions.map { ResumeRunButton(actions: $0) } : nil
+        let edit = onEdit.map { onEdit in
+            Button("Edit all times…", action: onEdit)
+                .buttonStyle(.qr(.secondary, size: .small))
+                .accessibilityHint("Edit every boundary. Resume and late taps stop working once you save.")
+                .accessibilityIdentifier("entry.timing.edit")
+        }
+        if resume != nil || edit != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    resume
+                    edit
+                    Spacer(minLength: 0)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    resume
+                    edit
+                }
+            }
+        }
+        if onEdit == nil, let editUnavailable {
+            Text(editUnavailable).font(.qr(.footnote)).foregroundStyle(.qr.muted)
+                .accessibilityIdentifier("entry.timing.editUnavailable")
+        }
+    }
+}
+
+/// Resume run (`entry.resume`, content-display.md §3.2): a reopen of the entry's run from its
+/// timing, offered while `EntryActionsModel.offersResume` holds (checked each minute, for the
+/// 7-day window). Once it is queued the store projects the run "resuming" and the screen goes to
+/// it (OQ-14).
+struct ResumeRunButton: View {
+    let actions: EntryActionsModel
+    @State private var sending = false
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            if actions.offersResume(now: context.date) {
+                Button {
+                    guard !sending else { return }
+                    sending = true
+                    Task {
+                        await actions.resume(now: Date())
+                        sending = false
+                    }
+                } label: {
+                    Label("Resume run", systemImage: "play")
+                }
+                .buttonStyle(.qr(.secondary, size: .small))
+                .disabled(sending)
+                .accessibilityHint("Reopens this run where it stopped.")
+                .accessibilityIdentifier("entry.resume")
+            }
         }
     }
 }

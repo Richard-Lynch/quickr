@@ -406,7 +406,7 @@ describe('the cooldown across surfaces', () => {
 });
 
 describe('the panel’s controls', () => {
-  it('no steps: no Skip, and More holds only Discard run', async () => {
+  it('no steps: no Skip, and More holds Lap earlier…, Pause earlier… and Discard run', async () => {
     h = renderRunApp('/t/morning/record', timedTopic({ steps: [], questions: [] }));
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Start' }));
@@ -418,8 +418,9 @@ describe('the panel’s controls', () => {
     expect(
       within(list)
         .getAllByRole('button')
-        .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Discard run']);
+        .map((b) => b.getAttribute('data-testid')),
+    ).toEqual(['run-lap-at', 'run-pause-at', 'run-discard']);
+    expect(within(list).getByTestId('run-discard')).toHaveAccessibleName('Discard run');
   });
 
   it('each control renders once, and the table has none', async () => {

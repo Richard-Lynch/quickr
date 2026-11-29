@@ -18,6 +18,10 @@ struct RunControls: View {
     /// The stopped run's total: an idle screen's `reopen` reads "Resume · 1:44" (§2.4), not the
     /// generic "Resume run".
     var reopenTotalMs: Int?
+    /// "…earlier" (lap-move.md §4.2, D3): a long press on the primary (when it is Lap or Next)
+    /// and on Pause offers the one item, which opens the adjust-time sheet. The plain tap is
+    /// unchanged. Nil offers none.
+    var backdate: RunBackdateItems?
     let perform: (RunAction) -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title2) private var primaryIcon: CGFloat = 28
@@ -37,6 +41,7 @@ struct RunControls: View {
                 }
                 .buttonStyle(.qr(.primary, size: .hero))
                 .disabled(busy || !primary.enabled)
+                .backdateMenu(backdate?.item(for: primary), busy: busy)
                 .accessibilityLabel(primary.spokenTitle(topic: topic))
                 .accessibilityIdentifier(primary.primaryIdentifier)
             }
@@ -55,11 +60,65 @@ struct RunControls: View {
                         }
                         .buttonStyle(.qr(.secondary, size: .large))
                         .disabled(busy || !action.enabled)
+                        .backdateMenu(backdate?.item(for: action), busy: busy)
                         .accessibilityLabel(action.spokenTitle(topic: topic))
                         .accessibilityIdentifier("run.\(action.id)")
                     }
                 }
             }
+        }
+    }
+}
+
+/// The "…earlier" items of an open run (lap-move.md §4.2): "Lap earlier…" (`run.lapAt`) or
+/// "Next earlier…" (`run.nextAt`) for the primary, and "Pause earlier…" (`run.pauseAt`) while
+/// running. Each is disabled while its range is empty.
+struct RunBackdateItems {
+    struct Item: Identifiable {
+        let kind: RunBackdate.Kind
+        let enabled: Bool
+        var id: String { "run.\(kind.rawValue)At" }
+
+        var title: String {
+            switch kind {
+            case .lap: "Lap earlier…"
+            case .next: "Next earlier…"
+            case .pause: "Pause earlier…"
+            }
+        }
+    }
+
+    /// In menu order: the primary's, then Pause's.
+    let items: [Item]
+    let open: (RunBackdate.Kind) -> Void
+
+    /// The item a long press on `action` offers: the primary's for Lap or Next, Pause's for Pause.
+    func item(for action: RunAction) -> (Item, () -> Void)? {
+        let kind: RunBackdate.Kind
+        switch action.kind {
+        case .lap: kind = .lap
+        case .next: kind = .next
+        case .pause: kind = .pause
+        default: return nil
+        }
+        guard let item = items.first(where: { $0.kind == kind }) else { return nil }
+        return (item, { open(kind) })
+    }
+}
+
+extension View {
+    /// A long press's one-item context menu (D3); nothing when `item` is nil.
+    @ViewBuilder fileprivate func backdateMenu(_ item: (RunBackdateItems.Item, () -> Void)?, busy: Bool) -> some View {
+        if let (item, open) = item {
+            contextMenu {
+                Button(action: open) {
+                    Label(item.title, systemImage: "clock.arrow.circlepath")
+                }
+                .disabled(busy || !item.enabled)
+                .accessibilityIdentifier(item.id)
+            }
+        } else {
+            self
         }
     }
 }
@@ -80,11 +139,26 @@ struct RunOverflowMenu: View {
     let busy: Bool
     /// The topic whose pages the menu lists; none leaves them out.
     var pages: TopicLinkRef?
+    /// The "…earlier" items, first (lap-move.md §4.2).
+    var backdate: RunBackdateItems?
     let perform: (RunAction) -> Void
 
     var body: some View {
         if !actions.isEmpty || pages != nil {
             Menu {
+                if let backdate, !backdate.items.isEmpty {
+                    Section {
+                        ForEach(backdate.items) { item in
+                            Button {
+                                backdate.open(item.kind)
+                            } label: {
+                                Label(item.title, systemImage: "clock.arrow.circlepath")
+                            }
+                            .disabled(busy || !item.enabled)
+                            .accessibilityIdentifier(item.id)
+                        }
+                    }
+                }
                 ForEach(actions) { action in
                     Button(role: action.role == .destructive ? .destructive : nil) {
                         perform(action)

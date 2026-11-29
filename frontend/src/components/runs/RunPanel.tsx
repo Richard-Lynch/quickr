@@ -3,16 +3,23 @@
  * of §2.1): the header (badge, total clock, headline with the segment clock, alert line), then
  * `RunControls` (the primary, Stop and Pause or Resume, a "More" sheet with Skip and Discard
  * run…), then the step and lap table, which has no buttons (D-3). Idle, it offers Start.
+ *
+ * "Lap earlier…", "Next earlier…" and "Pause earlier…" (lap-move.md §2, §4.2): from the More
+ * sheet or a long press, the adjust-time sheet over the backdate range of the local view,
+ * frozen when it opens; Confirm re-checks and sends the backdated tap (`useRunActions.tap`
+ * with `at`).
  */
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { topicStyle, type Appearance } from '../../lib/appearance';
 import type { RunEventPayload } from '../../lib/outbox/kinds';
 import type { OutboxItem } from '../../lib/outbox/types';
-import type { RunContext } from '../../lib/runs/actions';
+import { backdateWindow, BackdateRefused, type RunContext } from '../../lib/runs/actions';
+import { candidate, type BackdateKind } from '../../lib/runs/backdate';
+import { fold } from '../../lib/runs/fold';
 import { fmtDuration } from '../../lib/runs/format';
 import { parseInstant } from '../../lib/runs/instant';
-import type { LocalRun } from '../../lib/runs/localView';
+import { isOpen, type LocalRun } from '../../lib/runs/localView';
 import type { Timer, TimerStep } from '../../lib/runs/types';
 import { StickyActions } from '../AppShell';
 import { Button } from '../ui/Button';
@@ -20,10 +27,17 @@ import { Badge, Card } from '../ui/Card';
 import { cn } from '../ui/cn';
 import { Icon } from '../ui/Icon';
 import { ConfirmSheet } from '../ui/Sheet';
+import {
+  agoLabel,
+  AdjustTimeSheet,
+  clockTime,
+  type AdjustOutcome,
+  type AdjustRange,
+} from './AdjustTimeSheet';
 import { runTimer } from './context';
 import { clockClass, Duration, useServerNow } from './RunClock';
 import type { ReopenOffer } from './reopen';
-import { actionLabel, RunControls } from './RunControls';
+import { actionLabel, backdateTitle, RunControls, type BackdateItem } from './RunControls';
 import {
   actions as runActions,
   activeMs,
@@ -87,6 +101,52 @@ export function RunPanel({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmRevert, setConfirmRevert] = useState(false);
   const cooling = useRunCooldown(run.topic_id);
+
+  // "…earlier" (lap-move.md §4.2): Lap or Next as the primary is, and Pause while running.
+  // Offered when the range can be computed here (the steps are known); enabled when it isn't
+  // empty.
+  const primaryKind = list.find((a) => a.role === 'primary')?.kind.type;
+  const backdate = useMemo((): BackdateItem[] => {
+    if (!ctx || resuming) return [];
+    const kinds: BackdateKind[] = [];
+    if (primaryKind === 'lap' || primaryKind === 'next') kinds.push(primaryKind);
+    if (run.status === 'running') kinds.push('pause');
+    return kinds.flatMap((kind) => {
+      const w = backdateWindow(run, ctx, kind);
+      return w ? [{ kind, enabled: w.range !== null }] : [];
+    });
+    // `now` re-reads the ranges as time passes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [run, ctx, resuming, primaryKind, now]);
+  const [adjust, setAdjust] = useState<{
+    kind: BackdateKind;
+    anchor: number;
+    range: AdjustRange;
+  } | null>(null);
+  // The latest view, for the re-check's recomputed range (the confirm's closure is older).
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  }, [run]);
+  // The run closed under the sheet (stopped elsewhere, say): the sheet closes for good, and the
+  // panel says why. Not reopened by a later reopen of the same run.
+  if (adjust !== null && !isOpen(run)) setAdjust(null);
+  const openAdjust = (kind: BackdateKind) => {
+    if (!ctx) return;
+    const w = backdateWindow(run, ctx, kind);
+    if (w?.range) setAdjust({ kind, anchor: w.now, range: w.range });
+  };
+  const confirmAdjust = async (kind: BackdateKind, t: number): Promise<AdjustOutcome> => {
+    if (!ctx) return { kind: 'closed' };
+    try {
+      const item = await actions.tap(run.id, ctx, kind, {}, undefined, { at: t });
+      return { kind: item ? 'done' : 'closed' };
+    } catch (err) {
+      // `tap` rejects only with BackdateRefused: pick again in the recomputed range.
+      if (!(err instanceof BackdateRefused) || !isOpen(latest.current)) return { kind: 'closed' };
+      return { kind: 'changed', range: backdateWindow(latest.current, ctx, kind)?.range ?? null };
+    }
+  };
 
   // Captured at render: a second tap before the screen catches up targets what it saw.
   const expect = expectOf(run, steps);
@@ -190,11 +250,35 @@ export function RunPanel({
           topic={topic}
           onAction={onAction}
           tinted={tinted}
+          backdate={backdate}
+          onBackdate={openAdjust}
         />
 
         <Steps run={run} steps={steps} segmentMs={segment} />
       </Card>
 
+      {adjust && ctx ? (
+        <AdjustTimeSheet
+          open
+          title={backdateTitle(adjust.kind)}
+          subtitle={backdateSubtitle(adjust.kind, run, ctx, adjust.range.hi)}
+          anchor={adjust.anchor}
+          range={adjust.range}
+          preview={(t) => backdatePreview(adjust.kind, run, ctx, t, adjust.anchor)}
+          confirmLabel={(t) =>
+            agoLabel(
+              adjust.kind === 'pause' ? 'Pause' : adjust.kind === 'lap' ? 'Lap' : 'Next',
+              adjust.anchor - t,
+            )
+          }
+          onConfirm={async (t) => {
+            const out = await confirmAdjust(adjust.kind, t);
+            if (out.kind !== 'changed') setAdjust(null);
+            return out;
+          }}
+          onCancel={() => setAdjust(null)}
+        />
+      ) : null}
       <ConfirmSheet
         open={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
@@ -407,4 +491,53 @@ export function RunStart({
       </StickyActions>
     </>
   );
+}
+
+/** The run's state with a backdated `kind` at `t` (for the sheet's subtitle and preview). */
+function withBackdate(kind: BackdateKind, run: LocalRun, ctx: RunContext, t: number) {
+  const timer = { steps: ctx.steps ?? [], laps: ctx.laps ?? [] };
+  try {
+    const before = fold(run.id, timer, run.events);
+    return {
+      before,
+      after: fold(run.id, timer, [...run.events, candidate(kind, 'preview', t, before)]),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** What the backdated tap opens ("Start Rest 2", lap-move.md §2.4); none for a pause. */
+function backdateSubtitle(
+  kind: BackdateKind,
+  run: LocalRun,
+  ctx: RunContext,
+  t: number,
+): string | null {
+  if (kind === 'pause') return null;
+  const label = withBackdate(kind, run, ctx, t)?.after.open?.label;
+  return label ? `Start ${label}` : null;
+}
+
+/**
+ * The preview line (§4.1): for a Lap or Next, the open segment's time if it closed at `t`
+ * and the new one's at the anchor ("Lap 3 would be 2:10 → Lap 4 0:30"); for a Pause, when it
+ * starts and the total it leaves.
+ */
+function backdatePreview(
+  kind: BackdateKind,
+  run: LocalRun,
+  ctx: RunContext,
+  t: number,
+  anchor: number,
+): string {
+  const folded = withBackdate(kind, run, ctx, t);
+  if (!folded) return '';
+  const { before, after } = folded;
+  if (kind === 'pause') {
+    return `Paused from ${clockTime(t)} · total ${fmtDuration(activeMs(after, anchor))}`;
+  }
+  const closed = after.segments.at(-1);
+  if (!before.open || !after.open || !closed) return '';
+  return `${before.open.label} would be ${fmtDuration(closed.active_ms)} → ${after.open.label} ${fmtDuration(segmentMs(after, anchor))}`;
 }

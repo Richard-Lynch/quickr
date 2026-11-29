@@ -1,0 +1,60 @@
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "A2BA8769-122F-4C61-A40B-36D25179C7E1",
+        "deviceName" : "quickR iOS-26-0 lap-at-1264de",
+        "modelName" : "iPhone 17",
+        "osBuildNumber" : "23A343",
+        "osVersion" : "26.0",
+        "platform" : "iOS Simulator"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 2,
+      "passedTests" : 13,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Default"
+      }
+    }
+  ],
+  "environmentDescription" : "UI · Built with macOS 27.0.1",
+  "expectedFailures" : 0,
+  "failedTests" : 2,
+  "finishTime" : 1795963033.769,
+  "passedTests" : 13,
+  "result" : "Failed",
+  "runtimeWarnings" : [
+
+  ],
+  "skippedTests" : 0,
+  "startTime" : 1795962336.615,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+    {
+      "failureText" : "XCTAssertTrue failed - Run 1 · lap 1, 16 minutes 22 seconds",
+      "targetName" : "QuickRUITests",
+      "testIdentifier" : 1,
+      "testIdentifierString" : "RunUITests/testLapEarlierFromTheMenu()",
+      "testIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapEarlierFromTheMenu",
+      "testName" : "testLapEarlierFromTheMenu()"
+    },
+    {
+      "failureText" : "XCTAssertTrue failed - Run 1 · lap 1, 16 minutes 23 seconds",
+      "targetName" : "QuickRUITests",
+      "testIdentifier" : 2,
+      "testIdentifierString" : "RunUITests/testLapEarlierSheetAppearances()",
+      "testIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapEarlierSheetAppearances",
+      "testName" : "testLapEarlierSheetAppearances()"
+    }
+  ],
+  "title" : "Test - QuickR",
+  "topInsights" : [
+
+  ],
+  "totalTestCount" : 15
+}

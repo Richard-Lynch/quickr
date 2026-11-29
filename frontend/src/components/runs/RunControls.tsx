@@ -6,15 +6,53 @@
  *
  * No duplication (§2.2): each action renders once, in its role's slot. An empty `actions` (a
  * queued reopen before its ack, §1.2 row 11) renders nothing.
+ *
+ * The "…earlier" entry points (lap-move.md §4.2, Decision D3): `backdate` lists "Lap earlier…"
+ * (or "Next earlier…") and "Pause earlier…", first in the "More" sheet, disabled with "Nothing
+ * to backdate yet" when their range is empty; a 500 ms press on the primary (Lap or Next) or
+ * on Pause opens the same sheet directly (`useLongPress`). "Lap earlier…" is a different
+ * action from Lap, so §2.2's no-duplication rule holds.
  */
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 
+import type { BackdateKind } from '../../lib/runs/backdate';
 import { Button } from '../ui/Button';
 import { cn } from '../ui/cn';
 import { Icon, type IconName } from '../ui/Icon';
 import { Sheet } from '../ui/Sheet';
 import { controlsLayout } from './controlsLayout';
 import type { RunAction, RunActionKind } from './model';
+import { useLongPress } from './useLongPress';
+
+/** One "…earlier" entry point: its kind, and whether its range is non-empty now. */
+export interface BackdateItem {
+  kind: BackdateKind;
+  enabled: boolean;
+}
+
+/** The More sheet item's title (§4.2). */
+export function backdateTitle(kind: BackdateKind): string {
+  return kind === 'lap' ? 'Lap earlier…' : kind === 'next' ? 'Next earlier…' : 'Pause earlier…';
+}
+
+/** A button whose long press (when `onLong` is set) opens the "…earlier" sheet. */
+function PressButton({
+  onTap,
+  onLong,
+  ...rest
+}: Omit<ComponentProps<typeof Button>, 'onClick'> & {
+  onTap: () => void;
+  onLong: (() => void) | null;
+}) {
+  const press = useLongPress(onTap, onLong);
+  return (
+    <Button
+      {...rest}
+      {...press}
+      className={cn(rest.className, onLong && '[-webkit-touch-callout:none]')}
+    />
+  );
+}
 
 /** The button's text (§1.3). `…` marks an action that confirms first. */
 export function actionTitle(kind: RunActionKind): string {
@@ -96,6 +134,8 @@ export function RunControls({
   topic,
   onAction,
   tinted = false,
+  backdate = [],
+  onBackdate,
 }: {
   /** `actions(state, status, timer, now)` from `./model`, in display order. */
   actions: readonly RunAction[];
@@ -106,16 +146,27 @@ export function RunControls({
   onAction: (action: RunAction) => void;
   /** The topic has a colour: the hero primary fills with its tint (appearance.md §6.4, #286). */
   tinted?: boolean;
+  /** The "…earlier" entry points on offer now (lap-move.md §4.2), in sheet order. */
+  backdate?: readonly BackdateItem[];
+  /** Open the adjust-time sheet for a backdated `kind`. */
+  onBackdate?: (kind: BackdateKind) => void;
 }) {
   const { primary, secondaries, overflow } = controlsLayout(actions);
   const [more, setMore] = useState(false);
   const off = (a: RunAction) => busy || !a.enabled;
+  /** The long press for an action's button: its kind's "…earlier", when on offer and enabled. */
+  const longFor = (a: RunAction): (() => void) | null => {
+    const type = a.kind.type;
+    if (type !== 'lap' && type !== 'next' && type !== 'pause') return null;
+    const item = backdate.find((b) => b.kind === type);
+    return item?.enabled && onBackdate ? () => onBackdate(type) : null;
+  };
   if (!primary && secondaries.length === 0 && overflow.length === 0) return null;
 
   return (
     <div className="flex flex-col gap-2" role="group" aria-label="Run controls">
       {primary ? (
-        <Button
+        <PressButton
           size="hero"
           variant={tinted ? 'topic' : 'primary'}
           className="w-full min-w-0"
@@ -123,10 +174,11 @@ export function RunControls({
           aria-label={actionLabel(primary.kind, topic)}
           disabled={off(primary)}
           icon={<Icon name={ICON[primary.kind.type]} strokeWidth={2.6} />}
-          onClick={() => onAction(primary)}
+          onTap={() => onAction(primary)}
+          onLong={longFor(primary)}
         >
           <span className="min-w-0 break-words">{actionTitle(primary.kind)}</span>
-        </Button>
+        </PressButton>
       ) : null}
 
       {secondaries.length > 0 || overflow.length > 0 ? (
@@ -137,7 +189,7 @@ export function RunControls({
             // `cn` doesn't merge, so nothing here restates a property `lg`/`secondary` set: the
             // padding narrows by breakpoint (px-7 leaves no room for "Pause" beside Stop and More
             // at 390 px) and Stop's danger colour sits on its icon and label.
-            <Button
+            <PressButton
               key={a.id}
               size="lg"
               variant="secondary"
@@ -152,12 +204,13 @@ export function RunControls({
                   strokeWidth={2.4}
                 />
               }
-              onClick={() => onAction(a)}
+              onTap={() => onAction(a)}
+              onLong={longFor(a)}
             >
               <span className={cn('truncate', a.kind.type === 'stop' && 'text-danger')}>
                 {actionTitle(a.kind)}
               </span>
-            </Button>
+            </PressButton>
           ))}
           {overflow.length > 0 ? (
             <button
@@ -177,6 +230,32 @@ export function RunControls({
 
       <Sheet open={more} onClose={() => setMore(false)} title="More">
         <ul className="flex flex-col gap-2 pb-2" aria-label="More run actions">
+          {onBackdate
+            ? backdate.map((b) => (
+                <li key={`${b.kind}-at`}>
+                  <button
+                    type="button"
+                    className="flex min-h-14 w-full items-center gap-2 rounded-[1.75rem] border border-line-strong bg-surface px-5 py-3 text-left text-base font-semibold text-ink transition-colors hover:bg-sunken active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 motion-reduce:active:scale-none"
+                    data-testid={`run-${b.kind}-at`}
+                    disabled={busy || !b.enabled}
+                    onClick={() => {
+                      setMore(false);
+                      onBackdate(b.kind);
+                    }}
+                  >
+                    <Icon name="clock" className="size-4.5 shrink-0" />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="break-words">{backdateTitle(b.kind)}</span>
+                      {b.enabled ? null : (
+                        <span className="text-sm font-normal text-muted">
+                          Nothing to backdate yet
+                        </span>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))
+            : null}
           {overflow.map((a) => (
             <li key={a.id}>
               {/* A plain button, not `Button size="lg"`: that fixes one line (`h-14

@@ -59,15 +59,14 @@ function segmentAlerts(
 }
 
 /**
- * The open segment's alerts whose instant is after `now − graceMs` (`now` on the server's
- * clock), earliest first, then in the timer's order. With the default grace 0, only future
- * ones, as iOS plans them.
+ * Every alert of the open segment with its instant, earliest first, then in the timer's
+ * order: `seg_started_at + paused_in_segment_so_far + at_ms` (§9.1), with the pauses counted
+ * up to `now`. None while paused or once closed, none with `at_ms` missing or `<= 0`.
  */
-export function planAlerts(
+function segmentPlan(
   run: AlertRun,
   timer: AlertTimer | null | undefined,
   now: number,
-  graceMs = 0,
 ): PlannedAlert[] {
   const { open, paused_since, pauses } = run.state;
   if (!timer || !open || paused_since !== null) return [];
@@ -84,8 +83,7 @@ export function planAlerts(
       // An alert at the segment's start (`at_ms` 0, e.g. `0s` or `t-t`) never fires, as iOS
       // never schedules it (only future instants): the clients agree (M1 review P3-8).
       if (alert.at_ms === undefined || alert.at_ms <= 0) return [];
-      const at = open.started_at + paused + alert.at_ms;
-      return at > now - graceMs ? [{ alert, index, at }] : [];
+      return [{ alert, index, at: open.started_at + paused + alert.at_ms }];
     })
     .sort((a, b) => a.at - b.at || a.index - b.index)
     .map(({ alert, at }) => ({
@@ -99,6 +97,58 @@ export function planAlerts(
       seg_started_at: open.started_at,
       aliases,
     }));
+}
+
+/**
+ * The open segment's alerts whose instant is after `now − graceMs` (`now` on the server's
+ * clock), earliest first, then in the timer's order. With the default grace 0, only future
+ * ones, as iOS plans them.
+ */
+export function planAlerts(
+  run: AlertRun,
+  timer: AlertTimer | null | undefined,
+  now: number,
+  graceMs = 0,
+): PlannedAlert[] {
+  return segmentPlan(run, timer, now).filter((a) => a.at > now - graceMs);
+}
+
+/**
+ * The open segment's alerts whose instant is at or before `until` (lap-move.md §2.4, "Alerts
+ * [pwa]"): after a backdated Lap or Next, the new segment's alerts that are already past, to
+ * record as fired before the state renders, so the 30 s catch-up doesn't fire them late. An
+ * open pause counts as ending at `until`, so an alert past in active time stays past after
+ * the resume (its key doesn't depend on its instant).
+ */
+export function pastAlerts(
+  run: AlertRun,
+  timer: AlertTimer | null | undefined,
+  until: number,
+): PlannedAlert[] {
+  const { paused_since: since, pauses } = run.state;
+  const state =
+    since === null
+      ? run.state
+      : {
+          ...run.state,
+          paused_since: null,
+          pauses: [...pauses, { start: since, end: Math.max(since, until), id: null }],
+        };
+  return segmentPlan({ ...run, state }, timer, until).filter((a) => a.at <= until);
+}
+
+/**
+ * `alert_floor` for Pause earlier… (lap-move.md §2.2, §2.4): the latest instant at or before
+ * `now` of the open segment's alerts, as {@link planAlerts} computes them, or null when there
+ * is none. A backdated pause can't go back past an alert that has fired.
+ */
+export function alertFloor(
+  run: AlertRun,
+  timer: AlertTimer | null | undefined,
+  now: number,
+): number | null {
+  const past = segmentPlan(run, timer, now).filter((a) => a.at <= now);
+  return past.length ? Math.max(...past.map((a) => a.at)) : null;
 }
 
 /** The run's next alert after `now` (server clock), or null (§9.2 `nextAlert`). */
