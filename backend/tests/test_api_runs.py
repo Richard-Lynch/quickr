@@ -617,7 +617,13 @@ async def test_pause_and_resume(client: httpx.AsyncClient) -> None:
     assert resumed["run"]["status"] == "running"
     assert resumed["run"]["revision"] == 4
     assert resumed["run"]["state"]["pauses"] == [
-        {"start": "2026-10-23T08:00:10Z", "end": "2026-10-23T08:00:15Z", "id": pause["event"]["id"]}
+        {
+            "start": "2026-10-23T08:00:10Z",
+            "end": "2026-10-23T08:00:15Z",
+            "id": pause["event"]["id"],
+            "start_id": pause["event"]["id"],  # fold v5 provenance (lap-move.md §3.2)
+            "end_id": resumed["event"]["id"],
+        }
     ]
     assert resumed["run"]["events"][-1]["pause_id"] == pause["event"]["id"]
     # Every change to an open run logs a run upsert.

@@ -1021,12 +1021,15 @@ PHASE_B: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | N
             ev(1, "stop", 60),
             ev(2, "reopen", 80, target=1),
             ev(3, "stop", 60),
-            ev(4, "lap", 90, seg=0),
+            ev(10, "lap", 70, seg=0),  # inside both gaps: its window is their intersection (60, 80)
+            ev(4, "lap", 90, seg=1),  # inside [60, 100] only, after [60, 80]: (80, 100)
             ev(5, "reopen", 100, target=3),
             ev(6, "stop", 120),
             mv(7, 4, 200, 70),
             mv(8, 4, 200, 105),
             mv(9, 4, 200, 85),
+            mv(11, 10, 200, 82),
+            mv(12, 10, 200, 75),
         ],
         None,
     ),
@@ -1061,6 +1064,7 @@ PHASE_B: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | N
             START,
             ev(1, "pause", 20),
             ev(2, "resume", 40, pause=1),
+            ev(10, "pause", 80),  # the gap takes it over at 100: one pause [80, 150)
             ev(3, "stop", 100),
             ev(4, "reopen", 150, target=3),
             ev(5, "pause", 160),
@@ -1068,6 +1072,8 @@ PHASE_B: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | N
             ev(7, "stop", 200),
             mv(8, 2, 300, 120),
             mv(9, 5, 300, 130),
+            mv(11, 10, 300, 110),  # only the wall stops it: the pause itself ends at 150
+            mv(12, 10, 300, 90),
         ],
         None,
     ),
@@ -1835,11 +1841,12 @@ def test_phase_b_vectors_do_what_their_names_say() -> None:
     assert spans("move-lap-at-gap-stop-edge-stays-inside") == [(0, 120, 100, 20), (120, 200, 50, 30)]
     assert moved("move-lap-at-gap-reopen-edge-stays-inside") == {5: OUT, 6: OK}
     assert spans("move-lap-at-gap-reopen-edge-stays-inside") == [(0, 130, 100, 30), (130, 200, 50, 20)]
-    assert moved("move-lap-overlapping-gaps") == {7: OUT, 8: OUT, 9: OK}  # (80, 100): both gaps' walls
+    assert moved("move-lap-overlapping-gaps") == {7: OUT, 8: OUT, 9: OK, 11: OUT, 12: OK}  # every gap a wall
     assert moved("move-lap-shared-gap-edge") == {9: OUT, 10: OUT, 11: OUT, 12: OK}
     assert moved("move-lap-across-removed-gap-applies") == {7: OK}
     assert spans("move-lap-across-removed-gap-applies")[0] == (0, 170, 170, 0)
-    assert moved("move-pause-into-gap-out-of-range") == {8: OUT, 9: OUT}
+    assert moved("move-pause-into-gap-out-of-range") == {8: OUT, 9: OUT, 11: OUT, 12: OK}
+    assert pause_spans("move-pause-into-gap-out-of-range")[1] == (90, 150, eid(10), None)
     takeover = "pause-open-across-stop-reopen"
     assert moved(takeover) == {6: OUT, 7: OK, 8: NO, 9: NO}  # start up to S.at; the gap's end isn't movable
     assert gaps(takeover) == [(45, 90, eid(2))]  # the owner is the gap's stop; the start is still the user's
