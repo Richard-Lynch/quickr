@@ -490,6 +490,7 @@ def _fold_event(e: RunEvent) -> run_fold.Event:
         step=e.step,
         pause_id=None if e.pause_id is None else str(e.pause_id),
         target=None if e.target_id is None else str(e.target_id),
+        to=None if e.to_at is None else run_fold.to_ms(e.to_at),
     )
 
 

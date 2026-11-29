@@ -153,7 +153,7 @@ async def test_fold_vectors_through_the_endpoint(
         if frozen is not None and i == frozen["after"]:
             await _freeze(client, run_id, frozen["reason"])
         frozen_clock(monkeypatch, max(base, run_fold.from_ms(run_fold.parse_instant(e["at"]))))
-        body = {k: e[k] for k in ("id", "type", "at", "seg", "step", "pause_id", "target")}
+        body = {k: e[k] for k in ("id", "type", "at", "seg", "step", "pause_id", "target", "to")}
         if e["type"] == "start":
             body |= {"topic_id": topic["id"], "version": 1}
         r = await client.post(f"/runs/{e['id'] if e['type'] == 'start' else run_id}/events", json=body)
