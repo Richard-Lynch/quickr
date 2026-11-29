@@ -9167,6 +9167,32 @@
             ],
             "title": "Id",
             "description": "The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored timing and after an edit."
+          },
+          "start_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Id",
+            "description": "The user pause event that began the pause; null when a gap began it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
+          },
+          "end_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Id",
+            "description": "The user resume event that ended the pause; null when a gap resume or the stop ended it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
           }
         },
         "additionalProperties": false,
@@ -9174,7 +9200,9 @@
         "required": [
           "start",
           "end",
-          "id"
+          "id",
+          "start_id",
+          "end_id"
         ],
         "title": "TimingPause"
       },

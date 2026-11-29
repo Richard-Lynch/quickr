@@ -684,6 +684,16 @@ class TimingPause(StrictModel):
         description="The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored "
         "timing and after an edit.",
     )
+    start_id: UUID | None = Field(
+        default=None,
+        description="The user pause event that began the pause; null when a gap began it, on a pre-v5 "
+        "stored timing and after an edit (lap-move.md §3.2).",
+    )
+    end_id: UUID | None = Field(
+        default=None,
+        description="The user resume event that ended the pause; null when a gap resume or the stop "
+        "ended it, on a pre-v5 stored timing and after an edit (lap-move.md §3.2).",
+    )
 
 
 class Timing(StrictModel):

@@ -86,9 +86,11 @@ def ev(
     step: str | None = None,
     pause: int | str | None = None,
     target: int | str | None = None,
+    to: float | str | None = None,
 ) -> dict[str, Any]:
     """An event as the vectors carry it. ``n`` 0 is the run's start; a string is the id.
-    ``target`` (reopen, remove) is an event number or an id."""
+    ``target`` (reopen, remove, move) is an event number or an id; ``to`` (move) is seconds
+    like ``at``."""
     pause_id = eid(pause) if isinstance(pause, int) else pause
     return {
         "id": n if isinstance(n, str) else RUN if n == 0 else eid(n),
@@ -98,6 +100,7 @@ def ev(
         "step": step,
         "pause_id": pause_id,
         "target": eid(target) if isinstance(target, int) else target,
+        "to": None if to is None else at(to),
     }
 
 
@@ -939,6 +942,7 @@ def to_event(d: dict[str, Any]) -> Event:
         step=d["step"],
         pause_id=d["pause_id"],
         target=d["target"],
+        to=None if d["to"] is None else run_fold.parse_instant(d["to"]),
     )
 
 

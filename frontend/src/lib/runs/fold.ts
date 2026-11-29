@@ -624,6 +624,8 @@ const pauseToWire = (p: Pause): PauseWire => ({
   start: formatInstant(p.start),
   end: formatInstant(p.end),
   id: p.id,
+  start_id: null, // fold v5 provenance: not computed until lap-move B4
+  end_id: null,
 });
 const pauseFromWire = (p: StoredPauseWire): Pause => ({
   start: parseInstant(p.start),

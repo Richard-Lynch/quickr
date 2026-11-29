@@ -135,7 +135,9 @@ export interface Effect {
 
 /**
  * `id` is the `pause` event's id (a gap pause carries its stop's id); null on a pre-v2
- * stored timing and after an edit (timers2.md §3.3).
+ * stored timing and after an edit (timers2.md §3.3). On the wire, `start_id`/`end_id` are
+ * fold v5's edge provenance (lap-move.md §3.2); this fold (v4) doesn't compute them yet and
+ * writes them null (lap-move B4 ports fold v5).
  */
 export interface Pause {
   start: number;
@@ -146,6 +148,8 @@ export interface PauseWire {
   start: string;
   end: string;
   id: string | null;
+  start_id: string | null;
+  end_id: string | null;
 }
 
 /** The type of the event that opened a segment (timers2.md §3.3); `skip` is reserved. */
@@ -261,7 +265,8 @@ export interface TimingWire extends Omit<
  */
 export type StoredSegmentWire = Omit<SegmentWire, 'lap_type' | 'event_id' | 'opened_by'> &
   Partial<Pick<SegmentWire, 'lap_type' | 'event_id' | 'opened_by'>>;
-export type StoredPauseWire = Omit<PauseWire, 'id'> & Partial<Pick<PauseWire, 'id'>>;
+export type StoredPauseWire = Omit<PauseWire, 'id' | 'start_id' | 'end_id'> &
+  Partial<Pick<PauseWire, 'id' | 'start_id' | 'end_id'>>;
 export interface StoredTimingWire extends Omit<TimingWire, 'segments' | 'pauses' | 'terminal_id'> {
   segments: StoredSegmentWire[];
   pauses: StoredPauseWire[];

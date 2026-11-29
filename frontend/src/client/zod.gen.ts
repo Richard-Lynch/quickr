@@ -994,7 +994,9 @@ export const zTimingLaps = z.object({
 export const zTimingPause = z.object({
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
-    id: z.uuid().nullable()
+    id: z.uuid().nullable(),
+    start_id: z.uuid().nullable(),
+    end_id: z.uuid().nullable()
 });
 
 /**

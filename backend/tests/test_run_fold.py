@@ -155,7 +155,10 @@ def test_a_resume_at_its_pause_instant_applies_after_it() -> None:
     resume = Event("0e000000-0000-4000-8000-000000000001", "resume", 10 * S, pause_id=pause.id)
     state = fold([pause, resume])
     assert state.effects[resume.id].effect == "applied"
-    assert (state.status, state.pauses) == ("running", (Pause(10 * S, 10 * S, id=pause.id.lower()),))
+    assert (state.status, state.pauses) == (
+        "running",
+        (Pause(10 * S, 10 * S, pause.id.lower(), pause.id.lower(), resume.id),),
+    )
 
 
 def test_events_before_the_start_are_void() -> None:
@@ -279,7 +282,7 @@ def test_resume_when_not_paused_is_void() -> None:
 def test_resume_must_name_the_open_pause() -> None:
     state = fold([e(1, "pause", 1), e(2, "resume", 2, pause=1), e(3, "pause", 3), e(4, "resume", 4, pause=1)])
     assert effect(state, 4) == ("void", "stale")
-    assert state.pauses == (Pause(1 * S, 2 * S, id=eid(1)),)
+    assert state.pauses == (Pause(1 * S, 2 * S, id=eid(1), start_id=eid(1), end_id=eid(2)),)
     assert state.status == "paused"
 
 
@@ -299,7 +302,9 @@ def test_an_open_pause_counts_in_closed_segments() -> None:
 
 def test_stop_while_paused_ends_the_pause() -> None:
     state = fold([e(1, "pause", 10), e(2, "stop", 25)])
-    assert state.pauses == (Pause(10 * S, 25 * S, id=eid(1)),)
+    assert state.pauses == (
+        Pause(10 * S, 25 * S, id=eid(1), start_id=eid(1), end_id=None),
+    )  # the stop ended it
     assert state.paused_since is None
     assert run_fold.project_timing(state, Timer(STEPS)).active_ms == 10 * S
 
