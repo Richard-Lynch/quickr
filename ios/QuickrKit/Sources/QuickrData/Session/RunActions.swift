@@ -39,17 +39,24 @@ public final class RunActions {
         /// A backdated lap, next or pause at an instant (`AppSession.backdateRun`, lap-move.md
         /// §2.3); throws `RunBackdate.Refused` when the no-change check fails.
         public var backdate: @Sendable (RunBackdate.Kind, String, Int) async throws -> OutboxEnqueueResult?
+        /// A move of `(runId, target, to)` (`AppSession.moveRun`, lap-move.md §3.5); throws
+        /// `RunMoveRefused` when nothing was enqueued.
+        public var move: @Sendable (String, String, Int) async throws -> OutboxEnqueueResult
 
         public init(
             start: @escaping @Sendable (TopicRef, Int) async throws -> RunStartResult,
             tap: @escaping @Sendable (RunTapType, String, RunTapTarget) async throws -> OutboxEnqueueResult?,
             backdate: @escaping @Sendable (RunBackdate.Kind, String, Int) async throws -> OutboxEnqueueResult? = {
                 _, _, _ in throw RunBackdate.Refused(.notOffered)
+            },
+            move: @escaping @Sendable (String, String, Int) async throws -> OutboxEnqueueResult = { _, _, _ in
+                throw RunMoveRefused(.noTarget)
             }
         ) {
             self.start = start
             self.tap = tap
             self.backdate = backdate
+            self.move = move
         }
     }
 
@@ -60,6 +67,16 @@ public final class RunActions {
         /// The local view changed since the sheet opened, and the check refused the instant:
         /// nothing was enqueued.
         case refused(RunBackdate.Refused)
+        /// Nothing was enqueued for another reason: no store, or the write failed (`lastFailure`).
+        case failed
+    }
+
+    /// What a move did (lap-move.md §3.5, the sheet's confirm).
+    public enum MoveOutcome: Sendable, Hashable {
+        case enqueued(OutboxEnqueueResult)
+        /// Nothing was enqueued: the target can't move there now (the view changed since the sheet
+        /// opened), or an entry's run events aren't here.
+        case refused(RunMoveRefused)
         /// Nothing was enqueued for another reason: no store, or the write failed (`lastFailure`).
         case failed
     }
@@ -154,6 +171,27 @@ public final class RunActions {
         }
     }
 
+    /// Move… (lap-move.md §3.5, §4.2, §4.3): a boundary or pause edge of the run `runId` routes to,
+    /// or of its entry, retimed to `to` (server clock) after the sheet's confirm. `target` is the
+    /// `RunMoveTarget`'s. Not cooled down (it follows a confirmation), but the topic is busy while
+    /// it is written.
+    public func move(runId: String, topicId: UUID, target: String, to: Int) async -> MoveOutcome {
+        guard let writer = writer() else { return .failed }
+        let topic = topicId.wireString
+        busyTopics.insert(topic)
+        defer { busyTopics.remove(topic) }
+        do {
+            let result = try await writer.move(runId, target, to)
+            lastFailure = nil
+            return .enqueued(result)
+        } catch let refused as RunMoveRefused {
+            return .refused(refused)
+        } catch {
+            lastFailure = String(describing: error)
+            return .failed
+        }
+    }
+
     // MARK: - Reopen, remove, revert (timers2.md §3.4, §5.3)
 
     /// Resume run (a reopen) of the run `runId` routes to, or of its entry when the run isn't in
@@ -228,6 +266,7 @@ extension RunActions.Writer {
         self.init(
             start: { topic, version in try await session.startRun(topic: topic, version: version) },
             tap: { type, runId, target in try await session.tapRun(type, runId: runId, target: target) },
-            backdate: { kind, runId, at in try await session.backdateRun(kind, runId: runId, at: at) })
+            backdate: { kind, runId, at in try await session.backdateRun(kind, runId: runId, at: at) },
+            move: { runId, target, to in try await session.moveRun(runId: runId, target: target, to: to) })
     }
 }

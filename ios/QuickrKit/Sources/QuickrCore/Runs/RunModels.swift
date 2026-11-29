@@ -3,9 +3,10 @@ import Foundation
 // Runs of timed topics (docs/specs/timers.md §2.2, §2.3, §4; fold v4: docs/specs/timers2.md §3). Every instant is an integer count of
 // epoch milliseconds (`RunInstant`), never a `Date`, so durations are exact integer differences.
 
-/// A run event's type (§3.2; `reopen` and `remove` name a `target`, timers2.md §3).
+/// A run event's type (§3.2; `reopen` and `remove` name a `target`, timers2.md §3; `move` names a
+/// `target` and its new instant `to`, lap-move.md §3.2).
 public enum RunEventType: String, Sendable, Hashable, CaseIterable {
-    case start, next, lap, skip, pause, resume, stop, finish, discard, reopen, remove
+    case start, next, lap, skip, pause, resume, stop, finish, discard, reopen, remove, move
 }
 
 /// Why an event had no effect (§4.2).
@@ -27,8 +28,10 @@ public enum VoidReason: String, Sendable, Hashable, CaseIterable {
     case notStopped = "not_stopped"
     /// A removed boundary or pause, a resume of a removed pause, a removed reopened stop.
     case deleted
-    /// A reopen or remove whose target isn't (yet) one it can act on.
+    /// A reopen, remove or move whose target isn't (yet) one it can act on.
     case noTarget = "no_target"
+    /// A move whose `to` is outside its target's window (lap-move.md §3.3).
+    case outOfRange = "out_of_range"
 }
 
 /// The type of the event that opened a segment (timers2.md §3.3); `skip` is reserved.
@@ -63,7 +66,8 @@ public enum RunEffect: Sendable, Hashable {
 }
 
 /// One tap. `seg` is set for next, lap and skip, `step` for skip, `pauseId` for resume (§3.2),
-/// `target` for reopen and remove (timers2.md §3). Ids are compared lowercase.
+/// `target` for reopen, remove and move (timers2.md §3, lap-move.md §3.2), `to` (epoch ms) for
+/// move only: the boundary's new instant. Ids are compared lowercase.
 public struct RunEvent: Sendable, Hashable {
     public var id: String
     public var type: RunEventType
@@ -72,10 +76,11 @@ public struct RunEvent: Sendable, Hashable {
     public var step: String?
     public var pauseId: String?
     public var target: String?
+    public var to: Int?
 
     public init(
         id: String, type: RunEventType, at: Int, seg: Int? = nil, step: String? = nil, pauseId: String? = nil,
-        target: String? = nil
+        target: String? = nil, to: Int? = nil
     ) {
         self.id = id
         self.type = type
@@ -84,6 +89,7 @@ public struct RunEvent: Sendable, Hashable {
         self.step = step
         self.pauseId = pauseId
         self.target = target
+        self.to = to
     }
 }
 
@@ -102,14 +108,23 @@ public struct RunFrozen: Sendable, Hashable {
 public struct RunPause: Sendable, Hashable {
     public var start: Int
     public var end: Int
-    /// The `pause` event's id (a gap pause carries its stop's); nil on a pre-v2 stored timing and
-    /// after an edit (timers2.md §3.3).
+    /// The pause's owner at its end: the `pause` event's id, or a gap's stop id (a gap pause, or a
+    /// user pause a gap took over); nil on a pre-v2 stored timing and after an edit (timers2.md
+    /// §3.3). Never a move's target (lap-move.md §3.3).
     public var id: String?
+    /// The edges' provenance (lap-move.md §3.2, §3.3): the user `pause` that began it (nil when a
+    /// gap began it) and the user `resume` that ended it (nil when a gap resume or the stop ended
+    /// it); both nil on a pre-v5 stored timing and after an edit. Only an edge with an id is
+    /// movable, and that id is the move's `target`.
+    public var startId: String?
+    public var endId: String?
 
-    public init(start: Int, end: Int, id: String? = nil) {
+    public init(start: Int, end: Int, id: String? = nil, startId: String? = nil, endId: String? = nil) {
         self.start = start
         self.end = end
         self.id = id
+        self.startId = startId
+        self.endId = endId
     }
 }
 

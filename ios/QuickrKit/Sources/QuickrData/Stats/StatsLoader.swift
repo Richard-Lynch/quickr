@@ -190,8 +190,11 @@ public struct StatsLoader: Sendable {
 
     // MARK: - Machinery
 
+    /// `keeps`, in the fenced transaction: whether the fetched value replaces the cached row
+    /// (default: always).
     private func load<DTO: WireResponse>(
         _ type: DTO.Type, key: String, topicId: UUID,
+        keeps: (@Sendable (Database, DTO.Domain) throws -> Bool)? = nil,
         fetch: (RequestOptions) async throws -> APIResponse<DTO.Domain>
     ) async -> StatsResult<DTO.Domain> where DTO.Domain: Sendable {
         let context: RequestContext
@@ -212,6 +215,7 @@ public struct StatsLoader: Sendable {
             guard let epoch = context.epoch else { return .fresh(value, fetchedAt: fetchedAt) }
             let payload = String(decoding: response.body, as: UTF8.self)
             let written = try? await store.applyFenced(context) { db in
+                guard try keeps?(db, value) ?? true else { return }
                 try Self.write(db, key: key, topicId: topicId, epoch: epoch, payload: payload, fetchedAt: fetchedAt)
             }
             // The store moved on (a swap or a reset) while it was in flight: its epoch may not be
@@ -280,5 +284,23 @@ public struct StatsLoader: Sendable {
                   fetched_at = excluded.fetched_at
                 """,
             arguments: [key, topicId.wireString, epoch, payload, fetchedAt.timeIntervalSince1970])
+    }
+}
+
+// lap-move.md §3.5: an entry's Move reads its run's events.
+extension StatsLoader {
+    /// getRun of the stopped run behind entry `id` (same id), kept in `stats_cache` under
+    /// `RunOverlay.runCacheKey` for the entry's Move (lap-move.md §3.5): the entry detail fetches
+    /// it when it opens online. `.unavailable(.offline)` without a connection; a copy fetched
+    /// earlier (this epoch) is `.stale`.
+    /// The cache only moves forward: a fetch that answers an older revision than the copy kept
+    /// meanwhile (an ack's, `RunOverlay.refreshCachedRun`) doesn't replace it.
+    public func run(id: UUID, topicId: UUID) async -> StatsResult<Run> {
+        await load(
+            RunDTO.self, key: RunOverlay.runCacheKey(id.wireString), topicId: topicId,
+            keeps: { db, run in (try RunOverlay.cachedRun(db, id: run.id.wireString)?.revision ?? Int.min) <= run.revision }
+        ) { options in
+            try await client.getRun(id: id, options: options)
+        }
     }
 }

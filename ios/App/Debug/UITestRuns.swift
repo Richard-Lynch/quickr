@@ -5,7 +5,8 @@ import QuickrData
 
 /// The UI-test fake server's runs (timers.md §3–§4, timers2.md §3–§4), like `services/runs.py` and
 /// QuickrDataTests' `FakeServer+Runs`: each run's events in arrival order, folded with the real
-/// `RunFold` (v4, the version's lap types included) after every event. A stop makes the entry
+/// `RunFold` (v5, the version's lap types included; a `move` retimes a boundary, lap-move.md §3)
+/// after every event; `getRun` serves a run's events (`run(_:)`). A stop makes the entry
 /// unless the version has a required question and the stop carried no answers (the run is then
 /// `finishing`); `finish` and a finishing run's discard are decided outside the fold (§3.6, §3.7).
 /// A start for a topic with an open run is merged into it (§4.5). A reopen while the topic has
@@ -26,6 +27,11 @@ enum FakeRuns {
         guard let data = request.body, let body = try? WireCoding.decoder().decode(RunEventInDTO.self, from: data),
             let type = RunEventType(rawValue: body.type), let at = RunInstant.parse(body.at)
         else { return problem(422, "invalid_request", "bad body") }
+        // lap-move.md §3.2: a move needs `target` and `to`; `to` on any other type is 422.
+        let to = body.to.flatMap(RunInstant.parse)
+        if type == .move ? (to == nil || body.target == nil) : body.to != nil {
+            return problem(422, "invalid_request", "`to` and `target` go with a move")
+        }
         // The answers as sent, for the entry's echo (`FakeServer.echo`).
         let raw = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["answers"] as? [String: Any]
         let answers = raw?.compactMapValues { $0 is NSNull ? nil : $0 }
@@ -33,7 +39,7 @@ enum FakeRuns {
         let topic = type == .start ? body.topicId.flatMap(state.topic) : nil
         let event = RunEvent(
             id: body.id.lowercased(), type: type, at: at, seg: body.seg, step: body.step,
-            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased())
+            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased(), to: to)
         let outcome = state.recordRun { book in
             book.record(event, body: body, answers: answers, path: pathId.lowercased(), topic: topic)
         }
@@ -46,6 +52,16 @@ enum FakeRuns {
             }
             return problem(status, code, detail, errors: errors)
         }
+    }
+}
+
+extension FakeRunBook {
+    /// `GET /api/v1/runs/{run_id}` (getRun, lap-move.md §3.5: an entry's Move reads the run's
+    /// events): the run `runId` routes to, as `RunOut`; nil when it isn't here (404).
+    func run(_ runId: String) -> Data? {
+        let path = runId.lowercased()
+        guard let run = runs[aliases[path] ?? path] else { return nil }
+        return try? WireCoding.encoder().encode(RunDTO(run.domain))
     }
 }
 

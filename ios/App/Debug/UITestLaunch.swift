@@ -654,6 +654,12 @@ private struct FakeServerTransport: Transport {
             let runId = path.dropFirst("/api/v1/runs/".count).dropLast("/events".count)
             return FakeRuns.record(String(runId), request, state: state, headers: headers)
         }
+        if request.method == .get, path.hasPrefix("/api/v1/runs/") {
+            let runId = String(path.dropFirst("/api/v1/runs/".count))
+            if let body = state.runJSON(runId) {
+                return HTTPResponse(status: 200, headers: headers, body: body)
+            }
+        }
         if request.method == .delete, path.hasPrefix("/api/v1/entries/") {
             return HTTPResponse(status: 204, headers: headers)
         }
@@ -1047,6 +1053,9 @@ extension FakeServerState {
             }
         }
     }
+
+    /// getRun's body (`RunOut`) for the run `runId` routes to; nil when it isn't here.
+    func runJSON(_ runId: String) -> Data? { state.withLock { $0.runs.run(runId) } }
 
     /// The id of the run's `n`th lap event (1-based, in time order).
     func lapEventId(runId: String, n: Int) -> String? {

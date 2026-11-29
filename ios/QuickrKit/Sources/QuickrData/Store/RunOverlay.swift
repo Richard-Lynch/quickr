@@ -40,6 +40,10 @@ public struct LocalRun: Sendable, Hashable, Identifiable {
     /// projected from the entry's timing, "Resuming…" without controls, until the ack replaces it
     /// with the server's run. It takes no tap but its revert (a discard).
     public var resuming = false
+    /// While "resuming": the event that opened the reopened segment, from the entry's timing (the
+    /// last segment's `event_id`, or the run's id for segment 0); nil on a pre-v2 timing. The run's
+    /// events aren't here to fold, and the fired-alert record keys on it (lap-move.md §3.6).
+    public var resumingOpenerId: String?
 
     public var isOpen: Bool { status.isOpen }
 
@@ -228,7 +232,8 @@ public enum RunOverlay {
         guard let type = payload.type, let at = RunInstant.parse(payload.event.at) else { return nil }
         return RunEvent(
             id: item.id.lowercased(), type: type, at: at, seg: payload.event.seg, step: payload.event.step,
-            pauseId: payload.event.pauseId?.lowercased(), target: payload.event.target?.lowercased())
+            pauseId: payload.event.pauseId?.lowercased(), target: payload.event.target?.lowercased(),
+            to: payload.event.to.flatMap(RunInstant.parse))
     }
 
     /// The fold says `stopped`; the server decides `finishing` (§3.5), and a finishing run's

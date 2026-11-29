@@ -57,10 +57,14 @@ final class RunAlertPresence {
 }
 
 extension AppEnvironment {
-    /// The scheduler over the session's notification center (the system's in the app).
+    /// The scheduler over the session's notification center (the system's in the app), with its
+    /// fired record in `UserDefaults`.
     private func runAlertScheduler(_ session: AppSession) -> RunAlertScheduler {
         if let scheduler = runAlertScheduler { return scheduler }
-        let scheduler = RunAlertScheduler(center: session.configuration.categoryCenter ?? SystemNotificationCenter())
+        // lap-move.md §3.6: the fired record outlives a relaunch.
+        let scheduler = RunAlertScheduler(
+            center: session.configuration.categoryCenter ?? SystemNotificationCenter(),
+            ledger: .userDefaults(.standard))
         runAlertScheduler = scheduler
         return scheduler
     }

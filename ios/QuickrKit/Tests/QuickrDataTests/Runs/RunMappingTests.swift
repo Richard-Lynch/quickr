@@ -31,9 +31,17 @@ import Testing
         return out
     }
 
-    /// The steps of the fixtures' topic versions: listTopicVersions (the "everything" topic), and
-    /// the step-less "Dishwasher" (test_api_fixtures.py `runs`).
+    /// The "Intervals" topic of test_api_fixtures.py `lap_types` (lap-move.md §3.4's move fixture):
+    /// no steps, laps cycling Run, Rest.
+    static let intervals = UUID(uuidString: "00000000-0000-4000-8000-000000000013")!
+
+    /// The steps of the fixtures' topic versions: listTopicVersions (the "everything" topic), the
+    /// "Intervals" lap types, and the step-less "Dishwasher" (test_api_fixtures.py `runs`).
     static func timer(of run: Run) throws -> TopicTimer {
+        if run.topicId == intervals {
+            return TopicTimer(
+                steps: [], laps: [.init(key: "run", label: "Run"), .init(key: "rest", label: "Rest")])
+        }
         let versions = try decode([TopicVersionDTO].self, try #require(try Fixtures.api("listTopicVersions").body))
         if let version = versions.first(where: { $0.version == run.version }), let timer = version.timer,
             run.topicId == UUID(uuidString: "00000000-0000-4000-8000-000000000001")
