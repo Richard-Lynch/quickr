@@ -262,7 +262,9 @@ describe('review fixes', () => {
       );
       const [running] = localRuns([server], [pause, resume]);
       expect(running?.status).toBe('running');
-      expect(running?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 100 * S, id: 'p1' }]);
+      expect(running?.state.pauses).toEqual([
+        { start: T0 + 90 * S, end: T0 + 100 * S, id: 'p1', start_id: 'p1', end_id: 'u1' },
+      ]);
     });
 
     it('an offline Stop closes it; a Next waits for the server', () => {
@@ -337,7 +339,9 @@ describe('review fixes', () => {
       expect(run?.state.effects.p1).toEqual({ effect: 'void', reason: 'after_stop' });
       expect(run?.state.effects.l1).toEqual({ effect: 'applied', reason: null });
       expect(run?.state.effects.u1).toEqual({ effect: 'applied', reason: null });
-      expect(run?.state.pauses).toEqual([{ start: T0 + 70 * S, end: T0 + 80 * S, id: 'p0' }]);
+      expect(run?.state.pauses).toEqual([
+        { start: T0 + 70 * S, end: T0 + 80 * S, id: 'p0', start_id: 'p0', end_id: 'u1' },
+      ]);
       expect(run?.state.segments.map((x) => [x.label, x.active_ms])).toEqual([
         ['Shower', 60 * S],
         ['Breakfast', 20 * S],
@@ -380,7 +384,9 @@ describe('review fixes', () => {
       const [run] = localRuns([server], [pause, stop]);
       expect(run?.status).toBe('stopped');
       expect(run?.state.paused_since).toBeNull();
-      expect(run?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 120 * S, id: 'p1' }]);
+      expect(run?.state.pauses).toEqual([
+        { start: T0 + 90 * S, end: T0 + 120 * S, id: 'p1', start_id: 'p1', end_id: null },
+      ]);
       expect(run?.state.segments.at(-1)).toMatchObject({
         label: 'Breakfast',
         active_ms: 30 * S,
@@ -431,7 +437,9 @@ describe('review fixes', () => {
       expect(run?.status).toBe('paused');
       const [resumed] = localRuns([listed], [resume], [pause]);
       expect(resumed?.status).toBe('running');
-      expect(resumed?.state.pauses).toEqual([{ start: T0 + 30 * S, end: T0 + 40 * S, id: 'p1' }]);
+      expect(resumed?.state.pauses).toEqual([
+        { start: T0 + 30 * S, end: T0 + 40 * S, id: 'p1', start_id: 'p1', end_id: 'u1' },
+      ]);
     });
   });
 });
@@ -457,7 +465,9 @@ describe('reopen and remove in the local view (timers2.md §5.3)', () => {
     expect(run?.resuming).toBe(false);
     // The fold's reopen: the last segment open again, the gap a pause with the stop's id.
     expect(run?.state.open).toMatchObject({ index: 1, step: 'breakfast', started_at: T0 + 60 * S });
-    expect(run?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 120 * S, id: 's1' }]);
+    expect(run?.state.pauses).toEqual([
+      { start: T0 + 90 * S, end: T0 + 120 * S, id: 's1', start_id: null, end_id: null },
+    ]);
     expect(run?.state.terminal_id).toBeNull();
     expect(optimisticEntries(runs)).toEqual([]);
     expect([...hiddenEntryIds(runs)]).toEqual(['r1']);
@@ -626,7 +636,9 @@ describe('reopen and remove in the local view (timers2.md §5.3)', () => {
         label: 'Breakfast',
         started_at: T0 + 60 * S,
       });
-      expect(run?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 120 * S, id: 's1' }]);
+      expect(run?.state.pauses).toEqual([
+        { start: T0 + 90 * S, end: T0 + 120 * S, id: 's1', start_id: null, end_id: null },
+      ]);
       expect(run?.state.started_at).toBe(T0);
       expect([...hiddenEntryIds(runs)]).toEqual(['r1']);
       expect(optimisticEntries(runs)).toEqual([]);
@@ -637,7 +649,9 @@ describe('reopen and remove in the local view (timers2.md §5.3)', () => {
       const reopen = q(ev('o1', 'reopen', T0 + 120 * S, { target: null }), { entry: preV2 });
       const [run] = localRuns([], [reopen]);
       expect(run).toMatchObject({ status: 'running', resuming: true });
-      expect(run?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 120 * S, id: null }]);
+      expect(run?.state.pauses).toEqual([
+        { start: T0 + 90 * S, end: T0 + 120 * S, id: null, start_id: null, end_id: null },
+      ]);
     });
 
     it('a discard queued after it reverts: stopped, no optimistic entry, the entry shown', () => {
@@ -768,7 +782,9 @@ describe('reopen and remove in the local view (timers2.md §5.3)', () => {
         reopenEv,
       ]);
       const want = folded.state;
-      expect(run?.state.pauses).toEqual([{ start: T0 + 90 * S, end: T0 + 120 * S, id: 's1' }]);
+      expect(run?.state.pauses).toEqual([
+        { start: T0 + 90 * S, end: T0 + 120 * S, id: 's1', start_id: null, end_id: null },
+      ]);
       expect(run?.state.segments.map((x) => [x.label, x.active_ms, x.paused_ms])).toEqual(
         want.segments.map((x) => [x.label, x.active_ms, x.paused_ms]),
       );
@@ -793,10 +809,14 @@ describe('reopen and remove in the local view (timers2.md §5.3)', () => {
         ev('s2', 'stop', T0 + 120 * S),
       ];
       const stopped = entryOf('r1', events);
-      expect(stopped.timing.pauses).toEqual([{ start: T0 + 30 * S, end: T0 + 90 * S, id: 's1' }]);
+      expect(stopped.timing.pauses).toEqual([
+        { start: T0 + 30 * S, end: T0 + 90 * S, id: 's1', start_id: 'p1', end_id: null },
+      ]);
       const removed = ev('x1', 'remove', T0 + 150 * S, { target: 's1' });
       const want = entryOf('r1', [...events, removed]).timing;
-      expect(want.pauses).toEqual([{ start: T0 + 30 * S, end: T0 + 90 * S, id: 'p1' }]);
+      expect(want.pauses).toEqual([
+        { start: T0 + 30 * S, end: T0 + 90 * S, id: 'p1', start_id: 'p1', end_id: null },
+      ]);
       const remove = q(removed, { entry: entryPayload(stopped) });
       remove.payload.gap = { absorbs: 'p1' };
       expect(projectedEntryTiming(stopped, [remove])).toEqual({ timing: want, pending: true });

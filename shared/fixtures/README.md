@@ -581,10 +581,12 @@ Generator version 3 adds the lap-type stats (content-display.md §4.1; models in
 The run fold ([docs/specs/timers.md](../../docs/specs/timers.md) §4) and the
 timing projection (§2.3), as changed by fold v4
 ([timers2.md](../../docs/specs/timers2.md) §3: lap types, `reopen`, `remove`;
-its §3.4 pseudocode is normative). Every client folds a run's events with its
+its §3.4 pseudocode is normative) and fold v5
+([lap-move.md](../../docs/specs/lap-move.md) §3.3: `move`, pause provenance
+`start_id`/`end_id`). Every client folds a run's events with its
 own port and must reach the same state, effects and timing. Generator version
-4; the case list is timers2.md §12.1, read from the spec by the generator's
-coverage test.
+5; the case lists are timers2.md §12.1 and lap-move.md §5.1, read from the
+specs by the generator's coverage tests.
 
 - `meta`: `run_id` (every case's run), `max_run_ms` (7 days) and `semantics`:
   the rules in prose.
@@ -592,8 +594,9 @@ coverage test.
   fold reads of the run version's timer (timers2.md §3.1). Cases refer to them
   by id.
 - `cases[]`: `{name, timer, events, frozen, expected}`. `events` are
-  `{id, type, at, seg, step, pause_id, target}` in server arrival order
-  (`target` names the stop a `reopen` reopens or the event a `remove` removes). `frozen` is
+  `{id, type, at, seg, step, pause_id, target, to}` in server arrival order
+  (`target` names the stop a `reopen` reopens, the event a `remove` removes or
+  the boundary a `move` retimes; `to` is a `move`'s new instant, else `null`). `frozen` is
   `null` or `{after, reason}`: events from arrival index `after` on are void
   with `reason` (`run_edited`, `entry_deleted` or `already_closed`) and not
   folded, as the server does once a run is edited, its entry deleted or the run

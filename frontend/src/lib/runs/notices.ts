@@ -5,7 +5,7 @@
  *
  * `stale`, `merged`, `already_paused` and `not_paused` are silent: they are double taps
  * that did what the user wanted. So is `deleted` (the removed tap was removed on purpose,
- * timers2.md §9.3).
+ * timers2.md §9.3; a move of a removed boundary, lap-move.md §3.5).
  */
 import { createStore, del, entries, set, type UseStore } from 'idb-keyval';
 
@@ -31,6 +31,7 @@ const TAP_NAMES: Record<RunEventPayload['event']['type'], string> = {
   discard: 'Discard',
   reopen: 'Resume',
   remove: 'Remove',
+  move: 'Move',
 };
 
 function clockTime(iso: string): string {
@@ -82,9 +83,17 @@ export function noticeFor(
           ? null
           : `${topic} isn’t stopped, so there was nothing to resume.`;
       case 'no_target':
-        return item.payload.event.type === 'remove'
-          ? `Couldn’t remove that: ${topic}’s run changed.`
-          : `Couldn’t resume: ${topic}’s run changed.`;
+        switch (item.payload.event.type) {
+          case 'remove':
+            return `Couldn’t remove that: ${topic}’s run changed.`;
+          case 'move':
+            return `Couldn’t move that: ${topic}’s run changed.`;
+          default:
+            return `Couldn’t resume: ${topic}’s run changed.`;
+        }
+      // lap-move.md §3.5: a move whose `to` left its window (a late tap from elsewhere).
+      case 'out_of_range':
+        return `Couldn’t move that time: ${topic}’s run changed.`;
       default:
         return null;
     }

@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 
@@ -8,7 +13,14 @@ import {
   listEntriesInfiniteOptions,
   listTopicVersionsOptions,
 } from '../../client/@tanstack/react-query.gen';
-import type { EntryOut, TimerOutput as Timer, TopicDetail, TopicVersionOut } from '../../client';
+import type {
+  EntryOut,
+  RunOut,
+  TimerOutput as Timer,
+  TopicDetail,
+  TopicVersionOut,
+} from '../../client';
+import { getRunQueryKey } from '../../client/@tanstack/react-query.gen';
 import { ChannelBadge } from '../../components/ChannelBadge';
 import { FilterBar } from '../../components/FilterBar';
 import { pendingTimedEntries } from '../../components/runs/model';
@@ -153,14 +165,22 @@ function WaitingBadge() {
 
 /**
  * A listed entry as this device sees it (content-display.md §3.2, A14): its timing with the
- * queued removes of its run applied, and `pending` until the ack replaces the entry.
+ * queued removes of its run applied, and its queued moves when the run's events were fetched
+ * (lap-move.md §3.5: the `getRun` the entry detail keeps in the cache), and `pending` until the
+ * ack replaces the entry.
  */
 function projectedRow(
   entry: EntryOut,
   queue: readonly OutboxItem[],
+  qc: QueryClient,
 ): { entry: EntryOut; pending: boolean } {
   if (!entry.timing) return { entry, pending: false };
-  const p = projectedEntryTiming({ id: entry.id, timing: timingFromWire(entry.timing) }, queue);
+  const fetched = qc.getQueryData<RunOut>(getRunQueryKey({ path: { run_id: entry.id } }));
+  const p = projectedEntryTiming(
+    { id: entry.id, timing: timingFromWire(entry.timing) },
+    queue,
+    fetched,
+  );
   if (!p.pending) return { entry, pending: false };
   const timing = { ...timingToWire(p.timing), skipped: [...p.timing.skipped] };
   return { entry: { ...entry, timing }, pending: true };
@@ -414,10 +434,12 @@ export function EntriesPage() {
   // so a page of hidden entries never strands the next one.
   const { hiddenEntries } = useRuns();
   const outbox = useOutbox();
-  // A14: each row's timing with this device's queued removes applied, marked until the ack.
+  const qc = useQueryClient();
+  // A14: each row's timing with this device's queued removes (and moves) applied, marked
+  // until the ack.
   const rows = listed
     .filter((e) => !hiddenEntries.has(e.id.toLowerCase()))
-    .map((e) => projectedRow(e, outbox.items));
+    .map((e) => projectedRow(e, outbox.items, qc));
   const total = entries.data?.pages[0]?.total ?? 0;
   const queuedHere = outbox.items.filter(
     (i) => isEntryCreate(i) && i.payload.topic.id === topic.id,

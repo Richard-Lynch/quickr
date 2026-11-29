@@ -102,7 +102,15 @@ async def test_edit_rebuilds_the_timing(client: httpx.AsyncClient) -> None:
             },
         ],
         "skipped": [],
-        "pauses": [{"start": "2026-10-23T08:00:40Z", "end": "2026-10-23T08:00:55Z", "id": None}],
+        "pauses": [
+            {
+                "start": "2026-10-23T08:00:40Z",
+                "end": "2026-10-23T08:00:55Z",
+                "id": None,
+                "start_id": None,
+                "end_id": None,
+            }
+        ],
         # timers2.md §3.3: an edit nulls the segment and pause ids and keeps the terminal stop's.
         "terminal_id": entry["timing"]["terminal_id"],
     }

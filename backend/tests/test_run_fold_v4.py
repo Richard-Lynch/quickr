@@ -149,7 +149,7 @@ def test_segments_and_pauses_carry_their_opening_events() -> None:
         (eid(1), "next"),
         (eid(4), "lap"),  # the skip relabelled this segment; it didn't open one
     ]
-    assert state.pauses == (Pause(12 * S, 14 * S, id=eid(2)),)
+    assert state.pauses == (Pause(12 * S, 14 * S, id=eid(2), start_id=eid(2), end_id=eid(3)),)
     timing = run_fold.project_timing(state, THREE)
     assert timing.terminal_id == eid(6)
     assert [s.event_id for s in timing.segments] == [None, eid(1), eid(4)]

@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from app import client_versions
 from app.client_versions import Client, Levels, parse_client, request_client
@@ -32,7 +32,9 @@ from tests.helpers import make_topic, record
 from tests.test_api_runs import NOW, Driver, at, frozen_clock, timed
 from tests.test_live_activity import aps, la_token, to
 
-# The minimums a later breaking change would set: both 2, at api_level 2.
+# Levels the V1-V5 cases set: a level-1 client below the minimum, a level-2 one at it. Since the
+# move (api_level 3, lap-move.md §3.7) these are below the shipped levels, which the cases at the
+# end of this file check.
 RAISED = Levels(api_level=2, min_client_level={"ios": 2, "web": 2}, ios_update_url="itms-beta://")
 OLD_IOS = {"X-QuickR-Client": "ios; level=1; build=20261028.120000", "X-QuickR-Channel": "ios"}
 NEW_IOS = {"X-QuickR-Client": "ios; level=2; build=20261029.120000", "X-QuickR-Channel": "ios"}
@@ -439,3 +441,78 @@ async def test_no_live_activity_pushes_to_a_token_below_the_minimum(
     late_new = await register(6, NEW_IOS, kind="update", topic_id=topic["id"], run_id=run.id)
     assert to(fake_apns, late_old) == []
     assert [aps(s)["event"] for s in to(fake_apns, late_new)] == ["end"]
+
+
+# --- lap-move.md §3.7: api_level 3, the move ---------------------------------------------------
+
+LEVEL_2_IOS = {"X-QuickR-Client": "ios; level=2; build=20261129.172938", "X-QuickR-Channel": "ios"}
+LEVEL_2_WEB = {"X-QuickR-Client": "web; level=2; build=2026-11-29T12:00:00Z", "X-QuickR-Channel": "ui"}
+LEVEL_3_IOS = {"X-QuickR-Client": "ios; level=3; build=20261130.120000", "X-QuickR-Channel": "ios"}
+
+
+def test_the_move_raised_both_minimums_to_3() -> None:
+    """A level-2 build decodes run event types and void reasons strictly: one ``move`` would break
+    its feed and ``getRun``, so the shipped minimums are at least 3."""
+    assert SHIPPED["api_level"] >= 3
+    assert min(SHIPPED["min_client_level"].values()) >= 3
+
+
+@pytest.mark.usefixtures("clock")
+@pytest.mark.parametrize("headers", [LEVEL_2_IOS, LEVEL_2_WEB], ids=["ios", "web"])
+async def test_a_level_2_clients_lap_and_move_are_refused(
+    client: httpx.AsyncClient, headers: dict[str, str]
+) -> None:
+    run = Driver(client, await timed(client, "Routine"))
+    await run.start()
+    lap = str(uuid4())
+    await run.tap("lap", 60, id=lap, seg=0)  # no client headers: not checked
+    before = await row_counts()
+    taps = [
+        {"id": str(uuid4()), "type": "lap", "at": at(90), "seg": 1},
+        {"id": str(uuid4()), "type": "move", "at": at(90), "target": lap, "to": at(50)},
+    ]
+    for body in taps:
+        r = await client.post(f"/runs/{run.id}/events", json=body, headers=headers)
+        assert_outdated(r, client_level=2, minimum=SHIPPED["min_client_level"]["ios"])
+    assert await row_counts() == before
+    # The same move from a level-3 client applies.
+    r = await client.post(f"/runs/{run.id}/events", json=taps[1], headers=LEVEL_3_IOS)
+    assert r.status_code == 200, r.text
+    assert r.json()["event"]["effect"] == "applied"
+
+
+@pytest.mark.usefixtures("clock")
+async def test_no_live_activity_update_for_a_move_to_a_level_2_token(
+    client: httpx.AsyncClient, fake_apns: FakeApns
+) -> None:
+    """A token registered by a level-2 build (before the bump) gets nothing; one at level 3 gets
+    the update."""
+    topic = await timed(client, "Routine")
+    run = Driver(client, topic)
+    await run.start()
+    lap = str(uuid4())
+    await run.tap("lap", 60, id=lap, seg=0)
+    tokens = []
+    for n in (1, 2):
+        body = {
+            "token": la_token(n),
+            "device_token": token(n),
+            "environment": "production",
+            "kind": "update",
+            "topic_id": topic["id"],
+            "run_id": run.id,
+        }
+        r = await client.post("/push/apns/live-activities", json=body, headers=LEVEL_3_IOS)
+        assert r.status_code == 201, r.text
+        tokens.append(la_token(n))
+    old, new = tokens
+    async with get_sessionmaker()() as db:  # registered at level 2, before the bump
+        await db.execute(
+            update(LiveActivityToken).where(LiveActivityToken.token == old).values(client_level=2)
+        )
+        await db.commit()
+    fake_apns.sent.clear()
+    result = await run.tap("move", 90, target=lap, to=at(50))
+    assert result["event"]["effect"] == "applied"
+    assert to(fake_apns, old) == []
+    assert [aps(s)["event"] for s in to(fake_apns, new)] == ["update"]

@@ -89,7 +89,9 @@ existing tap is refused. A stop makes the entry, or leaves the run `finishing` w
 required questions are unanswered: `run_action` finish with the answers then makes it. A
 stopped run can be resumed with `run_action` reopen (the gap becomes a pause); `run_action`
 remove with the id of a pause or lap event deletes it (a lap merges into the previous
-segment); discard after a reopen reverts it. `list_runs` shows open and finishing runs;
+segment); discard after a reopen reverts it. `run_action` move with a lap, next, pause or
+resume event id and `to` retimes that boundary between its neighbours; labels don't change;
+a move into or across a stopped gap is void `out_of_range`. `list_runs` shows open and finishing runs;
 `get_run` any run. A stopped run's times can also be replaced with `edit_run_timing` on its
 entry (same id as the run), after which late taps are ignored. `update_entry` can't change
 a timed entry's captured_at. `record_entry` on a timed topic records an untimed entry.
@@ -395,7 +397,9 @@ async def question_series(
 
 # --- runs (docs/specs/timers.md §11.6) ----------------------------------------------------
 
-RunAction = Literal["next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove"]
+RunAction = Literal[
+    "next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove", "move"
+]
 TapAt = Annotated[
     AwareDatetime | None,
     Field(description="When it happened; defaults to now (server clock). At most 7 days back for a start."),
@@ -438,16 +442,23 @@ async def run_action(
     target: Annotated[
         UUID | None,
         Field(
-            description="reopen and remove only. remove (required): the pause or lap event to delete. "
-            "reopen: the stop to reopen; defaults to the run's terminal stop (state.terminal_id)."
+            description="reopen, remove and move only. remove (required): the pause or lap event to "
+            "delete. reopen: the stop to reopen; defaults to the run's terminal stop (state.terminal_id). "
+            "move (required): the lap, next, pause or resume event whose time changes."
         ),
+    ] = None,
+    to: Annotated[
+        AwareDatetime | None,
+        Field(description="move only (required): the target's new time, between its neighbours."),
     ] = None,
 ) -> RunEventResult:
     """One tap on a run, against what is open now: next (the next step, or a lap after the
     last), lap, skip (the open step, or the next one during a lap), pause, resume, stop,
     finish (the answers of a stopped or finishing run), discard (after a reopen: reverts it),
-    reopen (resumes a stopped run; the gap becomes a pause) or remove (deletes the pause or
-    lap event `target`; a lap merges into the previous segment). `at` may be earlier than now
+    reopen (resumes a stopped run; the gap becomes a pause), remove (deletes the pause or
+    lap event `target`; a lap merges into the previous segment) or move (retimes the lap,
+    next, pause or resume event `target` to `to`, between its neighbours; on a stopped run
+    the entry's times change). `at` may be earlier than now
     for lap, next and pause, after the run's last boundary of that kind; the tool refuses a
     time that would change an existing tap (docs/specs/lap-move.md §2). A next, lap or skip with
     nothing open, a resume while not paused, or a reopen of a run that isn't stopped, is
@@ -476,6 +487,8 @@ async def run_action(
         # (`_terminal_stop`, which covers a state stored before fold v4 with no terminal_id).
         if action == "reopen" and target is None and run.status not in ("stopped", "finishing"):
             raise InvalidRequest(f"the run isn't stopped: it is {run.status}")
+        if to is not None and action != "move":  # before the backdated path, which builds its own body
+            raise InvalidRequest("only a move carries `to`")
         if at is not None and action in ("lap", "next", "pause") and at < run_svc.now():
             kind: run_backdate.BackdateKind = (
                 "lap" if action == "lap" else "next" if action == "next" else "pause"
@@ -497,6 +510,7 @@ async def run_action(
             answers=answers,
             notes=notes,
             target=target,
+            to=to,
         )
         return await _record(db, run.id, body)
 

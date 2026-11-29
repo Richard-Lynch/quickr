@@ -508,6 +508,24 @@ public final class AppSession {
         return result
     }
 
+    /// A move of a boundary or pause edge (`RunWrites.move`, lap-move.md §3.5) and a flush.
+    /// Throws `RunMoveRefused` when nothing was enqueued.
+    @discardableResult
+    public func moveRun(runId: String, target: String, to: Int) async throws -> OutboxEnqueueResult {
+        let result = try await runWrites().move(runId: runId, target: target, to: to)
+        await scheduler?.requestFlush(reason: .enqueue)
+        return result
+    }
+
+    /// Fetches and keeps the run behind entry `id` for its Move (`StatsLoader.run`, lap-move.md
+    /// §3.5): the entry detail calls it when it opens. True when a fresh copy was kept.
+    @discardableResult
+    public func loadEntryRun(id: UUID, topicId: UUID) async -> Bool {
+        guard let stats else { return false }
+        if case .fresh = await stats.run(id: id, topicId: topicId) { return true }
+        return false
+    }
+
     private func requireOutbox() throws -> Outbox {
         guard let outbox else { throw SessionError.noStore }
         return outbox

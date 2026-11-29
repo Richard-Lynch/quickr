@@ -1,6 +1,6 @@
 /**
  * The run fold: a run's events in, its state and timing out (timers.md §4, §2.3, as changed
- * by timers2.md §3: fold v4).
+ * by timers2.md §3: fold v4, and lap-move.md §3.3: fold v5, `move`).
  *
  * A port of backend/app/services/run_fold.py, the reference. `shared/fixtures/
  * run-fold-vectors.json` is the contract the server, the PWA and the iOS app all check.
@@ -11,8 +11,11 @@
  *   and lap types) into a {@link RunState}. Pass 1, by arrival: terminals, reopens (and
  *   their revert by a discard) and removes. Pass 2, by `(at, rank, id)`: every other tap,
  *   with each reopened stop as a gap pause and each reopen as a gap resume (timers2.md
- *   §3.4); a resume at the same instant as the pause it names comes right after it.
+ *   §3.4); a resume at the same instant as the pause it names comes right after it. Pass 3,
+ *   by arrival: moves, against the folded boundaries and pause edges (lap-move.md §3.3).
  *   Effects are outputs of one fold only: nothing is retained between folds.
+ * - {@link moveTargets} gives each movable boundary and pause edge with its window, for the
+ *   adjust-time sheet (lap-move.md §3.5).
  * - {@link projectTiming} turns a stopped run's state into the entry's {@link Timing}.
  *
  * Decided outside the fold, by the server (§3.6, §3.7, §4.4; timers2.md §3.6): `finish`
@@ -45,7 +48,7 @@ import type {
   TimerStep,
   VoidReason,
 } from './types';
-import { RUN_EVENT_TYPES } from './types';
+import { MOVE_TARGET_TYPES, RUN_EVENT_TYPES } from './types';
 
 /** §5: a run lasts at most 7 days from its start. */
 export const MAX_RUN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -90,6 +93,16 @@ export function fold(
   events: readonly RunEvent[],
   frozen: Frozen | null = null,
 ): RunState {
+  return foldRun(runId, timer, events, frozen).state;
+}
+
+/** One fold: its state, and pass 3's final instants (for {@link moveTargets}). */
+function foldRun(
+  runId: string,
+  timer: FoldTimer,
+  events: readonly RunEvent[],
+  frozen: Frozen | null,
+): { state: RunState; retime: Retime } {
   const id = lc(runId);
   const start = events.find((e) => lc(e.id) === id && e.type === 'start');
   if (!start) throw new Error("the run's start event is missing");
@@ -114,11 +127,95 @@ export function fold(
     else reason = clock.apply(item);
     effects[lc(item.id)] = effectOf(reason);
   }
+  let stoppedAt: number | null = null;
+  if (terminal !== null && terminal.type === 'stop') {
+    stoppedAt = terminal.at;
+    clock.endPause(terminal.at); // stop while paused ends the pause (end_by stop: not movable)
+  }
+  const walls = arrival
+    .wallPairs()
+    .filter(([s]) => s.at >= start.at && (end === null || s.at <= end))
+    .map(([s, r]): Wall => [s.at, r.at]);
+  const retime = clock.retime(start.at, arrival, walls, stoppedAt, effects); // pass 3
   const state = clock.state(start.at, terminal, effects);
   const reopenId = arrival.openReopenId;
-  return reopenId !== null && (state.status === 'running' || state.status === 'paused')
-    ? { ...state, reopen_id: reopenId }
-    : state;
+  return {
+    state:
+      reopenId !== null && (state.status === 'running' || state.status === 'paused')
+        ? { ...state, reopen_id: reopenId }
+        : state,
+    retime,
+  };
+}
+
+/**
+ * A boundary or pause edge a `move` can name now, with the window its `to` must land in
+ * (lap-move.md §3.3, pass 3's `window`, at the instants every earlier move left).
+ *
+ * - `boundary`: the opener of segment `index` (1-based: `segments[index]`, or the open
+ *   segment when `index` is the closed count). Segment 0's start (the run's start) isn't one.
+ * - `pause_start` / `pause_end`: an edge of pause `index` in time order (`state.pauses`,
+ *   then the open pause as `pauses.length`). Only an edge a user `pause`/`resume` made is
+ *   movable: a gap's edges, a stop's end of a pause and a takeover pause's end aren't listed.
+ *
+ * `lo` and `hi` are exclusive (`lo < to < hi`), with `hi` capped at `now + 1`: a move's `to`
+ * can't be later than its own `at` (the stamp a plain tap would get now). `min` and `max` are
+ * the same bounds inclusive, in whole milliseconds; `min > max` when nothing can be picked.
+ */
+export interface MoveTarget {
+  /** The event id a move names (lowercase): the opener, the user pause or the user resume. */
+  target: string;
+  kind: 'boundary' | 'pause_start' | 'pause_end';
+  index: number;
+  /** Its instant now. */
+  at: number;
+  lo: number;
+  hi: number;
+  min: number;
+  max: number;
+}
+
+/** The fold's events of `id`'s run with no steps: windows don't depend on the timer. */
+const NO_TIMER: FoldTimer = { steps: [], laps: [] };
+
+/**
+ * Every boundary and pause edge of the run that a `move` stamped `now` can name, with its
+ * window (see {@link MoveTarget}), from `events` in arrival order (the server's, then any
+ * queued ones). Pass 3's instants don't depend on the timer's steps or lap types, so it is
+ * optional (an entry's run whose version isn't known here). Throws as {@link fold} does
+ * (no start).
+ */
+export function moveTargets(
+  runId: string,
+  events: readonly RunEvent[],
+  now: number,
+  timer: FoldTimer = NO_TIMER,
+  frozen: Frozen | null = null,
+): MoveTarget[] {
+  const { retime } = foldRun(runId, timer, events, frozen);
+  const kinds = { b: 'boundary', start: 'pause_start', end: 'pause_end' } as const;
+  const out: MoveTarget[] = [];
+  for (const [target, mark] of retime.movable) {
+    const [lo, windowHi] = retime.window(mark);
+    const hi = Math.min(windowHi, now + 1);
+    out.push({
+      target,
+      kind: kinds[mark[0]],
+      index: mark[0] === 'b' ? mark[1] + 1 : mark[1],
+      at: retime.instant(mark),
+      lo,
+      hi,
+      min: lo + 1,
+      max: hi - 1,
+    });
+  }
+  return out.sort((x, y) => x.at - y.at || x.target.localeCompare(y.target));
+}
+
+/** The {@link MoveTarget} for event `target` (any case), or null when it can't be moved. */
+export function moveTargetOf(targets: readonly MoveTarget[], target: string): MoveTarget | null {
+  const id = lc(target);
+  return targets.find((t) => t.target === id) ?? null;
 }
 
 /**
@@ -144,6 +241,33 @@ export function openReopen(
     else if (e.type === 'stop' || e.type === 'discard') open = null;
   }
   return open;
+}
+
+/**
+ * The event that opened the open segment `open` (lowercase id; null for segment 0, the run's
+ * start), from the run's events in arrival order and their effects (what `fold` sets as
+ * `RunState.open_event_id`): the `open.index`-th applied next or lap in pass 2's order
+ * (`at`, then id). Moves don't reorder boundaries, so the original instants order them. For a
+ * state that didn't come from `fold` (the server's).
+ */
+export function openOpener(
+  events: readonly RunEvent[],
+  effects: Readonly<Record<string, Effect>>,
+  open: Pick<OpenSegment, 'index'> | null,
+): string | null {
+  if (open === null || open.index === 0) return null;
+  const seen = new Set<string>();
+  const openers: RunEvent[] = [];
+  for (const e of events) {
+    const id = lc(e.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    if ((e.type === 'next' || e.type === 'lap') && effects[id]?.effect === 'applied')
+      openers.push(e);
+  }
+  openers.sort((a, b) => a.at - b.at || cmp(lc(a.id), lc(b.id)));
+  const opener = openers[open.index - 1];
+  return opener === undefined ? null : lc(opener.id);
 }
 
 /**
@@ -203,6 +327,8 @@ class Arrival {
   private readonly roles: RolePair[] = [];
   /** Target id (lowercase) → the remove that applied. */
   readonly removed = new Map<string, RunEvent>();
+  /** Moves whose target was seen first, in arrival order (judged in pass 3). */
+  readonly moves: RunEvent[] = [];
   private readonly start: RunEvent;
   private readonly effects: Record<string, Effect>;
 
@@ -226,7 +352,10 @@ class Arrival {
       else if (e.type === 'discard') reason = this.discard(e);
       else if (e.type === 'reopen') reason = this.reopen(e);
       else if (e.type === 'remove') reason = this.remove(e);
-      else {
+      else if (e.type === 'move') {
+        reason = this.move(e);
+        if (reason === null) return; // its effect is pass 3's
+      } else {
         this.accepted.push(e); // next, lap, skip, pause, resume
         return;
       }
@@ -237,6 +366,16 @@ class Arrival {
   /** The applied reopen that cleared the current terminal (lowercase id), if any. */
   get openReopenId(): string | null {
     return this.openReopen === null ? null : lc(this.openReopen[1].id);
+  }
+
+  /** The first occurrence of `id` (lowercase), for pass 3. */
+  seenEvent(id: string): RunEvent | undefined {
+    return this.seen.get(id);
+  }
+
+  /** Every applied role pair whose stop isn't removed: pass 3's walls (the gaps). */
+  wallPairs(): RolePair[] {
+    return this.roles.filter(([s]) => !this.removed.has(lc(s.id)));
   }
 
   /** Pass 2's roles: gap pauses of pairs whose stop isn't removed, and every gap resume. */
@@ -312,6 +451,19 @@ class Arrival {
     this.removed.set(target, e);
     return null;
   }
+
+  /**
+   * lap-move.md §3.3, pass 1: the target must have arrived BEFORE the move and be a next,
+   * lap, pause or resume (never another move, a start, a stop, a skip or a gap edge); else
+   * `no_target`, for good. An eligible move is judged in pass 3. (The server refuses a move
+   * without `to`; one here, from a malformed queue, is `no_target` rather than a throw.)
+   */
+  private move(e: RunEvent): VoidReason | null {
+    const t = this.seen.get(lc(e.target ?? ''));
+    if (t === undefined || !MOVE_TARGET_TYPES.includes(t.type) || e.to == null) return 'no_target';
+    this.moves.push(e);
+    return null;
+  }
 }
 
 /** A closed segment before labelling: its step (null for a lap), bounds and opener. */
@@ -334,11 +486,13 @@ class Clock {
   private openStep: TimerStep | null; // null: a lap
   private openStart: number;
   private openEvent: Opener = [null, 'start'];
-  private readonly closed: Closed[] = [];
+  private closed: Closed[] = [];
   private readonly skipped: string[] = [];
-  private readonly pauses: Pause[] = [];
+  private pauses: Pause[] = [];
   private pausedSince: number | null = null;
   private pauseId: string | null = null;
+  /** The open pause's start provenance: its user pause, or null (a gap began it). */
+  private startId: string | null = null;
   /** `[lap.at, remove.at]` of removed lap boundaries (timers2.md §3.5). */
   private readonly ghosts: [number, number][] = [];
   private readonly laps: readonly LapType[];
@@ -382,18 +536,33 @@ class Clock {
     this.openEvent = opener;
   }
 
-  private endPause(at: number): void {
+  /**
+   * Close the open pause at `at`; `endId` is the user resume that ended it (null: a gap
+   * resume or the stop).
+   */
+  endPause(at: number, endId: string | null = null): void {
     if (this.pausedSince === null) return;
-    this.pauses.push({ start: this.pausedSince, end: at, id: this.pauseId });
+    this.pauses.push({
+      start: this.pausedSince,
+      end: at,
+      id: this.pauseId,
+      start_id: this.startId,
+      end_id: endId,
+    });
     this.pausedSince = null;
     this.pauseId = null;
+    this.startId = null;
   }
 
   /** A gap pause or gap resume in range (timers2.md §3.4). */
   role(role: Role): void {
     if (role.role === 'gap_pause') {
-      this.pausedSince ??= role.at;
-      this.pauseId = role.id; // the gap OWNS the open pause: a user resume inside it is stale
+      if (this.pausedSince === null) {
+        this.pausedSince = role.at;
+        this.startId = null; // a gap began it
+      }
+      // The gap OWNS the open pause (its start_id stays): a user resume inside it is stale.
+      this.pauseId = role.id;
     } else {
       this.endPause(role.at); // ends WHATEVER pause is open
     }
@@ -427,16 +596,17 @@ class Clock {
         if (this.pausedSince !== null) return 'already_paused';
         this.pausedSince = e.at;
         this.pauseId = eid;
+        this.startId = eid;
         return null;
       case 'resume': {
         const named = lc(e.pause_id ?? '');
         if (this.removed.has(named)) return 'deleted';
         if (this.pausedSince === null) return 'not_paused';
         if (named !== this.pauseId) return 'stale'; // it ends an older pause, or one the gap took over
-        this.endPause(e.at);
+        this.endPause(e.at, eid);
         return null;
       }
-      default: // start, stop, discard, finish, reopen and remove never reach pass 2
+      default: // start, stop, discard, finish, reopen, remove and move never reach pass 2
         throw new Error(`unexpected ${e.type} in pass 2`);
     }
   }
@@ -456,6 +626,52 @@ class Clock {
     return null;
   }
 
+  /**
+   * Pass 3 (lap-move.md §3.3): judge each move in arrival order against the current instants
+   * and retime the boundary or pause edge it names, then rebuild the segments and pauses from
+   * the final instants. Runs after pass 2 (and the stop's end of an open pause) and before
+   * the terminal closes the open segment. Returns the final instants (for the windows).
+   */
+  retime(
+    startedAt: number,
+    arrival: Arrival,
+    walls: readonly Wall[],
+    stoppedAt: number | null,
+    effects: Record<string, Effect>,
+  ): Retime {
+    const r = new Retime(
+      {
+        closed: this.closed,
+        openStart: this.openStart,
+        openEventId: this.openEvent[0],
+        pauses: this.pauses,
+        pausedSince: this.pausedSince,
+        startId: this.startId,
+      },
+      startedAt,
+      walls,
+      stoppedAt,
+    );
+    if (arrival.moves.length === 0) return r;
+    for (const m of arrival.moves) effects[lc(m.id)] = r.move(m, arrival, this.removed);
+    // Rebuild every segment and pause from the final instants.
+    const b = r.b;
+    this.closed = this.closed.map((c, k) => ({
+      ...c,
+      started_at: k === 0 ? startedAt : (b[k - 1] ?? c.started_at),
+      ended_at: b[k] ?? c.ended_at,
+    }));
+    const last = b.at(-1);
+    if (last !== undefined) this.openStart = last;
+    this.pauses = this.pauses.map((p, j) => {
+      const [start, end] = r.edges[j] ?? [p.start, p.end];
+      return { ...p, start, end: end ?? p.end };
+    });
+    const open = r.edges.at(-1);
+    if (this.pausedSince !== null && open !== undefined) this.pausedSince = open[0];
+    return r;
+  }
+
   state(startedAt: number, terminal: RunEvent | null, effects: Record<string, Effect>): RunState {
     let status: FoldStatus;
     let endedAt: number | null = null;
@@ -470,6 +686,7 @@ class Clock {
       status = 'discarded';
       this.pausedSince = null;
       this.pauseId = null;
+      this.startId = null;
     } else {
       status = this.pausedSince !== null ? 'paused' : 'running';
     }
@@ -499,6 +716,7 @@ class Clock {
       started_at: startedAt,
       ended_at: endedAt,
       open,
+      open_event_id: open !== null ? this.openEvent[0] : null,
       next_step: open !== null ? (this.pending[0]?.key ?? null) : null,
       paused_since: this.pausedSince,
       segments,
@@ -509,6 +727,128 @@ class Clock {
       next_lap_type: nextLapType,
       lap_count: lapCount,
     };
+  }
+}
+
+/** A gap `[S.at, R.at]` of a role pair whose stop isn't removed: pass 3's wall. */
+type Wall = readonly [s: number, r: number];
+
+/** What a move retimes: boundary `b[k]`, or pause `edges[k]`'s start or end. */
+type Mark = readonly ['b' | 'start' | 'end', number];
+
+/** What pass 3 reads of pass 2's clock. */
+interface Folded {
+  closed: readonly Closed[];
+  openStart: number;
+  openEventId: string | null;
+  pauses: readonly Pause[];
+  pausedSince: number | null;
+  startId: string | null;
+}
+
+/**
+ * Pass 3's instants (lap-move.md §3.3). `b[i]` is boundary `b_{i+1}`, the opener of segment
+ * `i + 1` (the closed segments', then the open one's); `edges[j]` is folded pause `P_j`'s
+ * `[start, end]` in time order, gap pauses included, the open one last with end null.
+ * `walls` are the in-range gaps `[S.at, R.at]` whose gap pause isn't removed; `bEnd` is the
+ * terminal stop's instant (unbounded otherwise).
+ */
+class Retime {
+  readonly b0: number;
+  readonly bEnd: number;
+  readonly walls: readonly Wall[];
+  readonly b: number[];
+  readonly edges: [number, number | null][];
+  /** Target id (lowercase) → what a move of it retimes. By provenance only, never by owner. */
+  readonly movable = new Map<string, Mark>();
+
+  constructor(clock: Folded, startedAt: number, walls: readonly Wall[], stoppedAt: number | null) {
+    this.b0 = startedAt;
+    this.bEnd = stoppedAt ?? Infinity;
+    this.walls = walls;
+    // With no closed segment, the open one is segment 0 (the start's): no boundary.
+    const hasOpen = clock.closed.length > 0;
+    const later = clock.closed.slice(1);
+    this.b = [...later.map((c) => c.started_at), ...(hasOpen ? [clock.openStart] : [])];
+    const ids = [...later.map((c) => c.event_id), ...(hasOpen ? [clock.openEventId] : [])];
+    this.edges = clock.pauses.map((p): [number, number | null] => [p.start, p.end]);
+    if (clock.pausedSince !== null) this.edges.push([clock.pausedSince, null]);
+    ids.forEach((id, i) => {
+      if (id !== null) this.movable.set(id, ['b', i]);
+    });
+    clock.pauses.forEach((p, j) => {
+      if (p.start_id !== null) this.movable.set(p.start_id, ['start', j]);
+      if (p.end_id !== null) this.movable.set(p.end_id, ['end', j]);
+    });
+    if (clock.pausedSince !== null && clock.startId !== null)
+      this.movable.set(clock.startId, ['start', clock.pauses.length]);
+  }
+
+  /**
+   * Every gap is a wall: its S.at when `x` is in it (S.at <= x <= R.at), its R.at when it
+   * lies before `x`; the nearest one below.
+   */
+  wallLo(x: number): number {
+    let lo = -Infinity;
+    for (const [s, r] of this.walls)
+      lo = Math.max(lo, s <= x && x <= r ? s : r < x ? r : -Infinity);
+    return lo;
+  }
+
+  wallHi(x: number): number {
+    let hi = Infinity;
+    for (const [s, r] of this.walls) hi = Math.min(hi, s <= x && x <= r ? r : s > x ? s : Infinity);
+    return hi;
+  }
+
+  /** The instant a mark names now. */
+  instant([kind, k]: Mark): number {
+    if (kind === 'b') return this.b[k] ?? NaN;
+    const [start, end] = this.edges[k] ?? [NaN, null];
+    return kind === 'start' ? start : (end ?? NaN);
+  }
+
+  /** The open interval `(lo, hi)` a move of this boundary or edge must land in. */
+  window([kind, k]: Mark): [lo: number, hi: number] {
+    const { b, edges } = this;
+    if (kind === 'b') {
+      const x = b[k] ?? NaN;
+      const lo = Math.max(k > 0 ? (b[k - 1] ?? NaN) : this.b0, this.wallLo(x));
+      return [lo, Math.min(k + 1 < b.length ? (b[k + 1] ?? NaN) : this.bEnd, this.wallHi(x))];
+    }
+    const [start, end] = edges[k] ?? [NaN, null];
+    if (kind === 'start') {
+      const previousEnd = k > 0 ? (edges[k - 1]?.[1] ?? null) : null;
+      const lo = Math.max(this.b0, previousEnd ?? -Infinity, this.wallLo(start));
+      return [lo, Math.min(end ?? Infinity, this.bEnd, this.wallHi(start))];
+    }
+    if (end === null) throw new Error('an open pause has no end to move');
+    const nextStart = k + 1 < edges.length ? (edges[k + 1]?.[0] ?? NaN) : Infinity;
+    return [Math.max(start, this.wallLo(end)), Math.min(nextStart, this.bEnd, this.wallHi(end))];
+  }
+
+  /** Judge one move against the current instants; retime its target when it applies. */
+  move(m: RunEvent, arrival: Arrival, removed: ReadonlyMap<string, RunEvent>): Effect {
+    const target = lc(m.target ?? '');
+    const t = arrival.seenEvent(target);
+    if (removed.has(target) || (t?.type === 'resume' && removed.has(lc(t.pause_id ?? ''))))
+      return effectOf('deleted');
+    const mark = this.movable.get(target);
+    // A stale or void tap, a resume that ended nothing, a gap's edge.
+    if (mark === undefined) return effectOf('no_target');
+    const [lo, hi] = this.window(mark);
+    const to = m.to ?? NaN; // pass 1 refuses a move without one
+    if (!(lo < to && to < hi) || to > m.at) return effectOf('out_of_range');
+    const [kind, k] = mark;
+    if (kind === 'b') this.b[k] = to;
+    else {
+      const edge = this.edges[k];
+      if (edge) {
+        if (kind === 'start') edge[0] = to;
+        else edge[1] = to;
+      }
+    }
+    return APPLIED;
   }
 }
 
@@ -603,7 +943,8 @@ export function projectTiming(state: RunState, timer: FoldTimer): Timing {
 // --- wire --------------------------------------------------------------------------------
 
 export function eventFromWire(e: RunEventWire): RunEvent {
-  return { ...e, at: parseInstant(e.at) };
+  const { to, ...rest } = e;
+  return { ...rest, at: parseInstant(e.at), ...(to != null ? { to: parseInstant(to) } : {}) };
 }
 
 const segmentToWire = (s: Segment): SegmentWire => ({
@@ -624,16 +965,21 @@ const pauseToWire = (p: Pause): PauseWire => ({
   start: formatInstant(p.start),
   end: formatInstant(p.end),
   id: p.id,
+  start_id: p.start_id,
+  end_id: p.end_id,
 });
+/** A pause as served or stored: a pre-v2 one's id, a pre-v5 one's provenance, read null. */
 const pauseFromWire = (p: StoredPauseWire): Pause => ({
   start: parseInstant(p.start),
   end: parseInstant(p.end),
   id: p.id ?? null,
+  start_id: p.start_id ?? null,
+  end_id: p.end_id ?? null,
 });
 
 /** `RunState` as the API carries it (§4.3, timers2.md §3.3). */
 export function stateToWire(state: RunState): RunStateWire {
-  const wire: RunStateWire & Pick<RunState, 'reopen_id'> = {
+  const wire: RunStateWire & Pick<RunState, 'reopen_id' | 'open_event_id'> = {
     ...state,
     started_at: formatInstant(state.started_at),
     ended_at: state.ended_at === null ? null : formatInstant(state.ended_at),
@@ -648,6 +994,7 @@ export function stateToWire(state: RunState): RunStateWire {
     pauses: state.pauses.map(pauseToWire),
   };
   delete wire.reopen_id; // not on the wire
+  delete wire.open_event_id;
   return wire;
 }
 

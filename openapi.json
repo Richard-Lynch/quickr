@@ -7633,7 +7633,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -7672,7 +7673,8 @@
               "finish",
               "discard",
               "reopen",
-              "remove"
+              "remove",
+              "move"
             ],
             "title": "Type"
           },
@@ -7736,7 +7738,20 @@
               }
             ],
             "title": "Target",
-            "description": "reopen and remove only: the event acted on. remove (required): a pause, a lap, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores."
+            "description": "reopen, remove and move only: the event acted on. remove (required): a pause, a lap, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores. move (required): the next, lap, pause or resume whose instant it changes."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To",
+            "description": "move only (required): the target's new instant. Stored truncated to whole milliseconds. Not before 2000-01-01, at most 24h ahead."
           },
           "topic_id": {
             "anyOf": [
@@ -7899,7 +7914,8 @@
               "finish",
               "discard",
               "reopen",
-              "remove"
+              "remove",
+              "move"
             ],
             "title": "Type"
           },
@@ -7953,7 +7969,20 @@
               }
             ],
             "title": "Target",
-            "description": "A reopen's or remove's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md \u00a74.2); null for other types."
+            "description": "A reopen's, remove's or move's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md \u00a74.2); null for other types."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To",
+            "description": "A move's new instant for its target (lap-move.md \u00a73.2); null for other types."
           },
           "arrival": {
             "type": "integer",
@@ -7987,7 +8016,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -8011,6 +8041,7 @@
           "step",
           "pause_id",
           "target",
+          "to",
           "arrival",
           "effect",
           "reason",
@@ -8082,7 +8113,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -9167,6 +9199,32 @@
             ],
             "title": "Id",
             "description": "The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored timing and after an edit."
+          },
+          "start_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Id",
+            "description": "The user pause event that began the pause; null when a gap began it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
+          },
+          "end_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Id",
+            "description": "The user resume event that ended the pause; null when a gap resume or the stop ended it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
           }
         },
         "additionalProperties": false,
@@ -9174,7 +9232,9 @@
         "required": [
           "start",
           "end",
-          "id"
+          "id",
+          "start_id",
+          "end_id"
         ],
         "title": "TimingPause"
       },

@@ -154,12 +154,16 @@ def eid(n: int) -> str:
     return f"0e000000-0000-4000-8000-{n:012d}"
 
 
-def ev(n: int, type_: str, seconds: float, *, target: int | None = None, **fields: Any) -> Event:
+def ev(
+    n: int, type_: str, seconds: float, *, target: int | None = None, to: float | None = None, **fields: Any
+) -> Event:
+    """``to`` (a move's new instant) is seconds like ``seconds``."""
     return Event(
         id=RUN if n == 0 else eid(n),
         type=type_,  # type: ignore[arg-type]
         at=T0 + round(seconds * 1000),
         target=None if target is None else eid(target),
+        to=None if to is None else T0 + round(to * 1000),
         **fields,
     )
 
@@ -216,6 +220,7 @@ def wire(e: Event) -> dict[str, Any]:
         "step": e.step,
         "pause_id": e.pause_id,
         "target": e.target,
+        "to": None if e.to is None else run_fold.format_instant(e.to),
     }
 
 
@@ -410,6 +415,29 @@ def build() -> dict[str, Any]:
             [START, ev(1, "lap", 60, seg=0), ev(2, "stop", 200), ev(3, "reopen", 300, target=2)],
             revision=4,
         ),
+        # lap-move.md §3.4, §3.6: an applied move pushes the whole content state. Lap 1 moved from
+        # 90 s back to 60 s: the open segment (Lap 2) started at 60 s.
+        case(
+            "update_moved_open_segment",
+            "update",
+            "none",
+            [START, ev(1, "lap", 90, seg=0), ev(2, "move", 120, target=1, to=60)],
+            revision=3,
+        ),
+        # The pause 30-50 s, its end moved to 70 s: it now reaches 10 s into the open Lap 2 (from 60 s).
+        case(
+            "update_moved_closed_pause_into_open_segment",
+            "update",
+            "none",
+            [
+                START,
+                ev(1, "pause", 30),
+                ev(2, "resume", 50, pause_id=eid(1)),
+                ev(3, "lap", 60, seg=0),
+                ev(4, "move", 100, target=2, to=70),
+            ],
+            revision=5,
+        ),
         *budget_cases(),
         case(
             "end_stopped",
@@ -487,6 +515,8 @@ CASE_NAMES = {
     # timers2.md §8.2
     "update_tiktok_lap", "update_alert_pending", "update_alert_paused", "start_renamed_laps",
     "update_reopened", "typed_lap_mid_steps",
+    # lap-move.md §5.1
+    "update_moved_open_segment", "update_moved_closed_pause_into_open_segment",
     "payload_budget_truncation", "payload_budget_terminal",
     # T2-M3: appearance.md §15
     "start_longest_labels_with_appearance",
@@ -610,6 +640,13 @@ def test_content_state_values() -> None:
     assert reopened["paused_ms_in_seg"] == 100_000  # the gap, 200 s to 300 s
     assert (reopened["ended_at"], reopened["active_ms"]) == (None, None)
     assert (reopened["alert_at"], reopened["alert_label"]) == (t0 + 60 + 100 + 600, "Go")
+
+    moved = by_name["update_moved_open_segment"]["content-state"]
+    assert (moved["seg"], moved["label"], moved["seg_started_at"]) == (1, "Lap 2", t0 + 60)
+    assert (moved["paused_ms_before_seg"], moved["paused_ms_in_seg"]) == (0, 0)
+    into = by_name["update_moved_closed_pause_into_open_segment"]["content-state"]
+    assert (into["seg"], into["seg_started_at"], into["paused_at"]) == (1, t0 + 60, None)
+    assert (into["paused_ms_before_seg"], into["paused_ms_in_seg"]) == (30_000, 10_000)
 
     stopped = by_name["end_stopped"]
     assert stopped["content-state"]["status"] == "stopped"

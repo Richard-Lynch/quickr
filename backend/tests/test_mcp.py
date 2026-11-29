@@ -787,6 +787,55 @@ async def test_get_run(mcp_client: Client[Any]) -> None:
         await mcp_client.call_tool("get_run", {"run_id": "0a000000-0000-4000-8000-00000000ffff"})
 
 
+@pytest.mark.usefixtures("may_day")
+async def test_run_action_move(mcp_client: Client[Any]) -> None:
+    """lap-move.md §3.4: `move` needs `target` and `to`; `at` defaults to now. It retimes a lap live,
+    is void out of its window, and on a stopped run is a late merge that keeps `edited` false."""
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T08:00:00Z"))["run"]["id"]
+    lap = await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T08:10:00Z")
+    lap_id = lap["event"]["id"]
+    await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T08:20:00Z")
+    for missing in ("target", "to"):
+        args = {"run_id": run_id, "action": "move", "target": lap_id, "to": "2026-05-01T08:05:00Z"}
+        del args[missing]
+        with pytest.raises(ToolError, match=missing):
+            await mcp_client.call_tool("run_action", args)
+    for extra in ({}, {"at": "2026-05-01T08:30:00Z"}):  # also on the backdated path
+        with pytest.raises(ToolError, match="only a move carries `to`"):
+            await mcp_client.call_tool(
+                "run_action", {"run_id": run_id, "action": "lap", "to": "2026-05-01T08:05:00Z", **extra}
+            )
+    moved = await call(
+        mcp_client, "run_action", run_id=run_id, action="move", target=lap_id, to="2026-05-01T08:05:00.0009Z"
+    )
+    assert moved["event"]["effect"] == "applied"
+    event = moved["run"]["events"][-1]
+    assert (event["type"], event["target"], event["to"], event["at"]) == (
+        "move",
+        lap_id,
+        "2026-05-01T08:05:00Z",
+        "2026-05-01T12:00:00Z",  # `at` defaults to now
+    )
+    segments = moved["run"]["state"]["segments"]
+    assert [(s["started_at"], s["ended_at"]) for s in segments] == [
+        ("2026-05-01T08:00:00Z", "2026-05-01T08:05:00Z"),
+        ("2026-05-01T08:05:00Z", "2026-05-01T08:20:00Z"),
+    ]
+    void = await call(
+        mcp_client, "run_action", run_id=run_id, action="move", target=lap_id, to="2026-05-01T08:25:00Z"
+    )
+    assert (void["event"]["effect"], void["event"]["reason"]) == ("void", "out_of_range")
+    stopped = await call(mcp_client, "run_action", run_id=run_id, action="stop")
+    late = await call(
+        mcp_client, "run_action", run_id=run_id, action="move", target=lap_id, to="2026-05-01T08:15:00Z"
+    )
+    assert late["event"]["effect"] == "applied"
+    assert late["entry"]["revision"] == stopped["entry"]["revision"] + 1
+    assert (late["run"]["edited"], late["entry"]["timing"]["edited"]) == (False, False)
+    assert late["entry"]["timing"]["segments"][0]["ended_at"] == "2026-05-01T08:15:00Z"
+
+
 def test_instructions_cover_timers_v2() -> None:
     from app.mcp_server import INSTRUCTIONS
 
@@ -794,6 +843,9 @@ def test_instructions_cover_timers_v2() -> None:
     for phrase in (
         "`run_action` reopen",
         "`run_action` remove",
+        "`run_action` move with a lap, next, pause or resume event id and `to` retimes that boundary "
+        "between its neighbours; labels don't change; a move into or across a stopped gap is void "
+        "`out_of_range`",
         "`get_run` any run",
         "laps: [{key, label, alerts}]",
         "variables: [{name, ms}]",

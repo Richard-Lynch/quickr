@@ -34,10 +34,12 @@ export const LAP_CTX: RunContext = {
   requires_answers: false,
 };
 
-export type ItemSpec = Omit<Partial<RunEventPayload['event']>, 'at'> & {
+export type ItemSpec = Omit<Partial<RunEventPayload['event']>, 'at' | 'to'> & {
   id: string;
   run: string;
   at: number;
+  /** A move's new instant, epoch ms (`RunEventIn.to`). */
+  to?: number | null;
   status?: OutboxItem['status'];
   attempts?: number;
   makes_entry?: boolean;
@@ -88,6 +90,7 @@ export function runItem(
     laps,
     steps,
     entry,
+    to,
     ...rest
   } = spec;
   const ts = new Date(created ?? at).toISOString();
@@ -107,6 +110,7 @@ export function runItem(
         type,
         at: formatInstant(at),
         ...(type === 'start' ? { topic_id: TOPIC.id, version: 1 } : {}),
+        ...(to != null ? { to: formatInstant(to) } : {}),
         ...rest,
       },
     },
@@ -157,6 +161,7 @@ export function serverRun(
       step: e.step,
       pause_id: e.pause_id,
       target: e.target ?? null,
+      to: e.to == null ? null : formatInstant(e.to),
       arrival: i + 1,
       effect: state.effects[e.id]?.effect ?? 'applied',
       reason: state.effects[e.id]?.reason ?? null,

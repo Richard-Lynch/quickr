@@ -13,34 +13,5 @@
   "skip": {
     "endpointTableMatchesOpenAPI": "Pins the client's endpoint table to the CURRENT openapi.json, so any new operation fails it. A removed or changed operation is the OpenAPI breaking-change check's job."
   },
-  "clients": [
-    {
-      "build": "20261129.172938",
-      "sha": "b842aefe3b835fa9516da1939706b1140832f69d",
-      "api_level": 2,
-      "source": "TestFlight 0.4.3 (20261129.172938), uploaded by CI from v0.4.3 b842aef",
-      "fallbacks": {}
-    },
-    {
-      "build": "20261129.134506",
-      "sha": "8a1cd8a16784b26bc87f9faccbeabe512bada4fc",
-      "api_level": 2,
-      "source": "TestFlight 0.4.2 (20261129.134506), uploaded by CI from v0.4.2 8a1cd8a",
-      "fallbacks": {}
-    },
-    {
-      "build": "20261127.162035",
-      "sha": "f472c085235e330362f80afe9acd8d2f0fe45d78",
-      "api_level": 2,
-      "source": "TestFlight 0.4.1 (20261127.162035), uploaded by CI from v0.4.1 f472c08",
-      "fallbacks": {}
-    },
-    {
-      "build": "20261127.060242",
-      "sha": "e7816a1c07d29dbdde4e24b06b4577f02547c33b",
-      "api_level": 2,
-      "source": "TestFlight 0.4.0 (20261127.060242), uploaded by CI from v0.4.0 e7816a1",
-      "fallbacks": {}
-    }
-  ]
+  "clients": []
 }

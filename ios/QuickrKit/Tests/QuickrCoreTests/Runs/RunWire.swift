@@ -31,16 +31,20 @@ enum RunWire {
         var step: String?
         var pauseId: String?
         var target: String?
+        /// A move's new instant (fold v5, lap-move.md §3.2).
+        var to: String?
 
         enum CodingKeys: String, CodingKey {
-            case id, type, at, seg, step, target
+            case id, type, at, seg, step, target, to
             case pauseId = "pause_id"
         }
 
         func domain() throws -> RunEvent {
             guard let type = RunEventType(rawValue: type) else { throw WireError("event type \(type)") }
             guard let at = RunInstant.parse(at) else { throw WireError("instant \(at)") }
-            return RunEvent(id: id, type: type, at: at, seg: seg, step: step, pauseId: pauseId, target: target)
+            return RunEvent(
+                id: id, type: type, at: at, seg: seg, step: step, pauseId: pauseId, target: target,
+                to: try to.map(instant))
         }
     }
 
@@ -68,14 +72,27 @@ enum RunWire {
         var start: String
         var end: String
         var id: String?
+        /// The edges' provenance (fold v5, lap-move.md §3.2); absent on a pre-v5 stored timing.
+        var startId: String?
+        var endId: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case start, end, id
+            case startId = "start_id"
+            case endId = "end_id"
+        }
 
         init(_ p: RunPause) {
             start = RunInstant.format(p.start)
             end = RunInstant.format(p.end)
             id = p.id
+            startId = p.startId
+            endId = p.endId
         }
 
-        func domain() throws -> RunPause { RunPause(start: try instant(start), end: try instant(end), id: id) }
+        func domain() throws -> RunPause {
+            RunPause(start: try instant(start), end: try instant(end), id: id, startId: startId, endId: endId)
+        }
     }
 
     struct Segment: Codable, Equatable {

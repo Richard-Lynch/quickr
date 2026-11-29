@@ -26,11 +26,34 @@ import {
   type BackdateRange,
 } from './backdate';
 import { clampToRun, latestAt, serverNow } from './clock';
-import { fold, timingToWire } from './fold';
+import {
+  eventFromWire,
+  fold,
+  moveTargetOf,
+  moveTargets,
+  timingToWire,
+  type MoveTarget,
+} from './fold';
 import { formatInstant, parseInstant } from './instant';
-import { isOpen, localRuns, openPauseId, openRunOf, runById, type LocalRun } from './localView';
+import {
+  isOpen,
+  localRuns,
+  openPauseId,
+  openRunOf,
+  queuedEventsOf,
+  runById,
+  type LocalRun,
+} from './localView';
 import { serverOffset } from './serverClock';
-import type { FoldTimer, LapType, RunEventType, RunState, TimerStep, Timing } from './types';
+import type {
+  FoldTimer,
+  LapType,
+  RunEvent,
+  RunEventType,
+  RunState,
+  TimerStep,
+  Timing,
+} from './types';
 
 /** Web Lock name for run taps; the service worker's Start action takes it too. */
 export const RUN_TAP_LOCK = 'quickr-run-tap';
@@ -265,7 +288,11 @@ function tapTime(deps: RunTapDeps): number {
  * The `at` for a new event of `run`: the tap's time, clamped to just after every `at` the
  * run has here (§5.1 item 4).
  */
-function stamp(tapAt: number, run: LocalRun | null, items: readonly OutboxItem[]): string {
+function stamp(
+  tapAt: number,
+  run: Pick<LocalRun, 'id' | 'aliases' | 'events'> | null,
+  items: readonly OutboxItem[],
+): string {
   const ats = run ? run.events.map((e) => e.at) : [];
   if (run) {
     // Failed items too: they may be retried, and must stay in tap order.
@@ -430,6 +457,8 @@ function targetOf(run: LocalRun, type: TapType, opts: TapOptions): Partial<RunEv
       const gap = run.state.pauses.some((p) => p.id === target);
       return named || gap || entryIds(opts.entry).has(target) ? { target } : null;
     }
+    case 'move': // its window needs the run's events: `moveRun`
+      return null;
   }
 }
 
@@ -442,6 +471,9 @@ function gapOf(run: LocalRun, target: string): RunEventPayload['gap'] | null {
   const stop = run.events.find((e) => e.id === target && e.type === 'stop');
   const pause = run.state.pauses.find((p) => p.id === target);
   if (!stop || !pause) return null;
+  // Fold v5's provenance names the user pause the gap took over (its start, lap-move.md
+  // §3.3), whatever a move did to its instant; a gap that began the pause has none.
+  if (pause.start_id !== null) return { absorbs: pause.start_id };
   if (pause.start >= stop.at) return { absorbs: null };
   const user = run.events.find(
     (e) =>
@@ -627,4 +659,161 @@ async function backdated(
   const payload = payloadOf(ctx, run.id, false, event);
   if (run.aliases.length > 0) payload.run_aliases = [...run.aliases];
   return deps.outbox.enqueue(RUN_EVENT, payload, { id });
+}
+
+// ---- move (lap-move.md §3.5) ----------------------------------------------------------
+
+/** A move failed its window check against the view at the confirm: nothing was queued. */
+export class MoveRefused extends Error {
+  /** The target's window at the confirm, or null when it can't be moved at all now. */
+  readonly window: MoveTarget | null;
+
+  constructor(window: MoveTarget | null) {
+    super(window === null ? 'move refused: no_target' : 'move refused: out_of_range');
+    this.name = 'MoveRefused';
+    this.window = window;
+  }
+}
+
+/**
+ * A stopped run's events as fetched with `getRun` for its entry (lap-move.md §3.5, "From an
+ * entry"): the move's windows and projection fold them with this device's queued items of
+ * the run. Its id is the entry's.
+ */
+export type FetchedRun = Pick<RunOut, 'id' | 'events'>;
+
+/** What a move's windows are computed from: the run's events, in arrival order. */
+export interface MoveSource {
+  runId: string;
+  events: readonly RunEvent[];
+  /** The run's aliases, so the move waits for a reopen queued under one (`waitsFor`). */
+  aliases: readonly string[];
+  /** The run is open (a live move): its new segment's past alerts are recorded as fired. */
+  open: boolean;
+}
+
+/**
+ * Where a move of `runId` takes its events from: the local view's run (a live run, or a
+ * stopped one still in the view), else the entry's fetched run (`getRun`, kept in the query
+ * cache) with this device's pending items of the run after it. Null when neither is here:
+ * Move is unavailable ("Connect to move times.").
+ */
+export function moveSource(
+  runs: readonly LocalRun[],
+  items: readonly OutboxItem[],
+  runId: string,
+  fetched: FetchedRun | null | undefined,
+): MoveSource | null {
+  const run = runById(runs, runId);
+  if (run && !run.resuming)
+    return { runId: run.id, events: run.events, aliases: run.aliases, open: isOpen(run) };
+  if (!fetched) return null;
+  const id = fetched.id.toLowerCase();
+  const events = [
+    ...fetched.events.map((e) => eventFromWire({ ...e, id: e.id.toLowerCase() })),
+    ...queuedEventsOf(items, id),
+  ];
+  return { runId: id, events, aliases: [], open: false };
+}
+
+/**
+ * Every boundary and pause edge of the run that can be moved now, with its window
+ * (lap-move.md §3.3 pass 3's `window`, `hi` capped at `now`: a move's `to` is never after
+ * its own `at`). `now` is the stamp a plain tap on the run would get. Empty when the run's
+ * events don't fold here.
+ */
+export function moveWindows(source: MoveSource, now: number): MoveTarget[] {
+  try {
+    return moveTargets(source.runId, source.events, now);
+  } catch {
+    return [];
+  }
+}
+
+/** The stamp a move on `source` would get now: device now + offset, after its latest `at`. */
+export function moveStamp(
+  source: Pick<MoveSource, 'events'>,
+  deviceNow: number = Date.now(),
+  offset: number = serverOffset(),
+): number {
+  return clampToRun(serverNow(deviceNow, offset), latestAt(source.events.map((e) => e.at)));
+}
+
+export interface MoveOptions {
+  /** The entry's fetched run, for a stopped run no longer in the local view. */
+  fetched?: FetchedRun | null;
+  /**
+   * A live move: called with the open segment's alerts at or before the confirm instant as
+   * the move leaves them, before the item is enqueued (lap-move.md §3.6): a move earlier
+   * can't fire them late. Alerts fired already stay fired (they are keyed by the opener).
+   */
+  recordFired?: (alerts: PlannedAlert[]) => void;
+}
+
+/**
+ * Queue a `move` of the boundary or pause edge `target` of the run `runId` routes to, to the
+ * instant `to` (epoch ms, lap-move.md §3.2). The window check runs against the view at this
+ * moment (another device's tap may have arrived since the sheet opened): a `to` outside it,
+ * or a target that can't be moved now, throws {@link MoveRefused} and queues nothing. Its
+ * `at` is stamped as a plain tap's. Null when the run's events aren't here (neither in the
+ * local view nor fetched for its entry). Moves don't coalesce: two quick moves both go.
+ */
+export function moveRun(
+  deps: RunTapDeps,
+  runId: string,
+  ctx: RunContext,
+  target: string,
+  to: number,
+  opts: MoveOptions = {},
+): Promise<OutboxItem<RunEventPayload> | null> {
+  const tapAt = tapTime(deps);
+  return serialised(async () => {
+    const { runs, items } = await view(deps);
+    const source = moveSource(runs, items, runId, opts.fetched);
+    if (source === null) return null;
+    const run = runById(runs, runId);
+    if (run && run.version !== ctx.version)
+      throw new RunVersionMismatch(run.id, run.version, ctx.version);
+    // As a plain tap's stamp (failed items of the run included: they may be retried).
+    const at = parseInstant(
+      stamp(
+        tapAt,
+        run ?? { id: source.runId, aliases: source.aliases, events: source.events },
+        items,
+      ),
+    );
+    const window = moveTargetOf(moveWindows(source, at), target);
+    if (window === null || !(window.lo < to && to < window.hi)) throw new MoveRefused(window);
+    const id = uuid();
+    const timer = foldTimerOf(ctx);
+    if (source.open && timer !== null && opts.recordFired) {
+      const move: RunEvent = {
+        id,
+        type: 'move',
+        at,
+        seg: null,
+        step: null,
+        pause_id: null,
+        target: window.target,
+        to,
+      };
+      try {
+        const after = fold(source.runId, timer, [...source.events, move]);
+        const aliases = run?.aliases ?? source.aliases;
+        opts.recordFired(pastAlerts({ id: source.runId, aliases, state: after }, timer, at));
+      } catch {
+        // Not foldable over this context: nothing to record.
+      }
+    }
+    const event: RunEventPayload['event'] = {
+      type: 'move',
+      at: formatInstant(at),
+      target: window.target,
+      to: formatInstant(to),
+    };
+    const payload = payloadOf(ctx, source.runId, false, event);
+    const aliases = run?.aliases ?? source.aliases;
+    if (aliases.length > 0) payload.run_aliases = [...aliases];
+    return deps.outbox.enqueue(RUN_EVENT, payload, { id });
+  });
 }

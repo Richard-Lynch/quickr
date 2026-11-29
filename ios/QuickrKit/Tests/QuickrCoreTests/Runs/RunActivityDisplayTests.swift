@@ -353,8 +353,9 @@ import Testing
         // The 7 open cases of I2-LA, M1-LA-STATE's 5 lap and alert cases (`start_renamed_laps`,
         // `update_tiktok_lap`, `update_alert_pending`, `update_alert_paused`, `update_reopened`)
         // its 2 running payload-budget cases, #234's `typed_lap_mid_steps`, and I3-RENDER's
-        // `start_longest_labels_with_appearance`.
-        #expect(open == 16)
+        // `start_longest_labels_with_appearance`, and lap-move.md §5.1's two move cases
+        // (`update_moved_open_segment`, `update_moved_closed_pause_into_open_segment`).
+        #expect(open == 18)
     }
 
     /// A content state folded from `events` over steps A, B, C.

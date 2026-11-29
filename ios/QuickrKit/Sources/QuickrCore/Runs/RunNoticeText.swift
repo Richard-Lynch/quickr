@@ -20,6 +20,7 @@ public enum RunNoticeText {
         case .discard: "Discard"
         case .reopen: "Resume"
         case .remove: "Remove"
+        case .move: "Move"
         }
     }
 
@@ -46,9 +47,14 @@ public enum RunNoticeText {
         case .reverted: return "\(topic)’s resume was undone by a discard elsewhere."
         case .notStopped: return "\(topic) isn’t stopped, so there was nothing to resume."
         case .noTarget:
-            return tap == .remove
-                ? "Couldn’t remove that: \(topic)’s run changed." : "Couldn’t resume: \(topic)’s run changed."
-        // The removed tap was removed on purpose.
+            switch tap {
+            case .remove: return "Couldn’t remove that: \(topic)’s run changed."
+            case .move: return "Couldn’t move that: \(topic)’s run changed."  // lap-move.md §3.5
+            default: return "Couldn’t resume: \(topic)’s run changed."
+            }
+        // lap-move.md §3.5: a move whose `to` left its window (a late tap, another device's move).
+        case .outOfRange: return "Couldn’t move that time: \(topic)’s run changed."
+        // The removed tap was removed on purpose (a move of a removed target too, lap-move.md §3.5).
         case .deleted: return nil
         }
     }

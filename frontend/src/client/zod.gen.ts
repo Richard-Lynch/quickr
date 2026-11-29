@@ -699,7 +699,8 @@ export const zRunEventEffect = z.object({
         'reverted',
         'not_stopped',
         'deleted',
-        'no_target'
+        'no_target',
+        'out_of_range'
     ]).nullable()
 });
 
@@ -721,13 +722,15 @@ export const zRunEventIn = z.object({
         'finish',
         'discard',
         'reopen',
-        'remove'
+        'remove',
+        'move'
     ]),
     at: z.iso.datetime({ offset: true }),
     seg: z.int().gte(0).nullish(),
     step: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).nullish(),
     pause_id: z.uuid().nullish(),
     target: z.uuid().nullish(),
+    to: z.iso.datetime({ offset: true }).nullish(),
     topic_id: z.uuid().nullish(),
     version: z.int().gte(1).nullish(),
     answers: z.record(z.string(), z.union([
@@ -757,13 +760,15 @@ export const zRunEventOut = z.object({
         'finish',
         'discard',
         'reopen',
-        'remove'
+        'remove',
+        'move'
     ]),
     at: z.iso.datetime({ offset: true }),
     seg: z.int().nullable(),
     step: z.string().nullable(),
     pause_id: z.uuid().nullable(),
     target: z.uuid().nullable(),
+    to: z.iso.datetime({ offset: true }).nullable(),
     arrival: z.int(),
     effect: z.enum(['applied', 'void']),
     reason: z.enum([
@@ -781,7 +786,8 @@ export const zRunEventOut = z.object({
         'reverted',
         'not_stopped',
         'deleted',
-        'no_target'
+        'no_target',
+        'out_of_range'
     ]).nullable(),
     source: z.string()
 });
@@ -807,7 +813,8 @@ export const zRunEventResultEvent = z.object({
         'reverted',
         'not_stopped',
         'deleted',
-        'no_target'
+        'no_target',
+        'out_of_range'
     ]).nullable()
 });
 
@@ -994,7 +1001,9 @@ export const zTimingLaps = z.object({
 export const zTimingPause = z.object({
     start: z.iso.datetime({ offset: true }),
     end: z.iso.datetime({ offset: true }),
-    id: z.uuid().nullable()
+    id: z.uuid().nullable(),
+    start_id: z.uuid().nullable(),
+    end_id: z.uuid().nullable()
 });
 
 /**

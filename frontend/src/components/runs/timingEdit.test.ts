@@ -37,7 +37,15 @@ const timing: Timing = {
     seg('step', 'dress', 'Dress', '07:05:00.000', '07:09:00.000', 0),
   ],
   skipped: ['coffee'],
-  pauses: [{ start: '2026-10-23T07:01:00.000Z', end: '2026-10-23T07:01:30.000Z', id: null }],
+  pauses: [
+    {
+      start: '2026-10-23T07:01:00.000Z',
+      end: '2026-10-23T07:01:30.000Z',
+      id: null,
+      start_id: null,
+      end_id: null,
+    },
+  ],
 };
 
 function seg(

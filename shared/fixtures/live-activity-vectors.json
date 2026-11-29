@@ -53,6 +53,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -115,6 +116,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -196,6 +198,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -258,6 +261,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -309,6 +313,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -318,6 +323,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "next"
           }
         ],
@@ -369,6 +375,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -378,6 +385,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           },
           {
@@ -387,6 +395,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "resume"
           },
           {
@@ -396,6 +405,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "next"
           },
           {
@@ -405,6 +415,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           }
         ],
@@ -456,6 +467,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -465,6 +477,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           },
           {
@@ -474,6 +487,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "next"
           }
         ],
@@ -525,6 +539,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -534,6 +549,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "next"
           },
           {
@@ -543,6 +559,7 @@
             "seg": 1,
             "step": "breakfast",
             "target": null,
+            "to": null,
             "type": "skip"
           }
         ],
@@ -594,6 +611,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -603,6 +621,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           }
         ],
@@ -654,6 +673,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -663,6 +683,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           },
           {
@@ -672,6 +693,7 @@
             "seg": 1,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           }
         ],
@@ -723,6 +745,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -732,6 +755,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           }
         ],
@@ -783,6 +807,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -792,6 +817,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           },
           {
@@ -801,6 +827,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "resume"
           }
         ],
@@ -852,6 +879,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -861,6 +889,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           },
           {
@@ -870,6 +899,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "resume"
           },
           {
@@ -879,6 +909,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           }
         ],
@@ -930,6 +961,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -939,6 +971,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           },
           {
@@ -948,6 +981,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "stop"
           },
           {
@@ -957,6 +991,7 @@
             "seg": null,
             "step": null,
             "target": "0e000000-0000-4000-8000-000000000002",
+            "to": null,
             "type": "reopen"
           }
         ],
@@ -964,6 +999,170 @@
         "status": null
       },
       "timer": "tiktok",
+      "topic_name": "Morning routine"
+    },
+    {
+      "bytes": 469,
+      "event": "update",
+      "name": "update_moved_open_segment",
+      "payload": {
+        "aps": {
+          "content-state": {
+            "active_ms": null,
+            "alert_at": null,
+            "alert_label": null,
+            "ended_at": null,
+            "label": "Lap 2",
+            "lap_count": 1,
+            "lap_type": null,
+            "next_label": null,
+            "paused_at": null,
+            "paused_ms_before_seg": 0,
+            "paused_ms_in_seg": 0,
+            "revision": 3,
+            "run_id": "0a000000-0000-4000-8000-000000000000",
+            "seg": 1,
+            "seg_started_at": 1792742460.0,
+            "started_at": 1792742400.0,
+            "status": "running",
+            "step_count": 0,
+            "step_index": null,
+            "v": 1
+          },
+          "event": "update",
+          "stale-date": 1792757400,
+          "timestamp": 1792743000
+        }
+      },
+      "run": {
+        "events": [
+          {
+            "at": "2026-10-23T08:00:00Z",
+            "id": "0a000000-0000-4000-8000-000000000000",
+            "pause_id": null,
+            "seg": null,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "start"
+          },
+          {
+            "at": "2026-10-23T08:01:30Z",
+            "id": "0e000000-0000-4000-8000-000000000001",
+            "pause_id": null,
+            "seg": 0,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "lap"
+          },
+          {
+            "at": "2026-10-23T08:02:00Z",
+            "id": "0e000000-0000-4000-8000-000000000002",
+            "pause_id": null,
+            "seg": null,
+            "step": null,
+            "target": "0e000000-0000-4000-8000-000000000001",
+            "to": "2026-10-23T08:01:00Z",
+            "type": "move"
+          }
+        ],
+        "revision": 3,
+        "status": null
+      },
+      "timer": "none",
+      "topic_name": "Morning routine"
+    },
+    {
+      "bytes": 477,
+      "event": "update",
+      "name": "update_moved_closed_pause_into_open_segment",
+      "payload": {
+        "aps": {
+          "content-state": {
+            "active_ms": null,
+            "alert_at": null,
+            "alert_label": null,
+            "ended_at": null,
+            "label": "Lap 2",
+            "lap_count": 1,
+            "lap_type": null,
+            "next_label": null,
+            "paused_at": null,
+            "paused_ms_before_seg": 30000,
+            "paused_ms_in_seg": 10000,
+            "revision": 5,
+            "run_id": "0a000000-0000-4000-8000-000000000000",
+            "seg": 1,
+            "seg_started_at": 1792742460.0,
+            "started_at": 1792742400.0,
+            "status": "running",
+            "step_count": 0,
+            "step_index": null,
+            "v": 1
+          },
+          "event": "update",
+          "stale-date": 1792757400,
+          "timestamp": 1792743000
+        }
+      },
+      "run": {
+        "events": [
+          {
+            "at": "2026-10-23T08:00:00Z",
+            "id": "0a000000-0000-4000-8000-000000000000",
+            "pause_id": null,
+            "seg": null,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "start"
+          },
+          {
+            "at": "2026-10-23T08:00:30Z",
+            "id": "0e000000-0000-4000-8000-000000000001",
+            "pause_id": null,
+            "seg": null,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "pause"
+          },
+          {
+            "at": "2026-10-23T08:00:50Z",
+            "id": "0e000000-0000-4000-8000-000000000002",
+            "pause_id": "0e000000-0000-4000-8000-000000000001",
+            "seg": null,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "resume"
+          },
+          {
+            "at": "2026-10-23T08:01:00Z",
+            "id": "0e000000-0000-4000-8000-000000000003",
+            "pause_id": null,
+            "seg": 0,
+            "step": null,
+            "target": null,
+            "to": null,
+            "type": "lap"
+          },
+          {
+            "at": "2026-10-23T08:01:40Z",
+            "id": "0e000000-0000-4000-8000-000000000004",
+            "pause_id": null,
+            "seg": null,
+            "step": null,
+            "target": "0e000000-0000-4000-8000-000000000002",
+            "to": "2026-10-23T08:01:10Z",
+            "type": "move"
+          }
+        ],
+        "revision": 5,
+        "status": null
+      },
+      "timer": "none",
       "topic_name": "Morning routine"
     },
     {
@@ -1028,6 +1227,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -1100,6 +1300,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           }
         ],
@@ -1151,6 +1352,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -1160,6 +1362,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "pause"
           },
           {
@@ -1169,6 +1372,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "resume"
           },
           {
@@ -1178,6 +1382,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "next"
           },
           {
@@ -1187,6 +1392,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "stop"
           }
         ],
@@ -1238,6 +1444,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -1247,6 +1454,7 @@
             "seg": 0,
             "step": null,
             "target": null,
+            "to": null,
             "type": "lap"
           },
           {
@@ -1256,6 +1464,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "stop"
           }
         ],
@@ -1307,6 +1516,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -1316,6 +1526,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "discard"
           }
         ],
@@ -1367,6 +1578,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "start"
           },
           {
@@ -1376,6 +1588,7 @@
             "seg": null,
             "step": null,
             "target": null,
+            "to": null,
             "type": "stop"
           }
         ],

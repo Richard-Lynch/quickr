@@ -229,6 +229,14 @@ chip. Untimed entries of a timed topic have no chip (timers.md §11.1).
   laps; step rows unchanged. Pauses become rows in the same list ("Paused ·
   0:20" between the segments they fall in), keeping ids
   `entry.timing.segment.<i>` and `entry.timing.pause.<i>`.
+- **Move…** (lap-move.md §4.3, Phase B): beside Remove, each segment row except
+  the first and each pause row with a movable edge (`start_id` / `end_id`
+  non-null) gains Move…, which sends `move(target, to)` from the adjust-time
+  sheet over the boundary's window. Ids `entry.timing.move.<i>` /
+  `entry.timing.pause.move.<j>` (PWA `entry-timing-move-<i>`,
+  `entry-timing-pause-move-<j>`). It needs the run's events (`getRun`, cached);
+  without them it is disabled ("Connect to move times."). A move keeps
+  `edited` false.
 - **One-tap Remove** (UI contract; the event is M1's `remove`): a trailing swipe
   action / an `IconButton` "Remove" on **lap** rows and **pause** rows only
   (never on a step; never on the first segment; **disabled on a lap row whose

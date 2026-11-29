@@ -146,6 +146,7 @@ EXPECTED: dict[str, int] = {
     "recordRunEvent.discard": 200,  # an open run
     "recordRunEvent.reopen": 200,  # the finished run, its stop (timers2.md §4)
     "recordRunEvent.remove": 200,  # the finished run's pause, a late merge (timers2.md §4)
+    "recordRunEvent.move": 200,  # the finished run's lap, 10 s earlier: a late merge (lap-move.md §3.4)
     "registerLiveActivity.start": 201,
     "registerLiveActivity.update": 201,  # for the open run
     "deleteLiveActivity": 204,
@@ -315,6 +316,7 @@ SETUP: dict[str, Setup] = {
     "recordRunEvent.discard": run_until("recordRunEvent.next"),  # an open run
     "recordRunEvent.reopen": finished,
     "recordRunEvent.remove": finished,
+    "recordRunEvent.move": finished,
     "createTopic": nothing,
     "updateTopic": topic,
     "archiveTopic": topic,

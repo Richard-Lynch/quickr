@@ -114,6 +114,42 @@ describe('noticeFor: reopen and remove (timers2.md §9.3)', () => {
   });
 });
 
+describe('noticeFor: move (lap-move.md §3.5)', () => {
+  const move = runItem('move', {
+    id: 'm1',
+    run: 'r1',
+    at: T0 + 400_000,
+    target: 'l1',
+    to: T0 + 100_000,
+  });
+  const voidOf = (reason: RunEventResult['event']['reason']) => ({
+    event: { id: 'm1', effect: 'void' as const, reason },
+    run,
+  });
+
+  it('out_of_range: the time could not be moved', () => {
+    expect(noticeFor(move, voidOf('out_of_range'))).toEqual({
+      id: 'm1',
+      text: 'Couldn’t move that time: Morning’s run changed.',
+    });
+  });
+
+  it('no_target: the boundary could not be moved', () => {
+    expect(noticeFor(move, voidOf('no_target'))?.text).toBe(
+      'Couldn’t move that: Morning’s run changed.',
+    );
+  });
+
+  it('deleted is silent (its boundary was removed)', () => {
+    expect(noticeFor(move, voidOf('deleted'))).toBeNull();
+  });
+
+  it('an applied move says nothing', () => {
+    const applied = { event: { id: 'm1', effect: 'applied' as const, reason: null }, run };
+    expect(noticeFor(move, applied)).toBeNull();
+  });
+});
+
 describe('the notices store', () => {
   let store = memoryNoticeStore();
   beforeEach(() => {

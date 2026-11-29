@@ -684,6 +684,16 @@ class TimingPause(StrictModel):
         description="The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored "
         "timing and after an edit.",
     )
+    start_id: UUID | None = Field(
+        default=None,
+        description="The user pause event that began the pause; null when a gap began it, on a pre-v5 "
+        "stored timing and after an edit (lap-move.md §3.2).",
+    )
+    end_id: UUID | None = Field(
+        default=None,
+        description="The user resume event that ended the pause; null when a gap resume or the stop "
+        "ended it, on a pre-v5 stored timing and after an edit (lap-move.md §3.2).",
+    )
 
 
 class Timing(StrictModel):
@@ -1254,6 +1264,8 @@ RunEventKind = Literal[
     # T2-M1: timers2.md §7.1
     "reopen",
     "remove",
+    # lap-move.md §3.2 (api_level 3)
+    "move",
 ]
 RunStatusName = Literal["running", "paused", "finishing", "stopped", "discarded"]
 VoidReason = Literal[
@@ -1273,6 +1285,8 @@ VoidReason = Literal[
     "not_stopped",
     "deleted",
     "no_target",
+    # lap-move.md §3.2: a move whose `to` is outside its window
+    "out_of_range",
 ]
 RunListStatus = Literal["open", "finishing"]
 
@@ -1284,8 +1298,9 @@ _REQUIRED_FOR: dict[str, tuple[str, ...]] = {
     "skip": ("seg", "step"),
     "resume": ("pause_id",),
     "remove": ("target",),  # T2-M1: a reopen's target may be null (timers2.md §4.2)
+    "move": ("target", "to"),  # lap-move.md §3.2
 }
-_TARGETED = frozenset({"reopen", "remove"})
+_TARGETED = frozenset({"reopen", "remove", "move"})
 
 
 class RunDevice(StrictModel):
@@ -1319,9 +1334,16 @@ class RunEventIn(StrictModel):
     # T2-M1: timers2.md §4.2, §7.1
     target: UUID | None = Field(
         default=None,
-        description="reopen and remove only: the event acted on. remove (required): a pause, a lap, or a "
-        "reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server "
-        "resolves and stores.",
+        description="reopen, remove and move only: the event acted on. remove (required): a pause, a lap, "
+        "or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the "
+        "server resolves and stores. move (required): the next, lap, pause or resume whose instant it "
+        "changes.",
+    )
+    # lap-move.md §3.2
+    to: Annotated[AwareDatetime, AfterValidator(check_captured_at)] | None = Field(
+        default=None,
+        description="move only (required): the target's new instant. Stored truncated to whole "
+        "milliseconds. Not before 2000-01-01, at most 24h ahead.",
     )
     topic_id: UUID | None = Field(default=None, description="start (required): the timed topic.")
     version: Annotated[StrictInt, Field(ge=1)] | None = Field(
@@ -1343,7 +1365,9 @@ class RunEventIn(StrictModel):
                 if getattr(self, name) is not None:
                     raise field_error(name, "only a stop or a finish carries answers and notes")
         if self.type not in _TARGETED and self.target is not None:
-            raise field_error("target", "only a reopen or a remove names a target")
+            raise field_error("target", "only a reopen, a remove or a move names a target")
+        if self.type != "move" and self.to is not None:
+            raise field_error("to", "only a move carries `to`")
         return self
 
 
@@ -1355,9 +1379,13 @@ class RunEventOut(StrictModel):
     step: str | None
     pause_id: UUID | None
     target: UUID | None = Field(
-        description="A reopen's or remove's target as stored: a reopen sent without one carries the stop "
-        "the server resolved it to (timers2.md §4.2); null for other types."
+        description="A reopen's, remove's or move's target as stored: a reopen sent without one carries "
+        "the stop the server resolved it to (timers2.md §4.2); null for other types."
     )  # T2-M1
+    to: datetime | None = Field(
+        default=None,
+        description="A move's new instant for its target (lap-move.md §3.2); null for other types.",
+    )
     arrival: int = Field(description="Server arrival order.")
     effect: Literal["applied", "void"]
     reason: VoidReason | None

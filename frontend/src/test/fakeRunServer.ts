@@ -7,8 +7,9 @@
  * `run_open`. Reopen and remove follow timers2.md §4.1/§4.2: a reopen reopens a stopped or
  * finishing run (409 `conflict` while the topic has another open run, nothing stored), a
  * re-stop updates the entry (revision + 1), a revert restores the stopped run (or discards
- * a reopened finishing one), a remove on a stopped run merges into its entry. `override`
- * can answer an event itself (a void reply, a 422). Every request is recorded.
+ * a reopened finishing one), a remove or a move on a stopped run merges into its entry
+ * (lap-move.md §3.4), and `getRun` serves a run with its events. `override` can answer an
+ * event itself (a void reply, a 422). Every request is recorded.
  */
 import type {
   EntryOut,
@@ -117,6 +118,7 @@ export function fakeRunServer(topic: TopicDetail, versions: TopicVersionOut[]): 
         step: e.step,
         pause_id: e.pause_id,
         target: e.target ?? null,
+        to: e.to == null ? null : formatInstant(e.to),
         arrival: e.arrival,
         effect: state.effects[e.id]?.effect ?? 'applied',
         reason: state.effects[e.id]?.reason ?? null,
@@ -227,6 +229,7 @@ export function fakeRunServer(topic: TopicDetail, versions: TopicVersionOut[]): 
       step: body.step ?? null,
       pause_id: body.pause_id ?? null,
       target: body.target ?? null,
+      to: body.to == null ? null : parseInstant(body.to),
       arrival: ++arrival,
     });
     r.revision += 1;
@@ -275,6 +278,12 @@ export function fakeRunServer(topic: TopicDetail, versions: TopicVersionOut[]): 
     const run = /^\/api\/v1\/runs\/([^/]+)\/events$/.exec(path);
     if (method === 'POST' && run)
       return recordEvent(decodeURIComponent(run[1] ?? ''), body as RunEventIn);
+    // `getRun` (an entry's run with its events, lap-move.md §3.5); an alias isn't resolved.
+    const one = /^\/api\/v1\/runs\/([^/]+)$/.exec(path);
+    if (method === 'GET' && one) {
+      const id = decodeURIComponent(one[1] ?? '');
+      return server.runs.has(id) ? json(200, runOut(id)) : problem(404, 'not_found');
+    }
     if (method === 'GET' && path === '/api/v1/runs') {
       const listed = [...server.runs.values()].filter((r) =>
         ['running', 'paused', 'finishing'].includes(r.status),

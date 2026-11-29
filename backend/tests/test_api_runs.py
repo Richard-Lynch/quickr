@@ -136,7 +136,8 @@ async def test_fold_vectors_through_the_endpoint(
     events = case["events"]
     start = run_fold.from_ms(run_fold.parse_instant(events[0]["at"]))
     # Late enough for every event (at most 24h ahead), early enough for the start (7 days old);
-    # a remove may come years later (no 7-day bound, timers2.md §3.4), so the clock follows it.
+    # a remove or a move may come years later (no 7-day bound, timers2.md §3.4, lap-move.md §3.4), so
+    # the clock follows it.
     base = start + timedelta(days=7) - timedelta(hours=1)
     topic = await timed(client, timer=VECTORS["timer_sets"][case["timer"]])  # lap types included
     run_id = VECTORS["meta"]["run_id"]
@@ -148,7 +149,7 @@ async def test_fold_vectors_through_the_endpoint(
         if frozen is not None and i == frozen["after"]:
             await _freeze(client, run_id, frozen["reason"])
         frozen_clock(monkeypatch, max(base, run_fold.from_ms(run_fold.parse_instant(e["at"]))))
-        body = {k: e[k] for k in ("id", "type", "at", "seg", "step", "pause_id", "target")}
+        body = {k: e[k] for k in ("id", "type", "at", "seg", "step", "pause_id", "target", "to")}
         if e["type"] == "start":
             body |= {"topic_id": topic["id"], "version": 1}
         r = await client.post(f"/runs/{e['id'] if e['type'] == 'start' else run_id}/events", json=body)
@@ -232,6 +233,7 @@ async def test_start_creates_a_running_run(client: httpx.AsyncClient) -> None:
             "step": None,
             "pause_id": None,
             "target": None,
+            "to": None,
             "arrival": out["events"][0]["arrival"],
             "effect": "applied",
             "reason": None,
@@ -612,7 +614,13 @@ async def test_pause_and_resume(client: httpx.AsyncClient) -> None:
     assert resumed["run"]["status"] == "running"
     assert resumed["run"]["revision"] == 4
     assert resumed["run"]["state"]["pauses"] == [
-        {"start": "2026-10-23T08:00:10Z", "end": "2026-10-23T08:00:15Z", "id": pause["event"]["id"]}
+        {
+            "start": "2026-10-23T08:00:10Z",
+            "end": "2026-10-23T08:00:15Z",
+            "id": pause["event"]["id"],
+            "start_id": pause["event"]["id"],  # fold v5 provenance (lap-move.md §3.2)
+            "end_id": resumed["event"]["id"],
+        }
     ]
     assert resumed["run"]["events"][-1]["pause_id"] == pause["event"]["id"]
     # Every change to an open run logs a run upsert.

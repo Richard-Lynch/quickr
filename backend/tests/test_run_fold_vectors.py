@@ -24,7 +24,7 @@ from tests.spec_cases import run_fold_v4_cases
 from tests.vectors import FIXTURES_DIR, check_or_write, dump_cases
 
 PATH = FIXTURES_DIR / "run-fold-vectors.json"
-GENERATOR_VERSION = 4
+GENERATOR_VERSION = 5
 
 RUN = "0a000000-0000-4000-8000-000000000000"
 T0 = run_fold.parse_instant("2026-10-23T08:00:00Z")
@@ -86,9 +86,11 @@ def ev(
     step: str | None = None,
     pause: int | str | None = None,
     target: int | str | None = None,
+    to: float | str | None = None,
 ) -> dict[str, Any]:
     """An event as the vectors carry it. ``n`` 0 is the run's start; a string is the id.
-    ``target`` (reopen, remove) is an event number or an id."""
+    ``target`` (reopen, remove, move) is an event number or an id; ``to`` (move) is seconds
+    like ``at``."""
     pause_id = eid(pause) if isinstance(pause, int) else pause
     return {
         "id": n if isinstance(n, str) else RUN if n == 0 else eid(n),
@@ -98,6 +100,7 @@ def ev(
         "step": step,
         "pause_id": pause_id,
         "target": eid(target) if isinstance(target, int) else target,
+        "to": None if to is None else at(to),
     }
 
 
@@ -895,6 +898,325 @@ CASES |= {
     ),
 }
 
+
+def mv(n: int, target: int | str, seconds: float, to: float) -> dict[str, Any]:
+    """A move (lap-move.md §3): ``target`` an event number or id, ``seconds`` its own stamp."""
+    return ev(n, "move", seconds, target=target, to=to)
+
+
+# lap-move.md §5.1, Phase B: `move(target, to)`, fold v5 (§3.3). Instants in seconds from T0.
+# Gap-wall shapes reused below: lap 60, stop 100, reopen 150, lap 180, stop 200 (gap [100, 150]).
+_GAP = [
+    START,
+    ev(1, "lap", 60, seg=0),
+    ev(2, "stop", 100),
+    ev(3, "reopen", 150, target=2),
+    ev(4, "lap", 180, seg=1),
+    ev(5, "stop", 200),
+]
+_TWO_LAPS = [START, ev(1, "lap", 60, seg=0), ev(2, "lap", 120, seg=1)]
+_PAUSE_LAP_STOP = [
+    START,
+    ev(1, "pause", 30),
+    ev(2, "resume", 60, pause=1),
+    ev(3, "lap", 90, seg=0),
+    ev(4, "stop", 120),
+]
+PHASE_B: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | None]] = {
+    # Windows and basics
+    "move-lap-earlier": ("none", [*_TWO_LAPS, mv(3, 1, 130, 45)], None),
+    "move-lap-later": ("none", [*_TWO_LAPS, mv(3, 1, 130, 90)], None),
+    "move-lap-out-of-range-before-previous": ("none", [*_TWO_LAPS, mv(3, 2, 130, 50)], None),
+    "move-lap-out-of-range-after-next": ("none", [*_TWO_LAPS, mv(3, 1, 130, 125)], None),
+    # Live: `to` may equal the move's own `at` ("now"), never pass it.
+    "move-lap-beyond-own-at": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), mv(2, 1, 100, 110), mv(3, 1, 100, 100)],
+        None,
+    ),
+    "move-lap-equal-to-neighbour-out-of-range": (
+        "none",
+        [*_TWO_LAPS, mv(3, 1, 130, 120), mv(4, 2, 130, 60), mv(5, 1, 130, 0)],
+        None,
+    ),
+    "move-open-segment-start": ("none", [START, ev(1, "lap", 60, seg=0), mv(2, 1, 90, 50)], None),
+    "move-next-step-boundary": (
+        "two",
+        [START, ev(1, "next", 100, seg=0), ev(2, "next", 200, seg=1), ev(3, "stop", 300), mv(4, 1, 400, 80)],
+        None,
+    ),
+    "move-pause-start": ("none", [*_PAUSE_LAP_STOP, mv(5, 1, 200, 20)], None),
+    "move-pause-end": ("none", [*_PAUSE_LAP_STOP, mv(5, 2, 200, 70)], None),
+    "move-open-pause-start": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "pause", 80), mv(3, 2, 100, 50)],
+        None,
+    ),
+    "move-lap-across-pause": (
+        "none",
+        [
+            START,
+            ev(1, "pause", 30),
+            ev(2, "resume", 50, pause=1),
+            ev(3, "lap", 60, seg=0),
+            ev(4, "stop", 120),
+            mv(5, 3, 200, 40),
+        ],
+        None,
+    ),
+    "move-closed-pause-across-open-segment-start": (
+        "none",
+        [START, ev(1, "pause", 30), ev(2, "resume", 50, pause=1), ev(3, "lap", 60, seg=0), mv(4, 2, 100, 70)],
+        None,
+    ),
+    # Gaps and provenance
+    "move-lap-into-gap-out-of-range": ("none", [*_GAP, mv(6, 1, 300, 120)], None),
+    "move-lap-across-gap-out-of-range": ("none", [*_GAP, mv(6, 1, 300, 170), mv(7, 4, 300, 70)], None),
+    "move-lap-inside-gap-stays-inside": (
+        "none",
+        [
+            START,
+            ev(1, "lap", 60, seg=0),
+            ev(2, "stop", 100),
+            ev(3, "lap", 120, seg=1),
+            ev(4, "reopen", 150, target=2),
+            ev(5, "stop", 200),
+            mv(6, 3, 300, 160),
+            mv(7, 3, 300, 90),
+            mv(8, 3, 300, 140),
+        ],
+        None,
+    ),
+    "move-lap-at-gap-stop-edge-stays-inside": (
+        "none",
+        [
+            START,
+            ev(1, "stop", 100),
+            ev(2, "lap", 100, seg=0),
+            ev(3, "reopen", 150, target=1),
+            ev(4, "stop", 200),
+            mv(5, 2, 300, 90),
+            mv(6, 2, 300, 120),
+        ],
+        None,
+    ),
+    "move-lap-at-gap-reopen-edge-stays-inside": (
+        "none",
+        [
+            START,
+            ev(1, "stop", 100),
+            ev(2, "reopen", 150, target=1),
+            ev(3, "lap", 150, seg=0),
+            ev(4, "stop", 200),
+            mv(5, 3, 300, 160),
+            mv(6, 3, 300, 130),
+        ],
+        None,
+    ),
+    # Equal-time stops (timers2.md `two-gap-pauses-equal-time`): gaps [60, 80] and [60, 100] intersect.
+    "move-lap-overlapping-gaps": (
+        "none",
+        [
+            START,
+            ev(1, "stop", 60),
+            ev(2, "reopen", 80, target=1),
+            ev(3, "stop", 60),
+            ev(10, "lap", 70, seg=0),  # inside both gaps: its window is their intersection (60, 80)
+            ev(4, "lap", 90, seg=1),  # inside [60, 100] only, after [60, 80]: (80, 100)
+            ev(5, "reopen", 100, target=3),
+            ev(6, "stop", 120),
+            mv(7, 4, 200, 70),
+            mv(8, 4, 200, 105),
+            mv(9, 4, 200, 85),
+            mv(11, 10, 200, 82),
+            mv(12, 10, 200, 75),
+        ],
+        None,
+    ),
+    # Gaps [50, 100] and [100, 150] share the edge 100: a lap at 100 is in both and can't move.
+    "move-lap-shared-gap-edge": (
+        "none",
+        [
+            START,
+            ev(5, "lap", 30, seg=0),
+            ev(1, "stop", 50),
+            ev(2, "reopen", 100, target=1),
+            ev(3, "stop", 100),
+            ev(4, "reopen", 150, target=3),
+            ev(6, "lap", 100, seg=1),
+            ev(7, "lap", 170, seg=2),
+            ev(8, "stop", 200),
+            mv(9, 7, 300, 120),
+            mv(10, 6, 300, 90),
+            mv(11, 6, 300, 110),
+            mv(12, 5, 300, 40),
+        ],
+        None,
+    ),
+    "move-lap-across-removed-gap-applies": (
+        "none",
+        [*_GAP, ev(6, "remove", 250, target=2), mv(7, 1, 300, 170)],
+        None,
+    ),
+    "move-pause-into-gap-out-of-range": (
+        "none",
+        [
+            START,
+            ev(1, "pause", 20),
+            ev(2, "resume", 40, pause=1),
+            ev(10, "pause", 80),  # the gap takes it over at 100: one pause [80, 150)
+            ev(3, "stop", 100),
+            ev(4, "reopen", 150, target=3),
+            ev(5, "pause", 160),
+            ev(6, "resume", 170, pause=5),
+            ev(7, "stop", 200),
+            mv(8, 2, 300, 120),
+            mv(9, 5, 300, 130),
+            mv(11, 10, 300, 110),  # only the wall stops it: the pause itself ends at 150
+            mv(12, 10, 300, 90),
+        ],
+        None,
+    ),
+    # A user pause a gap took over: its start is movable up to S.at; its end (the gap's) isn't.
+    "pause-open-across-stop-reopen": (
+        "none",
+        [
+            START,
+            ev(1, "pause", 30),
+            ev(2, "stop", 60),
+            ev(3, "reopen", 90, target=2),
+            ev(4, "resume", 100, pause=1),
+            ev(5, "stop", 120),
+            mv(6, 1, 200, 70),
+            mv(7, 1, 200, 45),
+            mv(8, 4, 200, 95),
+            mv(9, 3, 200, 85),
+        ],
+        None,
+    ),
+    "move-gap-pause-start-no-target": (
+        "none",
+        [
+            START,
+            ev(1, "stop", 60),
+            ev(2, "pause", 70),
+            ev(3, "reopen", 90, target=1),
+            ev(4, "stop", 120),
+            mv(5, 1, 200, 55),
+            mv(6, 2, 200, 65),
+        ],
+        None,
+    ),
+    "move-gap-edge-no-target": (
+        "none",
+        [START, ev(1, "stop", 60), ev(2, "reopen", 90, target=1), ev(3, "stop", 120), mv(4, 2, 200, 95)],
+        None,
+    ),
+    "move-user-pause-in-removed-gap": (
+        "none",
+        [
+            START,
+            ev(1, "stop", 60),
+            ev(2, "reopen", 90, target=1),
+            ev(3, "remove", 95, target=1),
+            ev(4, "pause", 70),
+            ev(5, "resume", 100, pause=4),
+            ev(6, "stop", 120),
+            mv(7, 4, 200, 65),
+            mv(8, 5, 200, 95),
+        ],
+        None,
+    ),
+    "timing-pause-start-end-id": (
+        "none",
+        [
+            START,
+            ev(1, "pause", 10),
+            ev(2, "resume", 20, pause=1),
+            ev(3, "pause", 30),
+            ev(4, "stop", 40),
+            ev(5, "reopen", 60, target=4),
+            ev(6, "stop", 70),
+            ev(7, "reopen", 80, target=6),
+            ev(8, "pause", 90),
+            ev(9, "stop", 100),
+        ],
+        None,
+    ),
+    # Arrival and frozen
+    "move-before-target-no-target": ("none", [START, mv(2, 1, 70, 50), ev(1, "lap", 60, seg=0)], None),
+    "move-twice-in-order": ("none", [*_TWO_LAPS, mv(3, 1, 130, 50), mv(4, 1, 131, 70)], None),
+    "move-second-judged-after-first": ("none", [*_TWO_LAPS, mv(3, 1, 130, 30), mv(4, 2, 131, 45)], None),
+    "move-of-move-no-target": ("none", [*_TWO_LAPS, mv(3, 1, 130, 50), mv(4, 3, 131, 40)], None),
+    "move-then-remove-deleted": (
+        "none",
+        [*_TWO_LAPS, mv(3, 1, 130, 50), ev(4, "remove", 140, target=1)],
+        None,
+    ),
+    "remove-then-move-deleted": (
+        "none",
+        [*_TWO_LAPS, ev(3, "remove", 130, target=1), mv(4, 1, 140, 50)],
+        None,
+    ),
+    "move-resume-of-removed-pause-deleted": (
+        "none",
+        [
+            START,
+            ev(1, "pause", 30),
+            ev(2, "resume", 40, pause=1),
+            ev(3, "stop", 60),
+            ev(4, "remove", 70, target=1),
+            mv(5, 2, 80, 45),
+        ],
+        None,
+    ),
+    "move-stale-lap-no-target": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "lap", 61, seg=0), mv(3, 2, 90, 70)],
+        None,
+    ),
+    "move-start-no-target": ("none", [START, ev(1, "lap", 60, seg=0), mv(2, RUN, 90, 10)], None),
+    "move-stop-no-target": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "stop", 120), mv(3, 2, 200, 100)],
+        None,
+    ),
+    # Another device's late lap at 80 (it saw the lap at 60) lands in the move's window.
+    "move-then-late-tap-in-window-out-of-range": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), mv(2, 1, 100, 90), ev(3, "lap", 80, seg=1)],
+        None,
+    ),
+    # Pass 2 runs on the original instants: the offline skip at 70 (seg 1, it saw the next at 60)
+    # applies though the move puts the boundary at 80.
+    "move-offline-tap-seg-unaffected": (
+        "two",
+        [START, ev(1, "next", 60, seg=0), mv(2, 1, 90, 80), ev(3, "skip", 70, seg=1, step="breakfast")],
+        None,
+    ),
+    "move-on-stopped-run-late-merge": (
+        "renamed",
+        [*_TWO_LAPS, ev(3, "stop", 180), mv(4, 2, 300, 100)],
+        None,
+    ),
+    "frozen-move-run-edited": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "stop", 120), mv(3, 1, 200, 50)],
+        (3, "run_edited"),
+    ),
+    "frozen-move-entry-deleted": (
+        "none",
+        [START, ev(1, "lap", 60, seg=0), ev(2, "stop", 120), mv(3, 1, 200, 50)],
+        (3, "entry_deleted"),
+    ),
+    "move-typed-laps-keep-labels": (
+        "tiktok",
+        [*_TWO_LAPS, ev(3, "lap", 180, seg=2), ev(4, "stop", 240), mv(5, 2, 300, 100)],
+        None,
+    ),
+}
+CASES |= PHASE_B
+
 # Stored timings decoded as every client decodes ``entries.timing`` (timers2.md §3.3): a pre-v2
 # timing has no event ids, no lap types and no terminal id; each reads back null.
 PRE_V2_TIMING: dict[str, Any] = {
@@ -939,6 +1261,7 @@ def to_event(d: dict[str, Any]) -> Event:
         step=d["step"],
         pause_id=d["pause_id"],
         target=d["target"],
+        to=None if d["to"] is None else run_fold.parse_instant(d["to"]),
     )
 
 
@@ -1034,20 +1357,45 @@ def build() -> dict[str, Any]:
                 "pending, `stale` unless it names the head of pending, which joins `skipped`. pause: "
                 "`already_paused` if paused. resume: `not_paused` if not paused, `stale` unless pause_id "
                 "is the open pause's id; else the pause [paused_since, at) closes.",
+                "Fold v5 (docs/specs/lap-move.md §3.3, normative): `move` (target, to; `to` is an instant "
+                "like `at`). Pass 1, after the duplicate and frozen checks: `no_target` (for good) unless "
+                "the target was seen BEFORE the move in arrival order and is a next, lap, pause or resume; "
+                "else it waits for pass 3. Pass 2 is unchanged (moves never reach it: `seg` checks use the "
+                "original instants) but records each pause's provenance: start_id = the applied user pause "
+                "that opened it (null when a gap pause opened it; a gap taking over an open user pause "
+                "keeps it), end_id = the applied user resume that ended it (null for a gap resume or the "
+                "stop). Pass 3, after pass 2 and the stop's end of an open pause, before the terminal "
+                "closes the open segment: boundaries b_1..b_n are the openers of segments 1..n (closed, "
+                "then open), b_0 = start (fixed), b_end = the terminal stop's at (none unless stopped); "
+                "pause edges are every folded pause in time order (gap pauses included, the open one last)."
+                " Walls: (S.at, R.at) of every role pair whose stop isn't removed, with S.at in the run. "
+                "For each move in arrival order: `deleted` if its target is removed or is a resume whose "
+                "pause_id is removed; `no_target` unless the target is a boundary's opener id, a pause's "
+                "start_id or a pause's end_id (never a pause's id); `out_of_range` unless lo < to < hi and "
+                "to <= the move's own at; else applied and that instant becomes `to` (later moves see it). "
+                "x is in gap (S, R) iff S <= x <= R. wall_lo(x) = max over walls of (S if x in it, R if R <"
+                " x, else -inf); wall_hi(x) = min over walls of (R if x in it, S if S > x, else +inf). b_k:"
+                " lo = max(b_{k-1} (b_0 for k = 1), wall_lo), hi = min(b_{k+1}, else b_end, else +inf; "
+                "wall_hi). Pause j start: lo = max(b_0, pause j-1's end, wall_lo), hi = min(its end if "
+                "closed, b_end, wall_hi). Pause j end: lo = max(its start, wall_lo), hi = min(pause j+1's "
+                "start, b_end, wall_hi). All at current instants. Then every segment, pause and "
+                "paused_since is rebuilt from the final instants and paused_ms recomputed (closed and open "
+                "pauses).",
                 "Terminal stop: an open pause ends at the stop, the open segment closes at it, status "
                 "`stopped` (the server says `finishing` while required answers are missing). Discard: "
                 "status `discarded`, no open segment or pause. Otherwise `paused` or `running`.",
-                "Segments: pauses stay whole; a segment's paused_ms is its overlap with them (an open "
-                "pause covers up to the segment's end: measure it to that end, not to a large sentinel), "
+                "Segments: pauses stay whole; a segment's paused_ms is its overlap with them (an open pause"
+                " covers up to the segment's end: measure it to that end, not to a large sentinel), "
                 "active_ms = length - paused_ms. Lap n (n counting lap segments from 1 in segment order, "
-                "the open one included) has lap_type = laps[(n-1) mod |laps|].key and label "
-                "'{that label} {(n-1) div |laps| + 1}', or lap_type null and 'Lap n' with no lap types; "
-                "steps have lap_type null. open.index = closed segment count; next_step = head of pending "
-                "while the run is open, else null. A segment's event_id/opened_by name the event that "
-                "opened it (null/'start' for the first); a pause's id is its pause event's (a gap pause's "
-                "is its stop's). terminal_id = the terminal stop's id (null unless stopped); lap_count = "
-                "closed lap segments; next_lap_type = the type of lap number lap_count + (open is a lap ? "
-                "1 : 0) + 1 while open and typed, else null.",
+                "the open one included) has lap_type = laps[(n-1) mod |laps|].key and label '{that label} "
+                "{(n-1) div |laps| + 1}', or lap_type null and 'Lap n' with no lap types; steps have "
+                "lap_type null. open.index = closed segment count; next_step = head of pending while the "
+                "run is open, else null. A segment's event_id/opened_by name the event that opened it "
+                "(null/'start' for the first); a pause's id is its pause event's (a gap pause's is its "
+                "stop's; the owner at its end), start_id/end_id its provenance (fold v5). terminal_id = the"
+                " terminal stop's id (null unless stopped); lap_count = closed lap segments; next_lap_type "
+                "= the type of lap number lap_count + (open is a lap ? 1 : 0) + 1 while open and typed, "
+                "else null.",
                 "Instants out: UTC, 'Z', six fraction digits only when the millisecond part is not zero "
                 "(how the API writes them). Compare by parsing to milliseconds or as strings.",
                 "timing (stopped runs only): started_at, ended_at, paused_ms = sum of pauses, active_ms "
@@ -1092,7 +1440,7 @@ def test_vectors_cover_timers2() -> None:
     names = {c["name"] for c in built["cases"]} | {t["name"] for t in built.get("timings", [])}
     missing = [name for name in run_fold_v4_cases() if name not in names]
     assert not missing, missing
-    assert built["meta"]["generator_version"] == 4
+    assert built["meta"]["generator_version"] == 5  # lap-move.md §5.1: fold v5
     assert list(built["timer_sets"]) == ["none", "two", "three", "renamed", "tiktok", "three_types"]
 
 
@@ -1367,3 +1715,187 @@ def test_vectors_cover_lap_move_phase_a() -> None:
     named = set(re.findall(r"`([a-z]+(?:-[a-z0-9]+)+)`", phase_a))
     assert named, "no Phase A cases named"
     assert named <= set(CASES), sorted(named - set(CASES))
+
+
+# lap-move.md §5.1, Phase B: the live clocks of every open Phase B case at "now" (its latest event
+# `at`, in seconds): (open.started_at, the open segment's paused time so far).
+OPEN_CLOCKS: dict[str, tuple[float, float]] = {
+    "move-lap-earlier": (120, 0),
+    "move-lap-later": (120, 0),
+    "move-lap-out-of-range-before-previous": (120, 0),
+    "move-lap-out-of-range-after-next": (120, 0),
+    "move-lap-beyond-own-at": (100, 0),
+    "move-lap-equal-to-neighbour-out-of-range": (120, 0),
+    "move-open-segment-start": (50, 0),
+    "move-open-pause-start": (60, 40),  # paused since 50 (moved from 80), "now" 100
+    "move-closed-pause-across-open-segment-start": (60, 10),  # the pause now ends at 70
+    "move-before-target-no-target": (60, 0),
+    "move-twice-in-order": (120, 0),
+    "move-second-judged-after-first": (45, 0),
+    "move-of-move-no-target": (120, 0),
+    "move-then-remove-deleted": (120, 0),
+    "remove-then-move-deleted": (120, 0),
+    "move-stale-lap-no-target": (60, 0),
+    "move-start-no-target": (60, 0),
+    "move-then-late-tap-in-window-out-of-range": (80, 0),
+    "move-offline-tap-seg-unaffected": (80, 0),
+}
+
+
+def test_phase_b_outputs_keep_t1_to_t5_and_the_live_clocks() -> None:
+    """lap-move.md §5.1: every Phase B stopped output passes T1 to T5; every open one has the
+    expected `open.started_at` and open-segment paused time."""
+    for name, (timer, events, frozen) in PHASE_B.items():
+        state = fold_case(timer, events, frozen)
+        if state.status == "stopped":
+            assert state.ended_at is not None
+            run_fold.check_timing(run_fold.project_timing(state, timer_of(timer)), captured_at=state.ended_at)
+            continue
+        assert state.open is not None, name
+        now = max(run_fold.parse_instant(e["at"]) for e in events)
+        previous = state.segments[-1].ended_at if state.segments else state.started_at
+        assert state.open.started_at == previous, name
+        paused = run_fold._overlap(state.open.started_at, now, state.pauses, state.paused_since)
+        assert ((state.open.started_at - T0) / 1000, paused / 1000) == OPEN_CLOCKS[name], name
+    assert {n for n, c in PHASE_B.items() if fold_case(*c).status != "stopped"} == set(OPEN_CLOCKS)
+
+
+def test_vectors_cover_lap_move_phase_b() -> None:
+    """lap-move.md §5.1 names the Phase B fold cases (three bullet groups); each is here."""
+    spec = (FIXTURES_DIR.parents[1] / "docs" / "specs" / "lap-move.md").read_text()
+    phase_b = spec[
+        spec.index("**Phase B** (`GENERATOR_VERSION") : spec.index("- Every Phase B stopped output")
+    ]
+    named = set(re.findall(r"`([a-z]+(?:-[a-z0-9]+)+)`", phase_b))
+    assert len(named) > 40, sorted(named)
+    assert named == set(PHASE_B), (sorted(named - set(PHASE_B)), sorted(set(PHASE_B) - named))
+    assert build()["meta"]["generator_version"] == 5
+
+
+def moved(name: str) -> dict[int, tuple[str, str | None]]:
+    """The effect of each move in the case, by event number."""
+    _, events, _ = CASES[name]
+    out = effects(name)
+    return {int(e["id"][-12:]): out[e["id"].lower()] for e in events if e["type"] == "move"}
+
+
+OK = ("applied", None)
+OUT = ("void", "out_of_range")
+NO = ("void", "no_target")
+GONE = ("void", "deleted")
+
+
+def pause_spans(name: str) -> list[tuple[float, float, str | None, str | None]]:
+    """(start s, end s, start_id, end_id) per closed pause."""
+    return [
+        ((p.start - T0) / 1000, (p.end - T0) / 1000, p.start_id, p.end_id)
+        for p in fold_case(*CASES[name]).pauses
+    ]
+
+
+def open_at(name: str) -> float:
+    state = fold_case(*CASES[name])
+    assert state.open is not None
+    return (state.open.started_at - T0) / 1000
+
+
+def test_phase_b_vectors_do_what_their_names_say() -> None:
+    """lap-move.md §3.3, one assert group per Phase B case of §5.1."""
+    # Windows and basics
+    assert (moved("move-lap-earlier"), spans("move-lap-earlier")) == (
+        {3: OK},
+        [(0, 45, 45, 0), (45, 120, 75, 0)],
+    )
+    assert (moved("move-lap-later"), spans("move-lap-later")) == ({3: OK}, [(0, 90, 90, 0), (90, 120, 30, 0)])
+    assert moved("move-lap-out-of-range-before-previous") == {3: OUT}
+    assert moved("move-lap-out-of-range-after-next") == {3: OUT}
+    assert spans("move-lap-out-of-range-after-next") == [(0, 60, 60, 0), (60, 120, 60, 0)]
+    assert moved("move-lap-beyond-own-at") == {2: OUT, 3: OK}  # `to` may equal the move's `at`
+    assert open_at("move-lap-beyond-own-at") == 100
+    assert moved("move-lap-equal-to-neighbour-out-of-range") == {3: OUT, 4: OUT, 5: OUT}
+    assert (moved("move-open-segment-start"), open_at("move-open-segment-start")) == ({2: OK}, 50)
+    assert labels("move-next-step-boundary") == ["Shower", "Breakfast", "Lap 1"]
+    assert spans("move-next-step-boundary") == [(0, 80, 80, 0), (80, 200, 120, 0), (200, 300, 100, 0)]
+    assert pause_spans("move-pause-start") == [(20, 60, eid(1), eid(2))]
+    assert spans("move-pause-start") == [(0, 90, 50, 40), (90, 120, 30, 0)]
+    assert pause_spans("move-pause-end") == [(30, 70, eid(1), eid(2))]
+    open_pause = fold_case(*CASES["move-open-pause-start"])
+    assert (moved("move-open-pause-start"), open_pause.paused_since) == ({3: OK}, T0 + 50_000)
+    assert spans("move-open-pause-start") == [(0, 60, 50, 10)]  # the open pause now reaches back into lap 1
+    assert spans("move-lap-across-pause") == [(0, 40, 30, 10), (40, 120, 70, 10)]
+    across = "move-closed-pause-across-open-segment-start"
+    assert (spans(across), pause_spans(across), open_at(across)) == (
+        [(0, 60, 30, 30)],
+        [(30, 70, eid(1), eid(2))],
+        60,
+    )
+    # Gaps and provenance
+    assert moved("move-lap-into-gap-out-of-range") == {6: OUT}  # the next boundary (180) would allow it
+    assert moved("move-lap-across-gap-out-of-range") == {6: OUT, 7: OUT}
+    inside = "move-lap-inside-gap-stays-inside"
+    assert (moved(inside), spans(inside)[1:]) == (
+        {6: OUT, 7: OUT, 8: OK},
+        [(60, 140, 40, 40), (140, 200, 50, 10)],
+    )
+    assert moved("move-lap-at-gap-stop-edge-stays-inside") == {5: OUT, 6: OK}
+    assert spans("move-lap-at-gap-stop-edge-stays-inside") == [(0, 120, 100, 20), (120, 200, 50, 30)]
+    assert moved("move-lap-at-gap-reopen-edge-stays-inside") == {5: OUT, 6: OK}
+    assert spans("move-lap-at-gap-reopen-edge-stays-inside") == [(0, 130, 100, 30), (130, 200, 50, 20)]
+    assert moved("move-lap-overlapping-gaps") == {7: OUT, 8: OUT, 9: OK, 11: OUT, 12: OK}  # every gap a wall
+    assert moved("move-lap-shared-gap-edge") == {9: OUT, 10: OUT, 11: OUT, 12: OK}
+    assert moved("move-lap-across-removed-gap-applies") == {7: OK}
+    assert spans("move-lap-across-removed-gap-applies")[0] == (0, 170, 170, 0)
+    assert moved("move-pause-into-gap-out-of-range") == {8: OUT, 9: OUT, 11: OUT, 12: OK}
+    assert pause_spans("move-pause-into-gap-out-of-range")[1] == (90, 150, eid(10), None)
+    takeover = "pause-open-across-stop-reopen"
+    assert moved(takeover) == {6: OUT, 7: OK, 8: NO, 9: NO}  # start up to S.at; the gap's end isn't movable
+    assert gaps(takeover) == [(45, 90, eid(2))]  # the owner is the gap's stop; the start is still the user's
+    assert pause_spans(takeover) == [(45, 90, eid(1), None)]
+    assert moved("move-gap-pause-start-no-target") == {5: NO, 6: NO}
+    assert eff("move-gap-pause-start-no-target", 2) == ("void", "already_paused")
+    assert moved("move-gap-edge-no-target") == {4: NO}
+    removed_gap = "move-user-pause-in-removed-gap"
+    assert (moved(removed_gap), pause_spans(removed_gap)) == ({7: OK, 8: NO}, [(65, 90, eid(4), None)])
+    ids = run_fold.project_timing(fold_case(*CASES["timing-pause-start-end-id"]), timer_of("none"))
+    assert [(p.id, p.start_id, p.end_id) for p in ids.pauses] == [
+        (eid(1), eid(1), eid(2)),  # user pause, user resume
+        (
+            eid(4),
+            eid(3),
+            None,
+        ),  # a user pause a gap took over: owner the stop, start the user's, end the gap's
+        (eid(6), None, None),  # a gap pause
+        (eid(8), eid(8), None),  # ended by the stop
+    ]
+    # Arrival and frozen
+    assert moved("move-before-target-no-target") == {2: NO}
+    assert (moved("move-twice-in-order"), spans("move-twice-in-order")[0]) == ({3: OK, 4: OK}, (0, 70, 70, 0))
+    assert moved("move-second-judged-after-first") == {3: OK, 4: OK}
+    assert spans("move-second-judged-after-first") == [(0, 30, 30, 0), (30, 45, 15, 0)]
+    assert moved("move-of-move-no-target") == {3: OK, 4: NO}
+    for name, move_n in (("move-then-remove-deleted", 3), ("remove-then-move-deleted", 4)):
+        assert (moved(name), eff(name, 1), spans(name)) == ({move_n: GONE}, GONE, [(0, 120, 120, 0)]), name
+    assert moved("move-resume-of-removed-pause-deleted") == {5: GONE}
+    assert (moved("move-stale-lap-no-target"), eff("move-stale-lap-no-target", 2)) == (
+        {3: NO},
+        ("void", "stale"),
+    )
+    assert moved("move-start-no-target") == {2: NO}
+    assert moved("move-stop-no-target") == {3: NO}
+    late = "move-then-late-tap-in-window-out-of-range"
+    assert (moved(late), eff(late, 3), spans(late)) == ({2: OUT}, OK, [(0, 60, 60, 0), (60, 80, 20, 0)])
+    offline = fold_case(*CASES["move-offline-tap-seg-unaffected"])
+    assert (moved("move-offline-tap-seg-unaffected"), eff("move-offline-tap-seg-unaffected", 3)) == (
+        {2: OK},
+        OK,
+    )
+    assert (spans("move-offline-tap-seg-unaffected"), offline.skipped) == ([(0, 80, 80, 0)], ("breakfast",))
+    merged = run_fold.project_timing(fold_case(*CASES["move-on-stopped-run-late-merge"]), timer_of("renamed"))
+    assert (moved("move-on-stopped-run-late-merge"), merged.edited) == ({4: OK}, False)
+    assert [s.label for s in merged.segments] == ["Cig 1", "Cig 2", "Cig 3"]
+    assert spans("move-on-stopped-run-late-merge") == [(0, 60, 60, 0), (60, 100, 40, 0), (100, 180, 80, 0)]
+    assert moved("frozen-move-run-edited") == {3: ("void", "run_edited")}
+    assert moved("frozen-move-entry-deleted") == {3: ("void", "entry_deleted")}
+    assert spans("frozen-move-run-edited") == [(0, 60, 60, 0), (60, 120, 60, 0)]
+    assert labels("move-typed-laps-keep-labels") == ["Run 1", "Rest 1", "Run 2", "Rest 2"]
+    assert spans("move-typed-laps-keep-labels")[1] == (60, 100, 40, 0)
