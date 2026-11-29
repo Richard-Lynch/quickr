@@ -592,6 +592,36 @@ async def test_run_action_backdated_taps(mcp_client: Client[Any]) -> None:
     assert late["event"]["effect"] == "void"
 
 
+@pytest.mark.usefixtures("may_day")
+async def test_backdated_tap_is_checked_and_stored_under_one_lock(
+    mcp_client: Client[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A tap that lands between run_action's first read and its write can't make it store a
+    stale `seg`: the check and the write share one transaction, from the state it checked."""
+    from app.services import runs as run_svc
+
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+    stale = await call(mcp_client, "get_run", run_id=run_id)  # open index 0
+    await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T11:30:00Z")
+    real_get_run = run_svc.get_run
+
+    async def stale_get_run(db: Any, rid: UUID) -> Any:
+        out = await real_get_run(db, rid)
+        return out.model_copy(update={"state": out.state.model_copy(update={"open": stale_open(out)})})
+
+    def stale_open(out: Any) -> Any:
+        return out.state.open.model_copy(update={"index": stale["state"]["open"]["index"]})
+
+    monkeypatch.setattr(run_svc, "get_run", stale_get_run)
+    lap = await call(mcp_client, "run_action", run_id=run_id, action="lap", at="2026-05-01T11:45:00Z")
+    assert (lap["event"]["effect"], lap["run"]["events"][-1]["seg"]) == ("applied", 1)
+    with pytest.raises(ToolError, match="must be after 2026-05-01T11:45:00Z"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:40:00Z"}
+        )
+
+
 # --- timers v2 (timers2.md §7.3, T28 and T32) ---------------------------------------------------
 
 TIMER_V2 = {

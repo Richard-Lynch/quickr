@@ -257,9 +257,7 @@ struct RunPanel: View {
         guard let run, run.isOpen, !run.resuming else { return nil }
         let now = serverNow
         let items = RunBackdate.Kind.allCases.filter { RunBackdate.offered($0, run.state) }.map { kind in
-            RunBackdateItems.Item(
-                kind: kind,
-                enabled: run.backdateRange(kind, serverNow: now).map { $0.lowerBound < $0.upperBound } ?? false)
+            RunBackdateItems.Item(kind: kind, enabled: run.canBackdate(kind, serverNow: now))
         }
         return RunBackdateItems(items: items) { openBackdate($0) }
     }

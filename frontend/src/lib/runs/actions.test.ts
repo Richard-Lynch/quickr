@@ -633,6 +633,25 @@ describe('tapRun with `at` (a backdated tap)', () => {
     expect(await queued()).toHaveLength(1);
   });
 
+  it('the seven-day cap: a one-instant range before now is offered, an empty one is not', async () => {
+    const WEEK = 7 * 24 * 60 * 60 * S;
+    const { deps } = setup([serverRun('r1', [ev('r1', 'start', T0)])], {
+      now: T0 + WEEK + 60 * S,
+      offset: 0,
+    });
+    await tapRun(deps, 'r1', LAP_CTX, 'lap', {}, { at: T0 + WEEK - 1 });
+    let run = runById(localRuns(deps.serverRuns(), await deps.outbox.list()), 'r1');
+    if (!run) throw new Error('no run');
+    expect(backdateWindow(run, LAP_CTX, 'lap', T0 + WEEK + 60 * S)?.range).toEqual({
+      lo: T0 + WEEK,
+      hi: T0 + WEEK,
+    });
+    await tapRun(deps, 'r1', LAP_CTX, 'lap', {}, { at: T0 + WEEK });
+    run = runById(localRuns(deps.serverRuns(), await deps.outbox.list()), 'r1');
+    if (!run) throw new Error('no run');
+    expect(backdateWindow(run, LAP_CTX, 'lap', T0 + WEEK + 60 * S)?.range).toBeNull();
+  });
+
   it('a backdated lap hands its new segment’s past alerts to `recordFired` first', async () => {
     const alerts = [
       { key: 'half', label: 'Half way', at: '30s', at_ms: 30 * S },

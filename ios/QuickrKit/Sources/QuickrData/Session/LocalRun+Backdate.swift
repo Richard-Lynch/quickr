@@ -32,6 +32,15 @@ extension LocalRun {
     /// The stamp a plain tap would get at `serverNow`: the sheet's anchor (lap-move.md §2.3).
     public func backdateNow(serverNow: Int) -> Int { RunClock.clamp(serverNow, after: ats.max()) }
 
+    /// Whether "…earlier" for `kind` is enabled now: the range holds an instant before the anchor
+    /// (`backdateNow`, the plain tap's own stamp). A one-instant range under the seven-day cap
+    /// counts; a range of the anchor alone doesn't (nothing to backdate). The PWA's
+    /// `backdateWindow` decides alike.
+    public func canBackdate(_ kind: RunBackdate.Kind, serverNow: Int) -> Bool {
+        guard let range = backdateRange(kind, serverNow: serverNow) else { return false }
+        return range.lowerBound < backdateNow(serverNow: serverNow)
+    }
+
     /// The sheet's subtitle and preview line for a backdated `kind` at `at`, the clocks read at
     /// `now` (lap-move.md §4.1).
     public func backdatePreview(_ kind: RunBackdate.Kind, at: Int, now: Int) -> RunBackdate.Preview? {

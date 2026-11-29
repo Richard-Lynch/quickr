@@ -193,4 +193,30 @@ import Testing
         #expect(pause.subtitle == "Pause Run 1")
         #expect(pause.line == "Run 1 would be 0:45 · paused 0:15")
     }
+
+    @Test("A2 · the seven-day cap: a one-instant range before the anchor is enabled, an empty one isn't")
+    func sevenDayCapBoundary() async throws {
+        let week = 7.0 * 24 * 60 * 60
+        let (h, writes, runId) = try await stopwatch()
+        h.wall.advance(by: week)  // now: a week and 60 s after the start
+        _ = try #require(try await writes.backdate(.lap, runId: runId, at: ms(week - 0.001)))
+        var run = try #require(try h.localRun(runId))
+        let now = ms(week + 60)
+        #expect(run.backdateRange(.lap, serverNow: now) == ms(week)...ms(week), "one instant: the cap")
+        #expect(run.canBackdate(.lap, serverNow: now), "an instant before the anchor")
+        _ = try #require(try await writes.backdate(.lap, runId: runId, at: ms(week)))
+        run = try #require(try h.localRun(runId))
+        #expect(run.backdateRange(.lap, serverNow: now) == nil)
+        #expect(!run.canBackdate(.lap, serverNow: now))
+    }
+
+    @Test("A2 · a range of the anchor alone (a future-dated event in the floor) isn't enabled")
+    func anchorOnlyRangeDisabled() async throws {
+        let (h, _, runId) = try await stopwatch()
+        let run = try #require(try h.localRun(runId))
+        // With no laps the range is [start + 1 ms, now]: enabled.
+        #expect(run.canBackdate(.lap, serverNow: ms(60)))
+        // At the start's own instant there is nothing earlier to pick.
+        #expect(!run.canBackdate(.lap, serverNow: ms(0)))
+    }
 }

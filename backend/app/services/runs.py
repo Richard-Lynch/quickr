@@ -490,29 +490,42 @@ def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fo
     return run_fold.fold(str(run.id), entry_svc.version_timer(version), [_fold_event(e) for e in events])
 
 
-async def check_backdated_tap(
-    db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime
-) -> tuple[run_backdate.Check, int] | None:
-    """lap-move.md §2.4 (MCP): the no-change check of a ``kind`` tap at an explicit ``at``
-    earlier than now, against the stored run, with the floor for the error text. None when the
-    run isn't open: such a tap keeps its old handling (the fold voids it)."""
-    await read_snapshot(db)
-    try:
-        run = await _resolve(db, run_id)
-        if run is None:
-            raise NotFound(f"run '{run_id}' not found")
-        if run.status not in OPEN:
-            return None
-        version = await db.get_one(TopicVersion, run.topic_version_id)
-        timer = entry_svc.version_timer(version)
-        events = [_fold_event(e) for e in await _events(db, run.id)]
-        state = run_fold.fold(str(run.id), timer, events)
-        tap = run_backdate.candidate(kind, str(uuid4()), run_fold.to_ms(at), state)
-        now_ms = run_fold.to_ms(now())
-        check = run_backdate.check_backdate(str(run.id), timer, events, tap, now_ms, require_offered=False)
-        return check, run_backdate.backdate_floor(kind, state, events)
-    finally:
-        await db.rollback()  # ends the snapshot
+@writer
+async def record_backdated_tap(
+    db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime, channel: Channel
+) -> Recorded | None:
+    """lap-move.md §2.4 (MCP): a ``kind`` tap at an explicit ``at`` earlier than now, checked
+    and stored in one transaction under the feed lock, so no tap can land between the check
+    and the write; the stored event (its ``seg`` included) is the checked one. A failed check
+    stores nothing (``InvalidRequest``). None when the run isn't open: such a tap keeps its old
+    handling (the fold voids it), recorded by the caller."""
+    run = await _resolve(db, run_id)
+    if run is None:
+        raise NotFound(f"run '{run_id}' not found")
+    if run.status not in OPEN:
+        return None
+    version = await db.get_one(TopicVersion, run.topic_version_id)
+    timer = entry_svc.version_timer(version)
+    events = [_fold_event(e) for e in await _events(db, run.id)]
+    state = run_fold.fold(str(run.id), timer, events)
+    tap = run_backdate.candidate(kind, str(uuid4()), run_fold.to_ms(at), state)
+    check = run_backdate.check_backdate(
+        str(run.id), timer, events, tap, run_fold.to_ms(now()), require_offered=False
+    )
+    if not check.ok:
+        raise InvalidRequest(_backdate_refusal(kind, check, run_backdate.backdate_floor(kind, state, events)))
+    body = RunEventIn(id=UUID(tap.id), type=kind, at=run_fold.from_ms(tap.at), seg=tap.seg)
+    return await record_event(db, run.id, body, channel)  # joins this transaction
+
+
+def _backdate_refusal(kind: run_backdate.BackdateKind, check: run_backdate.Check, floor: int) -> str:
+    if check.failure == "range":
+        last = "pause or resume" if kind == "pause" else "lap, next or skip"
+        after = run_fold.format_instant(floor)
+        return f"`at` must be after {after} (the run's last {last}) and not later than now"
+    if check.failure == "effect_changed":
+        return f"`at` would change an existing event ({check.event_id}); pick a later time"
+    return f"`at` would change the run's existing taps ({check.failure}); pick a later time"
 
 
 def _state_json(run: Run, state: run_fold.RunState, events: Sequence[RunEvent]) -> dict[str, Any]:
