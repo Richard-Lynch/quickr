@@ -137,7 +137,9 @@ extension RunUITests {
 
         XCTAssertTrue(moveFind(app, "run.step.lap.3").waitForNonExistence(timeout: 10), "one lap fewer")
         XCTAssertTrue(moveWait(moveFind(app, "run.step.lap.2"), "value == %@", "current"), "Run 2 is the open row")
-        XCTAssertEqual(moveSeconds(run1.label), before, "Rest 1's time joined Run 1: \(run1.label)")
+        // Each part was truncated to whole seconds on its own: the merged one may read 1 s more.
+        let merged = moveSeconds(run1.label) ?? 0
+        XCTAssertTrue((before...(before + 1)).contains(merged), "Rest 1's time joined Run 1: \(run1.label)")
     }
 
     /// The evidence screenshots (lap-move.md §4.1): the move sheet in dark mode, and at the
