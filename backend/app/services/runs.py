@@ -106,6 +106,10 @@ def _ms(at: datetime) -> datetime:
     return run_fold.from_ms(run_fold.to_ms(at))
 
 
+def _ms_or_none(at: datetime | None) -> int | None:
+    return None if at is None else run_fold.to_ms(at)
+
+
 @dataclass(frozen=True, slots=True)
 class Recorded:
     result: RunEventResult
@@ -152,6 +156,7 @@ async def run_out(db: AsyncSession, run: Run) -> RunOut:
                 step=e.step,
                 pause_id=e.pause_id,
                 target=e.target_id,
+                to=e.to_at,
                 arrival=e.arrival,
                 effect=effects[str(e.id)]["effect"],
                 reason=effects[str(e.id)]["reason"],
@@ -279,6 +284,7 @@ async def _replay(db: AsyncSession, run: Run, body: RunEventIn, at: datetime) ->
         # A reopen sent without a target stored the one it resolved to (timers2.md §4.2): the
         # target as sent is compared, not the resolved one.
         and (None if stored.payload.get("target_resolved") else stored.target_id) == body.target
+        and _ms_or_none(stored.to_at) == _ms_or_none(body.to)  # a move's new instant (lap-move.md §3.2)
         and (body.type != "start" or body.topic_id == run.topic_id)
     )
     if not same:
@@ -337,6 +343,7 @@ def _new_event(
         step=body.step,
         pause_id=body.pause_id,
         target_id=target if target is not None else body.target,
+        to_at=None if body.to is None else _ms(body.to),  # truncated like `at` (lap-move.md §3.2)
         payload=payload,
         source=body.source or channel.value,
     )
