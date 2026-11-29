@@ -11,6 +11,12 @@ pointing here), [sync-protocol.md](../ios/specs/sync-protocol.md),
 holds unchanged. **Plan:** [t2-plan.md](t2-plan.md) (milestone M1 of programme
 T2).
 
+> **Fold v5 (lap-move Phase B, api_level 3).** [lap-move.md](lap-move.md) §3.3
+> extends this fold with the `move(target, to)` event: a pass-1 branch, pause
+> edge provenance (`TimingPause.start_id`/`end_id`) and a pass-3 retime of
+> boundaries. Vectors are generator 5. For moves, lap-move.md is normative; the
+> rest of this fold holds unchanged.
+
 **Normative language.** **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow
 RFC 2119. **[server]** marks a backend requirement, **[ios]** an iOS one and
 **[pwa]** a PWA one. A rule marked **[deviation]** departs from the M0 design
