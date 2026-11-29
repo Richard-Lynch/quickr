@@ -33,6 +33,9 @@ STEPS = [{"key": "shower", "label": "Shower"}, {"key": "breakfast", "label": "Br
 REQUIRED = [{"key": "mood", "label": "Mood", "type": "int", "min": 0, "max": 10}]
 OPTIONAL = [{"key": "note", "label": "Note", "type": "str", "required": False}]
 VECTORS = json.loads((FIXTURES_DIR / "run-fold-vectors.json").read_text())
+# lap-move B1 (fold v5) lands before the wire: fold vectors with a `move` event run through the
+# fold only (test_run_fold_vectors.py) until B2 adds `move` and `to` to the API. B2 removes this.
+REQUIRES_WIRE_MOVE = True
 
 
 def frozen_clock(monkeypatch: pytest.MonkeyPatch, at: datetime) -> None:
@@ -134,6 +137,8 @@ async def test_fold_vectors_through_the_endpoint(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
 ) -> None:
     events = case["events"]
+    if REQUIRES_WIRE_MOVE and any(e["type"] == "move" for e in events):
+        pytest.skip("requires_wire_move: `move` isn't on the wire until lap-move B2")
     start = run_fold.from_ms(run_fold.parse_instant(events[0]["at"]))
     # Late enough for every event (at most 24h ahead), early enough for the start (7 days old);
     # a remove may come years later (no 7-day bound, timers2.md §3.4), so the clock follows it.
