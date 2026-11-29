@@ -7,10 +7,12 @@ import { describe, expect, it } from 'vitest';
 
 import { ev, T0 } from '../../test/runs';
 import {
+  alertFloor,
   alertKeys,
   alertSchedule,
   LATE_DROP_MS,
   nextAlert,
+  pastAlerts,
   planAlerts,
   type AlertTimer,
 } from './alerts';
@@ -217,5 +219,60 @@ describe('alertSchedule', () => {
       due: [],
       next: null,
     });
+  });
+});
+
+// lap-move.md §2.4 "Alerts [pwa]": a backdated Lap/Next records the new segment's past alerts
+// as fired; Pause earlier… can't go back past an alert (`alert_floor`).
+describe('backdated taps', () => {
+  /** Rest 1 opened 40 s ago by a backdated lap: Half way (30 s) is past, Done (60 s) isn't. */
+  const NOW = REST_AT + 40 * S;
+
+  it('pastAlerts: the new segment’s alerts at or before the confirm instant', () => {
+    const r = run([start, lap]);
+    expect(pastAlerts(r, TIMER, NOW).map((a) => [a.key, a.at])).toEqual([
+      ['half', REST_AT + 30 * S],
+    ]);
+    // At exactly its instant it is past too ("at or before").
+    expect(pastAlerts(r, TIMER, REST_AT + 30 * S).map((a) => a.key)).toEqual(['half']);
+    expect(pastAlerts(r, TIMER, REST_AT + 30 * S - 1)).toEqual([]);
+  });
+
+  it('recording pastAlerts as fired leaves the catch-up nothing to fire late', () => {
+    const r = run([start, lap]);
+    const before = alertSchedule([{ run: r, timer: TIMER }], NOW, new Set());
+    // Without the record, Half way is 10 s late: inside the 30 s catch-up, it would fire.
+    expect(before.due.map((a) => a.key)).toEqual(['half']);
+    const fired = new Set(pastAlerts(r, TIMER, NOW).flatMap(alertKeys));
+    const after = alertSchedule([{ run: r, timer: TIMER }], NOW, fired);
+    expect(after.due).toEqual([]);
+    expect(after.next?.key).toBe('done');
+  });
+
+  it('pastAlerts while paused counts active time up to the confirm instant', () => {
+    // Paused 10 s into Rest 1, for 30 s: Half way (30 s active) isn't past; at 25 s active
+    // nothing is. Resumed later, Half way stays unrecorded and fires on time.
+    const paused = run([start, lap, ev('p1', 'pause', REST_AT + 10 * S)]);
+    expect(pastAlerts(paused, TIMER, NOW)).toEqual([]);
+    // Paused 35 s in: Half way had passed before the pause.
+    const late = run([start, lap, ev('p1', 'pause', REST_AT + 35 * S)]);
+    expect(pastAlerts(late, TIMER, NOW).map((a) => a.key)).toEqual(['half']);
+  });
+
+  it('alertFloor: the latest open-segment alert instant at or before now, else null', () => {
+    const r = run([start, lap]);
+    expect(alertFloor(r, TIMER, REST_AT + 20 * S)).toBeNull();
+    expect(alertFloor(r, TIMER, NOW)).toBe(REST_AT + 30 * S);
+    expect(alertFloor(r, TIMER, REST_AT + 70 * S)).toBe(REST_AT + 60 * S);
+    // Shifted by a closed pause in the segment, as planAlerts shifts it.
+    const resumed = run([
+      start,
+      lap,
+      ev('p1', 'pause', REST_AT + 10 * S),
+      ev('u1', 'resume', REST_AT + 20 * S, { pause_id: 'p1' }),
+    ]);
+    expect(alertFloor(resumed, TIMER, NOW + 5 * S)).toBe(REST_AT + 40 * S);
+    // An untyped lap (no alerts): none.
+    expect(alertFloor(run([start]), TIMER, NOW)).toBeNull();
   });
 });

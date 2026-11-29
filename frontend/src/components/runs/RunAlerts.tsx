@@ -80,6 +80,30 @@ function claim(alert: PlannedAlert): boolean {
   return true;
 }
 
+/**
+ * Record `alerts` as fired without firing them (lap-move.md §2.4, "Alerts [pwa]"): a backdated
+ * Lap or Next calls this with the new segment's past alerts (`pastAlerts`) before the tap is
+ * enqueued, so the optimistic state's first render finds them fired and the 30 s catch-up
+ * stays silent. Synchronous, like {@link claim}.
+ */
+export function recordFiredAlerts(alerts: readonly PlannedAlert[]): void {
+  const keys = alerts.flatMap(alertKeys);
+  if (keys.length === 0) return;
+  const now = firedSet();
+  const fresh = keys.filter((k) => !now.has(k));
+  mine = [...mine, ...fresh].slice(-MAX_FIRED);
+  try {
+    localStorage.setItem(FIRED_ALERTS_KEY, JSON.stringify([...now, ...fresh].slice(-MAX_FIRED)));
+  } catch {
+    // memory only
+  }
+}
+
+/** The fired record as it stands (every tab's), for tests. */
+export function firedAlertKeys(): ReadonlySet<string> {
+  return firedSet();
+}
+
 /** Tests: forget the fired alerts. */
 export function resetFiredAlerts(): void {
   mine = [];

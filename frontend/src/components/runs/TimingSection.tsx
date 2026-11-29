@@ -51,7 +51,9 @@ interface RemoveAsk {
  * paused time, each segment and, in the same list, the pauses between the segments they fall
  * in (content-display.md §3.2, `timingRows`), the skipped steps, and Edit times. Rows are
  * `entry.timing.segment.<i>` and `entry.timing.pause.<i>`, 0-based in `timing.segments` and
- * `timing.pauses`. The edit is a PATCH with
+ * `timing.pauses`. "Edit all times…" (lap-move.md §4.3) sits beside Resume run, above the rows,
+ * and its sheet warns before the first save that Resume and late taps stop working once saved.
+ * The edit is a PATCH with
  * `timing` and `expected_revision`, online like every other PWA entry edit (`useUpdateEntry`);
  * the server's 422 field errors show on the fields they name.
  *
@@ -269,6 +271,33 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
           <span className="text-sm text-muted">{fmtDuration(timing.paused_ms)} paused</span>
         ) : null}
       </div>
+      <div className="flex flex-wrap gap-2">
+        {canResume ? (
+          <Button
+            variant="primary"
+            icon={<Icon name="play" />}
+            data-testid="entry-resume"
+            loading={tapping === 'reopen'}
+            disabled={tapping !== null}
+            onClick={() => void resume()}
+          >
+            {tapping === 'reopen' ? 'Resuming…' : 'Resume run'}
+          </Button>
+        ) : null}
+        {/* lap-move.md §4.3: "Edit all times…", beside Resume run, above the rows so it is
+            reachable without scrolling past them. A save now would mark the run edited and
+            void the queued remove (timers2.md §3.6): the times can be edited once it is
+            acked. */}
+        <Button
+          icon={<Icon name="clock" />}
+          disabled={pending}
+          title={pending ? 'Waiting for a removal to sync' : undefined}
+          data-testid="entry-timing-edit"
+          onClick={() => open(entry.revision, entry.timing)}
+        >
+          Edit all times…
+        </Button>
+      </div>
       <ol className="flex flex-col divide-y divide-dashed divide-line" aria-label="Segments">
         {rows.map((row) =>
           row.kind === 'pause' ? (
@@ -322,36 +351,12 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
       </ol>
       {rows.some((r) => controlOf(r).kind === 'disabled') ? (
         <p id={disabledWhyId} className="text-sm text-muted" data-testid="entry.timing.remove.why">
-          A lap that starts at a step boundary can’t be removed: change it with Edit times.
+          A lap that starts at a step boundary can’t be removed: change it with Edit all times.
         </p>
       ) : null}
       {timing.skipped.length > 0 ? (
         <p className="text-sm text-muted">Skipped: {timing.skipped.map(label).join(', ')}</p>
       ) : null}
-      <div className="flex flex-wrap gap-2">
-        {canResume ? (
-          <Button
-            variant="primary"
-            icon={<Icon name="play" />}
-            data-testid="entry-resume"
-            loading={tapping === 'reopen'}
-            disabled={tapping !== null}
-            onClick={() => void resume()}
-          >
-            {tapping === 'reopen' ? 'Resuming…' : 'Resume run'}
-          </Button>
-        ) : null}
-        {/* A save now would mark the run edited and void the queued remove (timers2.md
-            §3.6): the times can be edited once it is acked. */}
-        <Button
-          icon={<Icon name="clock" />}
-          disabled={pending}
-          title={pending ? 'Waiting for a removal to sync' : undefined}
-          onClick={() => open(entry.revision, entry.timing)}
-        >
-          Edit times
-        </Button>
-      </div>
       <ConfirmSheet
         open={ask !== null}
         onClose={() => setAsk(null)}
@@ -371,7 +376,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
         onClose={() => setOpened(null)}
         wide
         title="Edit times"
-        description="The run’s end is the entry’s time. Later taps on this run are ignored once you save."
+        description="The run’s end is the entry’s time. Resume and late taps stop working once you save."
       >
         {opened ? (
           <TimingEditor
