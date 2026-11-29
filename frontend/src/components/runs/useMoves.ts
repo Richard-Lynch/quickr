@@ -28,10 +28,15 @@ import {
   type RunContext,
 } from '../../lib/runs/actions';
 import { moveTargetOf, timingFromWire, type MoveTarget } from '../../lib/runs/fold';
-import { hasQueuedMove, projectedEntryTiming, type LocalRun } from '../../lib/runs/localView';
+import {
+  hasQueuedMove,
+  isOpen,
+  projectedEntryTiming,
+  type LocalRun,
+} from '../../lib/runs/localView';
 import type { StoredTimingWire, Timing } from '../../lib/runs/types';
 import { useRuns } from '../../lib/runs/useRuns';
-import { useRunActions } from './useRunActions';
+import { useRunActions, type RunActions } from './useRunActions';
 
 /** Why Move is unavailable on an entry whose run's events aren't here (lap-move.md §3.5). */
 export const CONNECT_TO_MOVE = 'Connect to move times.';
@@ -56,6 +61,26 @@ export interface MoveModel {
 
 const lookup = (targets: readonly MoveTarget[]) => (id: string | null | undefined) =>
   id == null ? null : moveTargetOf(targets, id);
+
+/**
+ * The Move model of `run` as the caller has it (the run panel's run, from the local view,
+ * whose events already carry this device's queued items), with `move` its `actions.move`.
+ * Null while the context isn't known or the run is "resuming" from its entry (no events).
+ */
+export function liveMoveModel(
+  run: LocalRun,
+  ctx: RunContext | null,
+  move: RunActions['move'],
+): MoveModel | null {
+  if (ctx === null || run.resuming) return null;
+  const source = { runId: run.id, events: run.events, aliases: run.aliases, open: isOpen(run) };
+  const targets = moveWindows(source, moveStamp(source));
+  return {
+    targets,
+    targetOf: lookup(targets),
+    move: (target, to) => move(run.id, ctx, target, to),
+  };
+}
 
 /**
  * A live run's Move model (a run in the local view, open or just stopped): null when the run

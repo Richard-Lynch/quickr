@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState } from 'react';
+import { useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { mapApiError } from '../../api/errors';
@@ -10,10 +10,16 @@ import { formatDateTime } from '../../lib/dates';
 import { removeControl, spokenDuration, timingRows, type TimingRow } from '../../lib/entryTiming';
 import { kickOutbox } from '../../lib/outbox/client';
 import { useOutbox } from '../../lib/outbox/useOutbox';
-import { tapRun, type EntryRef, type RunContext } from '../../lib/runs/actions';
-import { timingFromWire, timingToWire } from '../../lib/runs/fold';
+import {
+  moveSource,
+  MoveRefused,
+  tapRun,
+  type EntryRef,
+  type RunContext,
+} from '../../lib/runs/actions';
+import { timingFromWire, timingToWire, type MoveTarget } from '../../lib/runs/fold';
 import { fmtDuration } from '../../lib/runs/format';
-import { hasQueuedMove, isOpen, projectedEntryTiming } from '../../lib/runs/localView';
+import { hasQueuedMove, isOpen } from '../../lib/runs/localView';
 import { resumableFromDetail } from './model';
 import type { LapType } from '../../lib/runs/types';
 import { useRuns } from '../../lib/runs/useRuns';
@@ -22,8 +28,11 @@ import { Badge, Card } from '../ui/Card';
 import { Icon } from '../ui/Icon';
 import { ConfirmSheet, Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
+import { AdjustTimeSheet, clockTime, moveLabel, type AdjustOutcome } from './AdjustTimeSheet';
+import { ChoiceSheet } from './ChoiceSheet';
+import { movePreview } from './movePreview';
 import { TimingEditor } from './TimingEditor';
-import { useEntryRun } from './useMoves';
+import { useEntryMove, useEntryRun } from './useMoves';
 import { timingFieldOf, type FieldErrors } from './timingEdit';
 
 interface Props {
@@ -41,6 +50,20 @@ interface Props {
   now?: () => number;
 }
 
+/** A row's Move (lap-move.md §4.3): none, disabled (with why), or the edges it can move. */
+type MoveControl =
+  | { kind: 'none' }
+  | { kind: 'disabled' }
+  | { kind: 'segment'; target: MoveTarget; label: string }
+  | { kind: 'pause'; start: MoveTarget | null; end: MoveTarget | null };
+
+/** The Move sheet open: the edge, frozen at open (lap-move.md §4.1). */
+interface Moving {
+  title: string;
+  target: MoveTarget;
+  now: number;
+}
+
 /** What a Remove asks before it is sent (content-display.md §3.2). */
 interface RemoveAsk {
   target: string;
@@ -52,7 +75,12 @@ interface RemoveAsk {
  * paused time, each segment and, in the same list, the pauses between the segments they fall
  * in (content-display.md §3.2, `timingRows`), the skipped steps, and Edit times. Rows are
  * `entry.timing.segment.<i>` and `entry.timing.pause.<i>`, 0-based in `timing.segments` and
- * `timing.pauses`. "Edit all times…" (lap-move.md §4.3) sits beside Resume run, above the rows,
+ * `timing.pauses`. Beside Remove, Move (lap-move.md §4.3, `entry-timing-move-<i>`,
+ * `entry-timing-pause-move-<j>`): each segment row but the first, and each pause row with a
+ * movable edge, opens the adjust-time sheet over that boundary's window, a local fold v5 of the
+ * run's fetched events (`useEntryMove`); a pause first asks "Move start" / "Move end" (each
+ * only when movable). Without the events (offline, never fetched) Move is disabled: "Connect
+ * to move times." "Edit all times…" (lap-move.md §4.3) sits beside Resume run, above the rows,
  * and its sheet warns before the first save that Resume and late taps stop working once saved.
  * The edit is a PATCH with
  * `timing` and `expected_revision`, online like every other PWA entry edit (`useUpdateEntry`);
@@ -70,17 +98,19 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   // A14: this device's queued removes of the run, applied to the entry's timing until the
   // ack replaces the entry (revision unchanged here, a pending mark meanwhile). Its queued
   // moves too (lap-move.md §3.5), by a local fold of the run's fetched events.
-  const fetched = useEntryRun(entry);
-  const projected = useMemo(
-    () =>
-      projectedEntryTiming({ id: entry.id, timing: timingFromWire(entry.timing) }, items, fetched),
-    [entry.id, entry.timing, items, fetched],
-  );
+  const mv = useEntryMove(entry, ctx);
+  // The same cached `getRun` as the model's: the preview folds its events.
+  const fetchedRun = useEntryRun(entry);
+  const projected = mv.projected;
   const pending = projected.pending;
   const timing: Timing = pending
     ? { ...timingToWire(projected.timing), skipped: [...projected.timing.skipped] }
     : entry.timing;
   const [ask, setAsk] = useState<RemoveAsk | null>(null);
+  const [choosing, setChoosing] = useState<{ start: string | null; end: string | null } | null>(
+    null,
+  );
+  const [moving, setMoving] = useState<Moving | null>(null);
   const [tapping, setTapping] = useState<'remove' | 'reopen' | null>(null);
   // A15: the server would refuse a reopen while the topic has another open run.
   const topicBusy =
@@ -192,6 +222,35 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
     }
   };
 
+  /** Open the Move sheet over event `id`'s window as it is now. */
+  const openMove = (id: string, title: string) => {
+    const target = mv.targetOf(id);
+    if (target) setMoving({ title, target, now: now() });
+  };
+
+  const confirmMove = async (target: string, t: number): Promise<AdjustOutcome> => {
+    try {
+      const item = await mv.move(target, t);
+      if (!item) {
+        toast({ title: 'That can’t be moved now', tone: 'danger' });
+        return { kind: 'closed' };
+      }
+      void kickOutbox(true);
+      return { kind: 'done' };
+    } catch (err) {
+      if (err instanceof MoveRefused) {
+        const w = err.window;
+        return { kind: 'changed', range: w && w.min <= w.max ? { lo: w.min, hi: w.max } : null };
+      }
+      toast({
+        title: 'That wasn’t moved',
+        description: mapApiError(err).message,
+        tone: 'danger',
+      });
+      return { kind: 'closed' };
+    }
+  };
+
   const resume = async () => {
     if (!ctx) return;
     setTapping('reopen');
@@ -217,6 +276,9 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
 
   const lapTypeLabel = (key: string) => laps.find((l) => l.key === key)?.label ?? key;
 
+  const segmentLabel = (row: Extract<TimingRow, { kind: 'segment' }>) =>
+    row.segment.kind === 'step' && row.segment.step ? label(row.segment.step) : row.segment.label;
+
   /** The row's Remove button, if it has one (content-display.md §3.2). */
   const rows = timingRows(timing);
   const controlOf = (row: TimingRow) =>
@@ -226,6 +288,56 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   // A disabled button shows no tooltip (nor on touch): a muted note under the rows says why,
   // and each disabled Remove is described by it.
   const disabledWhyId = useId();
+  const moveWhyId = useId();
+
+  /** The row's Move (lap-move.md §4.3): by Remove's rules, and only with the run's events. */
+  const moveOf = (row: TimingRow): MoveControl => {
+    if (!ctx || timing.edited) return { kind: 'none' };
+    if (row.kind === 'segment') {
+      if (row.index === 0 || row.segment.event_id === null) return { kind: 'none' };
+      if (!mv.available) return { kind: 'disabled' };
+      const target = mv.targetOf(row.segment.event_id);
+      return target?.kind === 'boundary'
+        ? { kind: 'segment', target, label: segmentLabel(row) }
+        : { kind: 'none' };
+    }
+    if (row.pause.start_id === null && row.pause.end_id === null) return { kind: 'none' };
+    if (!mv.available) return { kind: 'disabled' };
+    const start = mv.targetOf(row.pause.start_id);
+    const end = mv.targetOf(row.pause.end_id);
+    const s = start?.kind === 'pause_start' ? start : null;
+    const e = end?.kind === 'pause_end' ? end : null;
+    return s || e ? { kind: 'pause', start: s, end: e } : { kind: 'none' };
+  };
+  const moveColumn = rows.some((r) => moveOf(r).kind !== 'none');
+  const moveButton = (row: TimingRow, name: string) => {
+    const control = moveOf(row);
+    if (control.kind === 'none')
+      return moveColumn ? <span className="w-9 shrink-0" aria-hidden /> : null;
+    const testId =
+      row.kind === 'pause'
+        ? `entry-timing-pause-move-${String(row.index)}`
+        : `entry-timing-move-${String(row.index)}`;
+    return (
+      <IconButton
+        label={`Move ${name}`}
+        size="sm"
+        data-testid={testId}
+        disabled={control.kind === 'disabled' || tapping !== null}
+        title={control.kind === 'disabled' ? undefined : `Move ${name}`}
+        aria-describedby={control.kind === 'disabled' ? moveWhyId : undefined}
+        className="-my-1.5"
+        onClick={() => {
+          if (control.kind === 'segment')
+            openMove(control.target.target, `Move the start of ${control.label}`);
+          else if (control.kind === 'pause')
+            setChoosing({ start: control.start?.target ?? null, end: control.end?.target ?? null });
+        }}
+      >
+        <Icon name="clock" className="size-4" />
+      </IconButton>
+    );
+  };
   const removeButton = (row: TimingRow, name: string) => {
     const control = controlOf(row);
     if (control.kind === 'none')
@@ -328,6 +440,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
               <span className="flex-1">
                 Paused · <span className="font-mono tabular">{fmtDuration(row.ms)}</span>
               </span>
+              {moveButton(row, `pause, ${fmtDuration(row.ms)}`)}
               {removeButton(row, `pause, ${fmtDuration(row.ms)}`)}
             </li>
           ) : (
@@ -359,6 +472,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
               <span className="font-mono text-sm font-semibold tabular">
                 {fmtDuration(row.segment.active_ms)}
               </span>
+              {moveButton(row, row.segment.label)}
               {removeButton(row, row.segment.label)}
             </li>
           ),
@@ -367,6 +481,11 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
       {rows.some((r) => controlOf(r).kind === 'disabled') ? (
         <p id={disabledWhyId} className="text-sm text-muted" data-testid="entry.timing.remove.why">
           A lap that starts at a step boundary can’t be removed: change it with Edit all times.
+        </p>
+      ) : null}
+      {rows.some((r) => moveOf(r).kind === 'disabled') && mv.unavailable ? (
+        <p id={moveWhyId} className="text-sm text-muted" data-testid="entry-timing-move-why">
+          {mv.unavailable}
         </p>
       ) : null}
       {timing.skipped.length > 0 ? (
@@ -386,6 +505,70 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
         danger
         busy={tapping === 'remove'}
       />
+      <ChoiceSheet
+        open={choosing !== null}
+        title="Move this pause"
+        label="Pause edges"
+        choices={[
+          ...(choosing?.start
+            ? [
+                {
+                  id: 'start',
+                  testId: 'entry-timing-pause-move-start',
+                  label: 'Move start',
+                  icon: 'clock' as const,
+                },
+              ]
+            : []),
+          ...(choosing?.end
+            ? [
+                {
+                  id: 'end',
+                  testId: 'entry-timing-pause-move-end',
+                  label: 'Move end',
+                  icon: 'clock' as const,
+                },
+              ]
+            : []),
+        ]}
+        onPick={(id) => {
+          const target = id === 'start' ? choosing?.start : choosing?.end;
+          setChoosing(null);
+          if (target)
+            openMove(target, id === 'start' ? 'Move the pause’s start' : 'Move the pause’s end');
+        }}
+        onClose={() => setChoosing(null)}
+      />
+      {moving ? (
+        <AdjustTimeSheet
+          open
+          mode="move"
+          title={moving.title}
+          subtitle={`Now ${clockTime(moving.target.at)}`}
+          anchor={moving.target.at}
+          range={{ lo: moving.target.min, hi: moving.target.max }}
+          preview={(t) => {
+            const source = moveSource(runs, items, entry.id, fetchedRun);
+            return source
+              ? movePreview(
+                  source.runId,
+                  { steps, laps },
+                  source.events,
+                  moving.target,
+                  t,
+                  moving.now,
+                )
+              : '';
+          }}
+          confirmLabel={moveLabel}
+          onConfirm={async (t) => {
+            const out = await confirmMove(moving.target.target, t);
+            if (out.kind !== 'changed') setMoving(null);
+            return out;
+          }}
+          onCancel={() => setMoving(null)}
+        />
+      ) : null}
       <Sheet
         open={editing}
         onClose={() => setOpened(null)}

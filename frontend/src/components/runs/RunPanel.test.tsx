@@ -13,6 +13,7 @@ import { runsQueryKey } from '../../api/runs';
 import { formatInstant } from '../../lib/runs/instant';
 import { normalTimer } from '../../test/timer';
 import { renderRunApp, RUN_ID, seedRun, timedTopic, type Harness } from '../../test/runUi';
+import { clockTime } from './AdjustTimeSheet';
 import { firedAlertKeys, resetFiredAlerts } from './RunAlerts';
 import { LONG_PRESS_MS } from './useLongPress';
 
@@ -210,5 +211,159 @@ describe('Lap earlier… on the run panel', () => {
     const item = await screen.findByTestId('run-lap-at');
     expect(item).toBeDisabled();
     expect(item).toHaveTextContent('Nothing to backdate yet');
+  });
+});
+
+// MARK: - Moving a live boundary (lap-move.md §4.2, D5; §5.2 "a row tap opens the boundary sheet")
+
+/** The seeded event ids of `seedRun`: the i-th tap is `…01<ii>`. */
+const tapId = (i: number) => `0b5e0000-0000-4000-8000-0000000001${String(i).padStart(2, '0')}`;
+
+/** The stored instant of event `id` of the seeded run, epoch ms. */
+function storedAt(hh: Harness, id: string): number {
+  const e = hh.server.runs.get(RUN_ID)?.events.find((x) => x.id === id);
+  if (!e) throw new Error(`no event ${id}`);
+  return e.at;
+}
+
+/** Laps at 10 s and 30 s into a run started a minute ago: Lap 1 0:10, Lap 2 0:20, Lap 3 open. */
+function lapped() {
+  return renderRunApp('/t/morning/record', timedTopic({ steps: [], questions: [] }), (s) =>
+    seedRun(s, [
+      { type: 'lap', s: 10, seg: 0 },
+      { type: 'lap', s: 30, seg: 1 },
+    ]),
+  );
+}
+
+const durationOf = (row: HTMLElement) => /\d+:\d\d/.exec(row.textContent)?.[0];
+
+describe('Moving a live boundary on the run panel', () => {
+  it('a row tap opens the boundary sheet: "Lap 2 started at …" with Move… and Remove…', async () => {
+    h = lapped();
+    const user = userEvent.setup();
+    await panel();
+    const row = await screen.findByTestId('run-row-1');
+    // A button (navigation), with the row's own text.
+    expect(row.tagName).toBe('BUTTON');
+    expect(row).toHaveTextContent('Lap 2');
+    // The run's start isn't movable and the first lap can't be removed: not a button.
+    expect(screen.getByTestId('run-row-0').tagName).toBe('LI');
+    await user.click(row);
+    const sheet = await screen.findByRole('dialog', { name: /^Lap 2 started at \d\d:\d\d:\d\d$/ });
+    expect(within(sheet).getByTestId('run-boundary-move')).toHaveTextContent('Move…');
+    expect(within(sheet).getByTestId('run-boundary-remove')).toHaveTextContent('Remove this lap…');
+    expect(h.server.events()).toEqual([]);
+  });
+
+  it('Move sends `move` naming the lap, with the chosen `to`; the table shows it at once', async () => {
+    h = lapped();
+    const user = userEvent.setup();
+    await panel();
+    const lapAt = storedAt(h, tapId(0));
+    await user.click(await screen.findByTestId('run-row-1'));
+    await user.click(await screen.findByTestId('run-boundary-move'));
+    const sheet = await screen.findByTestId('adjust-time');
+    expect(screen.getByRole('dialog', { name: 'Move the start of Lap 2' })).toBeInTheDocument();
+    expect(within(sheet).getByTestId('adjust-time-value')).toHaveTextContent(/^0:00 · /);
+    expect(within(sheet).getByTestId('adjust-confirm')).toBeDisabled();
+    await user.click(within(sheet).getByTestId('adjust-step--5'));
+    expect(within(sheet).getByTestId('adjust-time-value')).toHaveTextContent(/^−0:05 · /);
+    expect(within(sheet).getByTestId('adjust-time-preview')).toHaveTextContent(
+      'Lap 1 0:05 → Lap 2 0:25',
+    );
+    expect(within(sheet).getByTestId('adjust-confirm')).toHaveTextContent(
+      `Move to ${clockTime(lapAt - 5 * S)}`,
+    );
+    await user.click(within(sheet).getByTestId('adjust-confirm'));
+    await sent(h, 1);
+    const move = h.server.events()[0];
+    expect(move).toMatchObject({ type: 'move', target: tapId(0) });
+    expect(Date.parse(move?.to ?? '')).toBe(lapAt - 5 * S);
+    await waitFor(() => expect(screen.queryByTestId('adjust-time')).toBeNull());
+    expect(durationOf(screen.getByTestId('run-row-0'))).toBe('0:05');
+    expect(durationOf(screen.getByTestId('run-row-1'))).toBe('0:25');
+  });
+
+  it('the open segment’s row moves its start: "Started late?", and no Remove', async () => {
+    h = lapped();
+    const user = userEvent.setup();
+    await panel();
+    const openAt = storedAt(h, tapId(1));
+    await user.click(await screen.findByTestId('run-row-2'));
+    const sheet = await screen.findByRole('dialog', { name: /^Lap 3 started at / });
+    expect(sheet).toHaveTextContent('Started late? Move the start of Lap 3.');
+    expect(within(sheet).queryByTestId('run-boundary-remove')).toBeNull();
+    await user.click(within(sheet).getByTestId('run-boundary-move'));
+    const adjust = await screen.findByTestId('adjust-time');
+    await user.click(within(adjust).getByTestId('adjust-step-+10'));
+    await user.click(within(adjust).getByTestId('adjust-confirm'));
+    await sent(h, 1);
+    expect(h.server.events()[0]).toMatchObject({ type: 'move', target: tapId(1) });
+    expect(Date.parse(h.server.events()[0]?.to ?? '')).toBe(openAt + 10 * S);
+    await waitFor(() => expect(durationOf(screen.getByTestId('run-row-1'))).toBe('0:30'));
+  });
+
+  it('live Remove… confirms, then sends `remove` naming the lap', async () => {
+    h = lapped();
+    const user = userEvent.setup();
+    await panel();
+    await user.click(await screen.findByTestId('run-row-1'));
+    await user.click(await screen.findByTestId('run-boundary-remove'));
+    const confirm = await screen.findByRole('dialog', { name: 'Remove this lap?' });
+    expect(confirm).toHaveTextContent('Its time joins the previous segment.');
+    await user.click(within(confirm).getByRole('button', { name: 'Remove' }));
+    await sent(h, 1);
+    expect(h.server.events()[0]).toMatchObject({ type: 'remove', target: tapId(0) });
+    await waitFor(() => expect(screen.queryByTestId('run-row-2')).toBeNull());
+  });
+
+  it('a pause row offers its start and end (each movable) and Remove; Move end sends the resume', async () => {
+    h = renderRunApp('/t/morning/record', timedTopic({ steps: [], questions: [] }), (s) =>
+      seedRun(s, [
+        { type: 'lap', s: 10, seg: 0 },
+        { type: 'pause', s: 20 },
+        { type: 'resume', s: 30, pause_id: tapId(1) },
+      ]),
+    );
+    const user = userEvent.setup();
+    await panel();
+    const row = await screen.findByTestId('run-pause-row-0');
+    expect(row).toHaveTextContent('Paused');
+    expect(durationOf(row)).toBe('0:10');
+    // In time order: after Lap 2's row, the segment it fell in.
+    const rows = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(rows.map((r) => r.textContent.split(',')[0]?.replace(/\d+:\d\d/, ''))).toEqual([
+      'Lap 1',
+      'Lap 2',
+      'Paused',
+    ]);
+    await user.click(row);
+    const sheet = await screen.findByRole('dialog', { name: /^Paused \d\d:\d\d:\d\d–/ });
+    expect(within(sheet).getByTestId('run-boundary-move-start')).toBeInTheDocument();
+    expect(within(sheet).getByTestId('run-boundary-remove')).toHaveTextContent(
+      'Remove this pause…',
+    );
+    await user.click(within(sheet).getByTestId('run-boundary-move-end'));
+    const adjust = await screen.findByTestId('adjust-time');
+    await user.click(within(adjust).getByTestId('adjust-step--5'));
+    expect(within(adjust).getByTestId('adjust-time-preview')).toHaveTextContent('Paused 0:05');
+    await user.click(within(adjust).getByTestId('adjust-confirm'));
+    await sent(h, 1);
+    expect(h.server.events()[0]).toMatchObject({ type: 'move', target: tapId(2) });
+    expect(Date.parse(h.server.events()[0]?.to ?? '')).toBe(storedAt(h, tapId(2)) - 5 * S);
+  });
+
+  it('the open pause’s row moves its start only', async () => {
+    h = renderRunApp('/t/morning/record', timedTopic({ steps: [], questions: [] }), (s) =>
+      seedRun(s, [{ type: 'pause', s: 40 }]),
+    );
+    const user = userEvent.setup();
+    await screen.findByTestId('run-resume');
+    await user.click(await screen.findByTestId('run-pause-row-open'));
+    const sheet = await screen.findByRole('dialog', { name: /^Paused since / });
+    expect(within(sheet).getByTestId('run-boundary-move-start')).toBeInTheDocument();
+    expect(within(sheet).queryByTestId('run-boundary-move-end')).toBeNull();
+    expect(within(sheet).queryByTestId('run-boundary-remove')).toBeNull();
   });
 });

@@ -73,10 +73,12 @@ describe('the run panel, scripted', () => {
     expect(screen.queryByRole('button', { name: /^Next/ })).toBeNull();
     expect(screen.getByTestId('run-primary')).toHaveAccessibleName('Lap');
     expect(screen.getByTestId('run-stop')).toHaveAccessibleName('Stop Morning');
-    // The table has no buttons (D-3).
-    expect(within(screen.getByRole('list', { name: 'Steps' })).queryAllByRole('button')).toEqual(
-      [],
-    );
+    // The table's only buttons are its rows (lap-move.md §4.2, D5, amending D-3): navigation
+    // to a boundary sheet, never a run control.
+    const rowButtons = within(screen.getByRole('list', { name: 'Steps' })).queryAllByRole('button');
+    expect(rowButtons.length).toBeGreaterThan(0);
+    for (const b of rowButtons)
+      expect(b.getAttribute('data-testid')).toMatch(/^run-(row|pause-row)-\w+$/);
     await user.click(screen.getByRole('button', { name: 'Stop Morning' }));
     await sent(h, 6);
 

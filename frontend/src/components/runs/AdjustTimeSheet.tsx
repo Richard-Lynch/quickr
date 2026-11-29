@@ -1,8 +1,9 @@
 /**
- * The adjust-time sheet (lap-move.md §4.1), shared by "Lap earlier…" (Phase A) and, later,
- * Move (Phase B): a readout ("30 s ago · 14:02:31"), a preview line, step chips, a ±1 s fine
- * stepper and a scrubber over the allowed range, with Cancel and Confirm. iOS:
- * `QuickrUI/Components/AdjustTimeSheet.swift`.
+ * The adjust-time sheet (lap-move.md §4.1), shared by "Lap earlier…" (Phase A, `mode`
+ * `backdate`) and Move (Phase B, `mode` `move`): a readout ("30 s ago · 14:02:31", or for a
+ * move "+0:12 · 14:02:31"), a preview line, step chips (Move: −30 s … +30 s, then ±1 min in
+ * a second row), a ±1 s fine stepper and a scrubber over the allowed range, with Cancel and
+ * Confirm ("Move to 14:02:31"). iOS: `QuickrUI/Components/AdjustTimeSheet.swift`.
  *
  * - The anchor (the boundary's instant, or the stamp a plain tap would get for a new tap) and
  *   the range are frozen when the sheet opens: the sheet doesn't tick, so the value under the
@@ -40,6 +41,16 @@ export type AdjustOutcome =
 /** The live "…earlier" chips (Decision D4), in seconds. */
 export const EARLIER_STEPS: readonly number[] = [-300, -60, -30, -10, -5];
 
+/** Move's chips (Decision D4), in seconds: ±1 min goes in a second row (§4.1). */
+export const MOVE_STEPS: readonly number[] = [-30, -10, -5, 5, 10, 30, -60, 60];
+
+/**
+ * What the sheet is for: `backdate` ("Lap earlier…": the readout says "30 s ago", the range
+ * ends at the anchor) or `move` (a boundary's new instant: "+0:12" / "−0:30" from it, either
+ * way within its window).
+ */
+export type AdjustMode = 'backdate' | 'move';
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** A clock time with seconds, in the device's zone: "14:02:31". */
@@ -58,6 +69,13 @@ export function agoText(ms: number): string {
   return s === 0 ? `${String(m)} min ago` : `${String(m)} min ${String(s)} s ago`;
 }
 
+/** A move's offset from the anchor: "+0:12", "−0:30", "+1:05"; "0:00" at 0. */
+export function offsetText(ms: number): string {
+  const total = Math.trunc(ms / 1000);
+  if (total === 0) return '0:00';
+  return `${total < 0 ? '−' : '+'}${fmtDuration(Math.abs(total) * 1000)}`;
+}
+
 const plural = (n: number, unit: string) => `${String(n)} ${unit}${n === 1 ? '' : 's'}`;
 
 /** The spoken form: "30 seconds ago", "1 minute 30 seconds ago"; "now" at 0. */
@@ -68,6 +86,17 @@ export function spokenAgo(ms: number): string {
   const s = total % 60;
   const parts = [m ? plural(m, 'minute') : '', s ? plural(s, 'second') : ''].filter(Boolean);
   return `${parts.join(' ')} ago`;
+}
+
+/** A move offset's spoken form: "12 seconds later", "1 minute earlier"; "unchanged" at 0. */
+export function spokenOffset(ms: number): string {
+  const total = Math.trunc(ms / 1000);
+  if (total === 0) return 'unchanged';
+  const n = Math.abs(total);
+  const m = Math.floor(n / 60);
+  const s = n % 60;
+  const parts = [m ? plural(m, 'minute') : '', s ? plural(s, 'second') : ''].filter(Boolean);
+  return `${parts.join(' ')} ${total < 0 ? 'earlier' : 'later'}`;
 }
 
 /** A chip's full label (§4.1 accessibility): "5 seconds earlier", "1 minute later". */
@@ -96,7 +125,9 @@ export interface AdjustTimeSheetProps {
   anchor: number;
   /** The allowed instants at open. */
   range: AdjustRange;
-  /** The chips, signed seconds. */
+  /** `backdate` (the default) or `move` (see {@link AdjustMode}). */
+  mode?: AdjustMode;
+  /** The chips, signed seconds; by default the mode's D4 set. */
   steps?: readonly number[];
   /** The preview line for a value. */
   preview: (t: number) => string;
@@ -120,7 +151,8 @@ export function AdjustTimeSheet(props: AdjustTimeSheetProps) {
 function AdjustBody({
   anchor,
   range: initial,
-  steps = EARLIER_STEPS,
+  mode = 'backdate',
+  steps = mode === 'move' ? MOVE_STEPS : EARLIER_STEPS,
   preview,
   confirmLabel,
   onConfirm,
@@ -147,7 +179,11 @@ function AdjustBody({
       const out = await onConfirm(value);
       if (out.kind !== 'changed') return;
       // Still open: the recomputed range, the value clamped into it, and why.
-      const next = out.range && { lo: out.range.lo, hi: Math.min(out.range.hi, anchor) };
+      // A backdate never goes past the anchor; a move's window may.
+      const next = out.range && {
+        lo: out.range.lo,
+        hi: mode === 'move' ? out.range.hi : Math.min(out.range.hi, anchor),
+      };
       const usable = next !== null && next.lo <= next.hi ? next : null;
       setRange(usable);
       if (usable) setValue((v) => clamp(v, usable));
@@ -165,7 +201,7 @@ function AdjustBody({
           data-testid="adjust-time-value"
           aria-live="polite"
         >
-          {agoText(offset)} · {clockTime(value)}
+          {mode === 'move' ? offsetText(value - anchor) : agoText(offset)} · {clockTime(value)}
         </p>
         <p className="text-sm text-ink-soft" data-testid="adjust-time-preview">
           {preview(value)}
@@ -180,24 +216,30 @@ function AdjustBody({
         >
           {note === 'changed'
             ? 'Something changed on this run. Pick the time again.'
-            : 'Nothing to backdate now.'}
+            : mode === 'move'
+              ? 'Nothing to move now.'
+              : 'Nothing to backdate now.'}
         </p>
       ) : null}
 
-      <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Steps">
-        {steps.map((s) => (
-          <Button
-            key={s}
-            size="sm"
-            variant="secondary"
-            className="font-mono tabular"
-            data-testid={`adjust-step-${signed(s)}`}
-            aria-label={stepLabel(s)}
-            disabled={off || value + s * 1000 < range.lo || value + s * 1000 > range.hi}
-            onClick={() => set(value + s * 1000)}
-          >
-            {stepText(s)}
-          </Button>
+      <div className="flex flex-col items-center gap-2" role="group" aria-label="Steps">
+        {chipRows(mode, steps).map((row) => (
+          <div key={row.join()} className="flex flex-wrap justify-center gap-2">
+            {row.map((s) => (
+              <Button
+                key={s}
+                size="sm"
+                variant="secondary"
+                className="font-mono tabular"
+                data-testid={`adjust-step-${signed(s)}`}
+                aria-label={stepLabel(s)}
+                disabled={off || value + s * 1000 < range.lo || value + s * 1000 > range.hi}
+                onClick={() => set(value + s * 1000)}
+              >
+                {stepText(s)}
+              </Button>
+            ))}
+          </div>
         ))}
       </div>
 
@@ -218,7 +260,7 @@ function AdjustBody({
           className={cn('h-11 min-w-0 flex-1 accent-accent', off && 'opacity-50')}
           data-testid="adjust-scrubber"
           aria-label="Time"
-          aria-valuetext={`${spokenAgo(offset)}, ${clockTime(value)}`}
+          aria-valuetext={`${mode === 'move' ? spokenOffset(value - anchor) : spokenAgo(offset)}, ${clockTime(value)}`}
           min={min}
           max={max}
           step={1}
@@ -262,6 +304,19 @@ function AdjustBody({
       </div>
     </div>
   );
+}
+
+/** The chips in rows: one for a backdate; Move's whole minutes go in a second row (§4.1). */
+function chipRows(mode: AdjustMode, steps: readonly number[]): (readonly number[])[] {
+  if (mode !== 'move') return [steps];
+  const minutes = steps.filter((s) => s % 60 === 0);
+  const seconds = steps.filter((s) => s % 60 !== 0);
+  return [seconds, minutes].filter((r) => r.length > 0);
+}
+
+/** Confirm's label for a move: "Move to 14:02:31". */
+export function moveLabel(t: number): string {
+  return `Move to ${clockTime(t)}`;
 }
 
 /** Confirm's label for a backdated tap: "Lap 0:30 ago". */
