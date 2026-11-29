@@ -38,21 +38,12 @@ public enum RunAlertPlan {
         run: LocalRun, timer: TopicTimer, now: Date, serverOffsetMs: Int = 0, topicName: String, serverId: String
     ) -> [LocalNotificationRequest] {
         let state = run.state
-        guard run.isOpen, let open = state.open, state.pausedSince == nil else { return [] }
+        guard run.isOpen, let open = state.open else { return [] }
         let nowMs = RunInstant.milliseconds(now) + serverOffsetMs
-        // The segment's closed pauses so far; none can start after now, so this is stable.
-        let to = max(nowMs, open.startedAt)
-        let paused = state.pauses.reduce(0) { sum, pause in
-            sum + max(0, min(pause.end, to) - max(pause.start, open.startedAt))
-        }
         let runId = run.id.lowercased()
         let topicId = run.topicId.wireString
-        return timer.alerts(step: open.step, lapType: open.lapType).enumerated()
-            .compactMap { index, alert -> (at: Int, index: Int, alert: TopicTimer.Alert)? in
-                guard let atMs = alert.atMs else { return nil }
-                let at = open.startedAt + paused + atMs
-                return at > nowMs ? (at, index, alert) : nil
-            }
+        return instants(state, timer: timer, nowMs: nowMs)
+            .filter { $0.at > nowMs }
             .sorted { ($0.at, $0.index) < ($1.at, $1.index) }
             .prefix(maxPerRun)
             .map { at, _, alert in
@@ -66,5 +57,29 @@ public enum RunAlertPlan {
                     sound: true, fireAt: Date(timeIntervalSince1970: TimeInterval(fireAtMs) / 1000),
                     interruptionLevel: RunAlerts.interruptionLevel)
             }
+    }
+
+    /// lap-move.md §2.4 "Alerts [ios]": the latest instant at or before `nowMs` (server clock) of
+    /// the open segment's alerts, computed as `requests` computes them, or nil when there is none
+    /// (or the run is paused). Pause at… can't go back past it: iOS keeps no fired record, so an
+    /// alert that fired after a backdated pause's instant would be planned again after the resume.
+    public static func alertFloor(_ state: RunState, timer: TopicTimer, nowMs: Int) -> Int? {
+        instants(state, timer: timer, nowMs: nowMs).map(\.at).filter { $0 <= nowMs }.max()
+    }
+
+    /// The open segment's evaluated alerts (`at_ms` set), each at `seg_started_at +
+    /// paused_overlap_so_far + at_ms` with its position in the timer's list. None while paused or
+    /// with no open segment.
+    static func instants(_ state: RunState, timer: TopicTimer, nowMs: Int)
+        -> [(at: Int, index: Int, alert: TopicTimer.Alert)]
+    {
+        guard let open = state.open, state.pausedSince == nil else { return [] }
+        // The segment's closed pauses so far; none can start after now, so this is stable.
+        let to = max(nowMs, open.startedAt)
+        let paused = state.pauses.reduce(0) { sum, pause in
+            sum + max(0, min(pause.end, to) - max(pause.start, open.startedAt))
+        }
+        return timer.alerts(step: open.step, lapType: open.lapType).enumerated()
+            .compactMap { index, alert in alert.atMs.map { (open.startedAt + paused + $0, index, alert) } }
     }
 }

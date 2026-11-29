@@ -195,6 +195,28 @@ import Testing
         #expect(alertLabel == "Go")
     }
 
+    /// lap-move.md §2.4 "Live Activity": a backdated lap updates this device's activity from the
+    /// local view, like any tap: the segment clock starts at the chosen instant, and the alert
+    /// follows it.
+    @Test("A2 · a backdated lap updates the activity: seg_started_at is the chosen instant, the alert follows")
+    func aBackdatedLapUpdatesTheActivity() async throws {
+        let rig = try await Rig.make()
+        try rig.h.lapTyped()
+        let runId = try await rig.h.runs().start(topic: rig.h.ref, version: 2).runId
+        await rig.activities.reconcile(startFor: rig.h.topic.id)
+        rig.h.wall.advance(by: 60)
+        let t = RunInstant.milliseconds(Make.t0.addingTimeInterval(30))
+        let result = try await rig.h.runs().backdate(.lap, runId: runId, at: t)
+        await rig.activities.reconcile(after: result)
+        let updates = await rig.center.updates
+        #expect(updates == 1, "the backdated tap updated the activity it had")
+        let state = try #require(await rig.center.all().first).state
+        #expect(state.label == "Rest 1")
+        #expect(state.segStartedAt == Make.t0.timeIntervalSince1970 + 30, "the lap's clock starts at t, not now")
+        let alertAt: Double? = state.alertAt
+        #expect(alertAt == Make.t0.timeIntervalSince1970 + 930, "Rest from 30 s, Go 15 minutes in")
+    }
+
     @Test("I2-LA-FIELDS · a pause drops the alert from the activity, and a resume brings it back")
     func pauseDropsTheAlert() async throws {
         let rig = try await Rig.make()

@@ -29,10 +29,19 @@ final class TimingUITests: XCTestCase {
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         XCTAssertEqual(total.label, "Total 13 minutes")
         XCTAssertFalse(element("edit.capturedAt", in: app).exists, "a timed entry's time is its run's")
+        // lap-move.md §4.3: "Edit all times…", above the rows (beside Resume run when offered).
+        let editAll = element("entry.timing.edit", in: app)
+        XCTAssertEqual(editAll.label, "Edit all times…")
+        XCTAssertLessThan(
+            editAll.frame.maxY, element("entry.timing.segment.0", in: app).frame.minY + 1, "above the rows")
+        snap(app, "entry-edit-all-times")
         tap("entry.timing.edit", in: app)
 
         let end = app.textFields["timing.segment3.end"]
         XCTAssertTrue(end.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            element("timing.warning", in: app).label.contains("Resume and late taps stop working once you save."),
+            "the warning before the first save")
         let shown = end.value as? String ?? ""
         let earlier = try XCTUnwrap(Self.shifted(shown, by: -120), "the field shows a local time: \(shown)")
         // The caret at the end, then the text replaced.

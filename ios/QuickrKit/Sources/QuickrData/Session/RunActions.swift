@@ -36,14 +36,32 @@ public final class RunActions {
     public struct Writer: Sendable {
         public var start: @Sendable (TopicRef, Int) async throws -> RunStartResult
         public var tap: @Sendable (RunTapType, String, RunTapTarget) async throws -> OutboxEnqueueResult?
+        /// A backdated lap, next or pause at an instant (`AppSession.backdateRun`, lap-move.md
+        /// §2.3); throws `RunBackdate.Refused` when the no-change check fails.
+        public var backdate: @Sendable (RunBackdate.Kind, String, Int) async throws -> OutboxEnqueueResult?
 
         public init(
             start: @escaping @Sendable (TopicRef, Int) async throws -> RunStartResult,
-            tap: @escaping @Sendable (RunTapType, String, RunTapTarget) async throws -> OutboxEnqueueResult?
+            tap: @escaping @Sendable (RunTapType, String, RunTapTarget) async throws -> OutboxEnqueueResult?,
+            backdate: @escaping @Sendable (RunBackdate.Kind, String, Int) async throws -> OutboxEnqueueResult? = {
+                _, _, _ in throw RunBackdate.Refused(.notOffered)
+            }
         ) {
             self.start = start
             self.tap = tap
+            self.backdate = backdate
         }
+    }
+
+    /// What a backdated tap did (lap-move.md §2.2's re-check on confirm).
+    public enum BackdateOutcome: Sendable, Hashable {
+        /// Enqueued (the outbox's result).
+        case enqueued(OutboxEnqueueResult)
+        /// The local view changed since the sheet opened, and the check refused the instant:
+        /// nothing was enqueued.
+        case refused(RunBackdate.Refused)
+        /// Nothing was enqueued for another reason: no store, or the write failed (`lastFailure`).
+        case failed
     }
 
     /// The topics (lowercase ids) with a tap being written.
@@ -114,6 +132,26 @@ public final class RunActions {
         if run.hasQuestions != false { return .details(runId: run.id) }
         let at = (try? item.runEventPayload()).flatMap { RunInstant.parse($0.event.at) } ?? run.state.startedAt
         return .saved(topicName: topicName, totalMs: RunPresentation.activeMs(run.state, now: at))
+    }
+
+    /// "Lap earlier…", "Next earlier…", "Pause earlier…" (lap-move.md §2): a `kind` tap on `run`
+    /// at `at` (server clock), after the sheet's confirm. Not cooled down (it follows a
+    /// confirmation, never a double tap), but the topic is busy while it is written.
+    public func backdate(_ kind: RunBackdate.Kind, run: LocalRun, at: Int) async -> BackdateOutcome {
+        guard let writer = writer() else { return .failed }
+        let topicId = run.topicId.wireString
+        busyTopics.insert(topicId)
+        defer { busyTopics.remove(topicId) }
+        do {
+            let result = try await writer.backdate(kind, run.id, at)
+            lastFailure = nil
+            return result.map(BackdateOutcome.enqueued) ?? .failed
+        } catch let refused as RunBackdate.Refused {
+            return .refused(refused)
+        } catch {
+            lastFailure = String(describing: error)
+            return .failed
+        }
     }
 
     // MARK: - Reopen, remove, revert (timers2.md §3.4, §5.3)
@@ -189,6 +227,7 @@ extension RunActions.Writer {
     @MainActor public init(session: AppSession) {
         self.init(
             start: { topic, version in try await session.startRun(topic: topic, version: version) },
-            tap: { type, runId, target in try await session.tapRun(type, runId: runId, target: target) })
+            tap: { type, runId, target in try await session.tapRun(type, runId: runId, target: target) },
+            backdate: { kind, runId, at in try await session.backdateRun(kind, runId: runId, at: at) })
     }
 }

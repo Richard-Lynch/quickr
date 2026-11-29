@@ -153,4 +153,35 @@ import Testing
         #expect(plan.first?.quickr?.runId == K.runId)
         #expect(RunAlerts.identifierPrefix(runId: upper) == "quickr.alert.\(K.runId).")
     }
+
+    // MARK: - Backdated taps (lap-move.md §2.4, §5.2)
+
+    @Test("A2 · a lap backdated to 50 s at 100 s plans no alert at or before now: only Rest 1's Go at 110 s")
+    func backdatedLapPlansNoPastAlert() throws {
+        // Confirmed at 100 s: Rest 1 opens at 50 s, so Half way (80 s) is already past.
+        let run = try K.run([K.lap("l1", 50, seg: 0)])
+        #expect(run.state.open?.label == "Rest 1")
+        #expect(run.state.open?.startedAt == K.at(50))
+        let plan = K.plan(run, now: 100)
+        #expect(fireMs(plan) == [K.at(110)])
+        #expect(plan.allSatisfy { $0.quickr?.serverFireAtMs ?? 0 > K.at(100) }, "nothing at or before now")
+        // Backdated so far that both have passed: nothing.
+        #expect(K.plan(try K.run([K.lap("l1", 30, seg: 0)]), now: 100).isEmpty)
+    }
+
+    @Test("A2 · alert_floor: the latest instant at or before now of the open segment's alerts, as the plan computes it")
+    func alertFloor() throws {
+        let rest = try K.resting()  // Rest 1 since 10 s: Half way at 40 s, Go at 70 s
+        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(39)) == nil, "none has passed")
+        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(40)) == K.at(40), "exactly now")
+        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(69)) == K.at(40))
+        #expect(RunAlertPlan.alertFloor(rest.state, timer: K.timer, nowMs: K.at(200)) == K.at(70))
+        // A closed pause in the segment shifts the instants, as in the plan.
+        let paused = try K.resting([K.pause("p1", 15), K.resume("r1", 25, pause: "p1")])
+        #expect(RunAlertPlan.alertFloor(paused.state, timer: K.timer, nowMs: K.at(60)) == K.at(50))
+        // While paused, and in a segment without alerts: none.
+        let open = try K.resting([K.pause("p1", 15)])
+        #expect(RunAlertPlan.alertFloor(open.state, timer: K.timer, nowMs: K.at(100)) == nil)
+        #expect(RunAlertPlan.alertFloor(try K.run([]).state, timer: K.timer, nowMs: K.at(100)) == nil)
+    }
 }

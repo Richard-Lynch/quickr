@@ -1,0 +1,319 @@
+{
+  "devices" : [
+    {
+      "architecture" : "arm64",
+      "deviceId" : "A2BA8769-122F-4C61-A40B-36D25179C7E1",
+      "deviceName" : "quickR iOS-26-0 lap-at-1264de",
+      "modelName" : "iPhone 17",
+      "osBuildNumber" : "23A343",
+      "osVersion" : "26.0",
+      "platform" : "iOS Simulator"
+    }
+  ],
+  "testNodes" : [
+    {
+      "children" : [
+        {
+          "children" : [
+            {
+              "children" : [
+                {
+                  "duration" : "20s",
+                  "durationInSeconds" : 20.919883966445923,
+                  "name" : "testAccessibilityXXXL()",
+                  "nodeIdentifier" : "EntriesTests/testAccessibilityXXXL()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testAccessibilityXXXL",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "26s",
+                  "durationInSeconds" : 26.008494019508362,
+                  "name" : "testEntryDetailTimingAtAccessibilityXXXL()",
+                  "nodeIdentifier" : "EntriesTests/testEntryDetailTimingAtAccessibilityXXXL()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testEntryDetailTimingAtAccessibilityXXXL",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "10s",
+                  "durationInSeconds" : 10.870151042938232,
+                  "name" : "testFilters()",
+                  "nodeIdentifier" : "EntriesTests/testFilters()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testFilters",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "21s",
+                  "durationInSeconds" : 21.269089102745056,
+                  "name" : "testRemovePauseFromEntryDetail()",
+                  "nodeIdentifier" : "EntriesTests/testRemovePauseFromEntryDetail()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testRemovePauseFromEntryDetail",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "15s",
+                  "durationInSeconds" : 15.821735978126526,
+                  "name" : "testResumeRunFromEntryDetail()",
+                  "nodeIdentifier" : "EntriesTests/testResumeRunFromEntryDetail()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testResumeRunFromEntryDetail",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "4s",
+                  "durationInSeconds" : 4.704608082771301,
+                  "name" : "testRowShowsSummaryAndTiming()",
+                  "nodeIdentifier" : "EntriesTests/testRowShowsSummaryAndTiming()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testRowShowsSummaryAndTiming",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "13s",
+                  "durationInSeconds" : 13.691861987113953,
+                  "name" : "testSwipeDeleteThenUndo()",
+                  "nodeIdentifier" : "EntriesTests/testSwipeDeleteThenUndo()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testSwipeDeleteThenUndo",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "10s",
+                  "durationInSeconds" : 10.065430998802185,
+                  "name" : "testTappingOpensEditOrFix()",
+                  "nodeIdentifier" : "EntriesTests/testTappingOpensEditOrFix()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testTappingOpensEditOrFix",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "7s",
+                  "durationInSeconds" : 7.738034963607788,
+                  "name" : "testTheEntriesTabFromHome()",
+                  "nodeIdentifier" : "EntriesTests/testTheEntriesTabFromHome()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testTheEntriesTabFromHome",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "5s",
+                  "durationInSeconds" : 5.895152926445007,
+                  "name" : "testUnsyncedEntriesPinAboveTheList()",
+                  "nodeIdentifier" : "EntriesTests/testUnsyncedEntriesPinAboveTheList()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests/testUnsyncedEntriesPinAboveTheList",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                }
+              ],
+              "name" : "EntriesTests",
+              "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/EntriesTests",
+              "nodeType" : "Test Suite",
+              "result" : "Passed"
+            },
+            {
+              "children" : [
+                {
+                  "duration" : "26s",
+                  "durationInSeconds" : 26.128664016723633,
+                  "name" : "testLapEarlierFromTheMenu()",
+                  "nodeIdentifier" : "RunUITests/testLapEarlierFromTheMenu()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapEarlierFromTheMenu",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "children" : [
+                    {
+                      "name" : "XCTAssertTrue failed",
+                      "nodeType" : "Failure Message",
+                      "sourceLocation" : {
+                        "filePath" : "/Users/richie/code/quickr-worktrees/lap-at/ios/UITests/RunUITests+LapAt.swift",
+                        "lineNumber" : 56
+                      }
+                    }
+                  ],
+                  "duration" : "39s",
+                  "durationInSeconds" : 39.65294098854065,
+                  "name" : "testLapEarlierSheetAppearances()",
+                  "nodeIdentifier" : "RunUITests/testLapEarlierSheetAppearances()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapEarlierSheetAppearances",
+                  "nodeType" : "Test Case",
+                  "result" : "Failed"
+                },
+                {
+                  "duration" : "45s",
+                  "durationInSeconds" : 45.984354972839355,
+                  "name" : "testLapIsPrimaryWithChunkyControls()",
+                  "nodeIdentifier" : "RunUITests/testLapIsPrimaryWithChunkyControls()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapIsPrimaryWithChunkyControls",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "23s",
+                  "durationInSeconds" : 23.65275502204895,
+                  "name" : "testLongPressOnLapOpensTheSheetAndCancelChangesNothing()",
+                  "nodeIdentifier" : "RunUITests/testLongPressOnLapOpensTheSheetAndCancelChangesNothing()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLongPressOnLapOpensTheSheetAndCancelChangesNothing",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "41s",
+                  "durationInSeconds" : 41.39390408992767,
+                  "name" : "testRemoteRemoveRenumbersLaps()",
+                  "nodeIdentifier" : "RunUITests/testRemoteRemoveRenumbersLaps()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRemoteRemoveRenumbersLaps",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "10s",
+                  "durationInSeconds" : 10.83728289604187,
+                  "name" : "testRunClocksAtAnAccessibilitySize()",
+                  "nodeIdentifier" : "RunUITests/testRunClocksAtAnAccessibilitySize()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRunClocksAtAnAccessibilitySize",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "9s",
+                  "durationInSeconds" : 9.996986985206604,
+                  "name" : "testRunClocksInDark()",
+                  "nodeIdentifier" : "RunUITests/testRunClocksInDark()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRunClocksInDark",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "9s",
+                  "durationInSeconds" : 9.775866031646729,
+                  "name" : "testRunClocksInLight()",
+                  "nodeIdentifier" : "RunUITests/testRunClocksInLight()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRunClocksInLight",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "34s",
+                  "durationInSeconds" : 34.41634809970856,
+                  "name" : "testRunComesBackAfterRemoteReopen()",
+                  "nodeIdentifier" : "RunUITests/testRunComesBackAfterRemoteReopen()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRunComesBackAfterRemoteReopen",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "11s",
+                  "durationInSeconds" : 11.168294072151184,
+                  "name" : "testRunControlsStackAtAnAccessibilitySize()",
+                  "nodeIdentifier" : "RunUITests/testRunControlsStackAtAnAccessibilitySize()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testRunControlsStackAtAnAccessibilitySize",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "45s",
+                  "durationInSeconds" : 45.4876469373703,
+                  "name" : "testStartNextNextSkipPauseResumeStopAnswerSave()",
+                  "nodeIdentifier" : "RunUITests/testStartNextNextSkipPauseResumeStopAnswerSave()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testStartNextNextSkipPauseResumeStopAnswerSave",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "5s",
+                  "durationInSeconds" : 5.987327933311462,
+                  "name" : "testStartTheMomentTheTileShows()",
+                  "nodeIdentifier" : "RunUITests/testStartTheMomentTheTileShows()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testStartTheMomentTheTileShows",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "33s",
+                  "durationInSeconds" : 33.95336997509003,
+                  "name" : "testStopToastOffersResume()",
+                  "nodeIdentifier" : "RunUITests/testStopToastOffersResume()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testStopToastOffersResume",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "39s",
+                  "durationInSeconds" : 39.17068099975586,
+                  "name" : "testTikTokLapLabels()",
+                  "nodeIdentifier" : "RunUITests/testTikTokLapLabels()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testTikTokLapLabels",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                },
+                {
+                  "duration" : "35s",
+                  "durationInSeconds" : 35.384889006614685,
+                  "name" : "testUndoResumeKeepsTheStop()",
+                  "nodeIdentifier" : "RunUITests/testUndoResumeKeepsTheStop()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testUndoResumeKeepsTheStop",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                }
+              ],
+              "name" : "RunUITests",
+              "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests",
+              "nodeType" : "Test Suite",
+              "result" : "Failed"
+            },
+            {
+              "children" : [
+                {
+                  "children" : [
+                    {
+                      "name" : "Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nElement debug description:\nAttributes: TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nElement subtree:\n →TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nPath to element:\n →Application, 0x106f3b220, pid: 10005, label: 'quickR'\n  ↳Window (Main), 0x106f3eee0, {{0.0, 0.0}, {402.0, 874.0}}\n   ↳Other, 0x106f43740, {{0.0, 0.0}, {402.0, 874.0}}\n    ↳Other, 0x106f43980, {{0.0, 62.0}, {402.0, 812.0}}\n     ↳Other, 0x106f43aa0, {{0.0, 62.0}, {402.0, 812.0}}\n      ↳Other, 0x106f43bc0, {{0.0, 62.0}, {402.0, 812.0}}\n       ↳Other, 0x106f43ce0, {{0.0, 62.0}, {402.0, 812.0}}\n        ↳Other, 0x106f43e00, {{0.0, 62.0}, {402.0, 812.0}}\n         ↳Other, 0x106f43f20, {{0.0, 62.0}, {402.0, 812.0}}\n          ↳Other, 0x106f44940, {{0.0, 62.0}, {402.0, 812.0}}\n           ↳Other, 0x106f44a60, {{0.0, 62.0}, {402.0, 812.0}}\n            ↳Other, 0x106f44b80, {{0.0, 62.0}, {402.0, 812.0}}\n             ↳Other, 0x106f44ca0, {{0.0, 62.0}, {402.0, 812.0}}\n              ↳CollectionView, 0x106f44dc0, {{0.0, 62.0}, {402.0, 812.0}}\n               ↳Cell, 0x106f49da0, {{16.0, 804.7}, {370.0, 128.3}}\n                ↳Other, 0x106f4a100, {{16.0, 804.7}, {370.0, 128.3}}\n                 ↳Other, 0x106f4a220, {{16.0, 804.7}, {370.0, 128.3}}\n                  ↳Other, 0x106f4a340, {{16.0, 804.7}, {370.0, 128.3}}\n                   ↳TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nQuery chain:\n →Find: Target Application 'com.bahumia.quickr'\n  Output: {\n    Application, 0x106e4aea0, pid: 10005, label: 'quickR'\n  }\n  ↪︎Find: Descendants matching type TextField\n    Output: {\n      TextField, 0x10666ecf0, {{32.0, 306.3}, {338.0, 28.3}}, identifier: 'timing.startedAt', label: 'Started', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:00:00\n      TextField, 0x1066707f0, {{32.0, 486.0}, {338.0, 28.3}}, identifier: 'timing.segment0.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:04:00\n      TextField, 0x106671570, {{32.0, 614.3}, {338.0, 28.3}}, identifier: 'timing.segment1.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:09:00\n      TextField, 0x106672410, {{32.0, 742.7}, {338.0, 28.3}}, identifier: 'timing.segment2.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:10:00\n      TextField, 0x1066732b0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\n    }\n    ↪︎Find: Elements matching predicate '\"timing.segment3.end\" IN identifiers'\n      Output: {\n        TextField, 0x106f79990, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\n      }\n",
+                      "nodeType" : "Failure Message"
+                    }
+                  ],
+                  "duration" : "19s",
+                  "durationInSeconds" : 19.12344205379486,
+                  "name" : "testEditTimesThenTheStatsShowTheNewMedian()",
+                  "nodeIdentifier" : "TimingUITests/testEditTimesThenTheStatsShowTheNewMedian()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/TimingUITests/testEditTimesThenTheStatsShowTheNewMedian",
+                  "nodeType" : "Test Case",
+                  "result" : "Failed"
+                },
+                {
+                  "duration" : "56s",
+                  "durationInSeconds" : 56.937163949012756,
+                  "name" : "testPublishingATimedTopic()",
+                  "nodeIdentifier" : "TimingUITests/testPublishingATimedTopic()",
+                  "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/TimingUITests/testPublishingATimedTopic",
+                  "nodeType" : "Test Case",
+                  "result" : "Passed"
+                }
+              ],
+              "name" : "TimingUITests",
+              "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/TimingUITests",
+              "nodeType" : "Test Suite",
+              "result" : "Failed"
+            }
+          ],
+          "name" : "QuickRUITests",
+          "nodeIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests",
+          "nodeType" : "UI test bundle",
+          "result" : "Failed"
+        }
+      ],
+      "name" : "UI",
+      "nodeType" : "Test Plan",
+      "result" : "Failed"
+    }
+  ],
+  "testPlanConfigurations" : [
+    {
+      "configurationId" : "1",
+      "configurationName" : "Default"
+    }
+  ]
+}

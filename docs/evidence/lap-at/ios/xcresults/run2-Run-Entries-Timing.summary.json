@@ -1,0 +1,60 @@
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "A2BA8769-122F-4C61-A40B-36D25179C7E1",
+        "deviceName" : "quickR iOS-26-0 lap-at-1264de",
+        "modelName" : "iPhone 17",
+        "osBuildNumber" : "23A343",
+        "osVersion" : "26.0",
+        "platform" : "iOS Simulator"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 2,
+      "passedTests" : 25,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Default"
+      }
+    }
+  ],
+  "environmentDescription" : "UI · Built with macOS 27.0.1",
+  "expectedFailures" : 0,
+  "failedTests" : 2,
+  "finishTime" : 1795963755.356,
+  "passedTests" : 25,
+  "result" : "Failed",
+  "runtimeWarnings" : [
+
+  ],
+  "skippedTests" : 0,
+  "startTime" : 1795963113.561,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+    {
+      "failureText" : "Failed to synthesize event: Neither element nor any descendant has keyboard focus. Event dispatch snapshot: TextField, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nElement debug description:\nAttributes: TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nElement subtree:\n →TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nPath to element:\n →Application, 0x106f3b220, pid: 10005, label: 'quickR'\n  ↳Window (Main), 0x106f3eee0, {{0.0, 0.0}, {402.0, 874.0}}\n   ↳Other, 0x106f43740, {{0.0, 0.0}, {402.0, 874.0}}\n    ↳Other, 0x106f43980, {{0.0, 62.0}, {402.0, 812.0}}\n     ↳Other, 0x106f43aa0, {{0.0, 62.0}, {402.0, 812.0}}\n      ↳Other, 0x106f43bc0, {{0.0, 62.0}, {402.0, 812.0}}\n       ↳Other, 0x106f43ce0, {{0.0, 62.0}, {402.0, 812.0}}\n        ↳Other, 0x106f43e00, {{0.0, 62.0}, {402.0, 812.0}}\n         ↳Other, 0x106f43f20, {{0.0, 62.0}, {402.0, 812.0}}\n          ↳Other, 0x106f44940, {{0.0, 62.0}, {402.0, 812.0}}\n           ↳Other, 0x106f44a60, {{0.0, 62.0}, {402.0, 812.0}}\n            ↳Other, 0x106f44b80, {{0.0, 62.0}, {402.0, 812.0}}\n             ↳Other, 0x106f44ca0, {{0.0, 62.0}, {402.0, 812.0}}\n              ↳CollectionView, 0x106f44dc0, {{0.0, 62.0}, {402.0, 812.0}}\n               ↳Cell, 0x106f49da0, {{16.0, 804.7}, {370.0, 128.3}}\n                ↳Other, 0x106f4a100, {{16.0, 804.7}, {370.0, 128.3}}\n                 ↳Other, 0x106f4a220, {{16.0, 804.7}, {370.0, 128.3}}\n                  ↳Other, 0x106f4a340, {{16.0, 804.7}, {370.0, 128.3}}\n                   ↳TextField, 0x106f4a8e0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\nQuery chain:\n →Find: Target Application 'com.bahumia.quickr'\n  Output: {\n    Application, 0x106e4aea0, pid: 10005, label: 'quickR'\n  }\n  ↪︎Find: Descendants matching type TextField\n    Output: {\n      TextField, 0x10666ecf0, {{32.0, 306.3}, {338.0, 28.3}}, identifier: 'timing.startedAt', label: 'Started', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:00:00\n      TextField, 0x1066707f0, {{32.0, 486.0}, {338.0, 28.3}}, identifier: 'timing.segment0.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:04:00\n      TextField, 0x106671570, {{32.0, 614.3}, {338.0, 28.3}}, identifier: 'timing.segment1.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:09:00\n      TextField, 0x106672410, {{32.0, 742.7}, {338.0, 28.3}}, identifier: 'timing.segment2.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:10:00\n      TextField, 0x1066732b0, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\n    }\n    ↪︎Find: Elements matching predicate '\"timing.segment3.end\" IN identifiers'\n      Output: {\n        TextField, 0x106f79990, {{32.0, 871.0}, {338.0, 28.3}}, identifier: 'timing.segment3.end', label: 'Ended', placeholderValue: 'yyyy-mm-dd hh:mm:ss', value: 2026-11-28 07:13:00\n      }\n",
+      "targetName" : "QuickRUITests",
+      "testIdentifier" : 26,
+      "testIdentifierString" : "TimingUITests/testEditTimesThenTheStatsShowTheNewMedian()",
+      "testIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/TimingUITests/testEditTimesThenTheStatsShowTheNewMedian",
+      "testName" : "testEditTimesThenTheStatsShowTheNewMedian()"
+    },
+    {
+      "failureText" : "XCTAssertTrue failed",
+      "targetName" : "QuickRUITests",
+      "testIdentifier" : 12,
+      "testIdentifierString" : "RunUITests/testLapEarlierSheetAppearances()",
+      "testIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/RunUITests/testLapEarlierSheetAppearances",
+      "testName" : "testLapEarlierSheetAppearances()"
+    }
+  ],
+  "title" : "Test - QuickR",
+  "topInsights" : [
+
+  ],
+  "totalTestCount" : 27
+}

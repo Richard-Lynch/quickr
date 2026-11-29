@@ -146,6 +146,13 @@ final class AppEnvironment {
                         // A reopen made here requests the run's activity, as a start does (R20).
                         await activities.reconcile(after: result)
                         return result
+                    },
+                    backdate: { kind, runId, at in
+                        // A backdated tap updates the activity from the local view like any tap
+                        // (lap-move.md §2.4: the segment timer jumps to the chosen instant).
+                        let result = try await base.backdate(kind, runId, at)
+                        await activities.reconcile(after: result)
+                        return result
                     })
             }, now: runClock)
         quickLogModels = QuickLogModels(writer: entryWriter, toasts: entryToasts, drafts: quickLogDrafts)

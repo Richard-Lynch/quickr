@@ -185,12 +185,12 @@ struct EditView: View {
     var body: some View {
         FormView(model: model.form) {
             // The entry's own version's steps name its skipped ones (a later version may have
-            // renamed or retired them); Edit times when the server has the run (timers.md §3.8).
+            // renamed or retired them); Edit all times… when the server has the run (timers.md
+            // §3.8), beside Resume run above the rows (lap-move.md §4.3).
             EntryTimingSection(
                 timing: actions.timing(over: model.entry), stepLabels: stepLabels, lapTypes: model.timerLapTypes,
                 onEdit: editTimes,
-                showsStatus: true, editUnavailable: model.timingEditUnavailable, actions: actions)
-            ResumeRunButton(actions: actions)
+                showsStatus: true, editUnavailable: model.timingEditUnavailable, actions: actions, showsResume: true)
             EntryDetailsSection(model: model, idPrefix: "edit")
             deleteSection
         }
@@ -345,37 +345,6 @@ struct EditView: View {
     /// Back: straight away when nothing changed, else asks first.
     private func leave() {
         if model.hasUnsavedChanges { confirmingLeave = true } else { dismiss() }
-    }
-}
-
-/// Resume run (`entry.resume`, content-display.md §3.2): a reopen of the entry's run from its
-/// timing, offered while `EntryActionsModel.offersResume` holds (checked each minute, for the
-/// 7-day window). Once it is queued the store projects the run "resuming" and the screen goes to
-/// it (OQ-14).
-private struct ResumeRunButton: View {
-    let actions: EntryActionsModel
-    @State private var sending = false
-
-    var body: some View {
-        TimelineView(.everyMinute) { context in
-            if actions.offersResume(now: context.date) {
-                Button {
-                    guard !sending else { return }
-                    sending = true
-                    Task {
-                        await actions.resume(now: Date())
-                        sending = false
-                    }
-                } label: {
-                    Label("Resume run", systemImage: "play")
-                }
-                .buttonStyle(.qr(.secondary, size: .small))
-                .disabled(sending)
-                .padding(.horizontal, 4)
-                .accessibilityHint("Reopens this run where it stopped.")
-                .accessibilityIdentifier("entry.resume")
-            }
-        }
     }
 }
 

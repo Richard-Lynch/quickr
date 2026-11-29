@@ -88,14 +88,18 @@ struct RunPanel: View {
     @State private var starts = 0
     @State private var advances = 0
     @State private var stops = 0
+    /// The open adjust-time sheet ("Lap earlier…", lap-move.md §4.2).
+    @State private var adjusting: BackdateRequest?
 
     private var link: TopicLinkRef { TopicLinkRef(id: topic.id) }
 
     var body: some View {
         let layout = RunControlsLayout(actions: actions)
         let busy = environment.runActions.isBusy(topic.id)
+        let backdate = backdateItems
         let controls = RunControls(
-            layout: layout, topic: topic.name, busy: busy, reopenTotalMs: resumable?.totalMs, perform: perform)
+            layout: layout, topic: topic.name, busy: busy, reopenTotalMs: resumable?.totalMs, backdate: backdate,
+            perform: perform)
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let run, run.isOpen {
@@ -118,7 +122,7 @@ struct RunPanel: View {
             ToolbarItem(placement: .topBarTrailing) {
                 RunOverflowMenu(
                     actions: layout.overflow, topic: topic.name, busy: busy, pages: TopicLinkRef(topic: topic),
-                    perform: perform)
+                    backdate: backdate, perform: perform)
             }
         }
         .alert("Discard this run?", isPresented: $confirmingDiscard) {
@@ -132,6 +136,17 @@ struct RunPanel: View {
             Button("Keep timing", role: .cancel) {}
         } message: {
             Text("The run keeps its stop and its saved entry; the time since the resume isn’t saved.")
+        }
+        .sheet(item: $adjusting) { request in
+            AdjustTimeSheet(
+                title: request.title, subtitle: request.subtitle, anchor: request.anchor, range: request.range,
+                verb: request.verb,
+                preview: { request.run.backdatePreview(request.kind, at: $0, now: request.anchor)?.line ?? "" },
+                onConfirm: { await confirmBackdate(request, at: $0) }, onCancel: { adjusting = nil })
+        }
+        // The sheet closes once the run is no longer open (the run screen shows why, §2.2).
+        .onChange(of: run?.isOpen ?? false) { _, open in
+            if !open { adjusting = nil }
         }
         .task(id: ResumableKey(binding: environment.session?.binding, topicId: topic.id)) { await followResumable() }
         // An idle Resume is re-read when its window closes, rescheduled when the offset moves (§2.4).
@@ -228,6 +243,57 @@ struct RunPanel: View {
         case .pause: tap(.pause)
         case .resume: tap(.resume)
         case .stop: stop()
+        }
+    }
+
+    // MARK: - "…earlier" (lap-move.md §2, §4.2)
+
+    /// Now on the run clock, read fresh (not the ticker's last second).
+    private var serverNow: Int { RunInstant.milliseconds(Date()) + environment.runTicker.offsetMs }
+
+    /// The open run's "…earlier" items: Lap or Next (whichever is offered), then Pause while
+    /// running. Each is disabled while there is nothing to backdate.
+    private var backdateItems: RunBackdateItems? {
+        guard let run, run.isOpen, !run.resuming else { return nil }
+        let now = serverNow
+        let items = RunBackdate.Kind.allCases.filter { RunBackdate.offered($0, run.state) }.map { kind in
+            RunBackdateItems.Item(
+                kind: kind,
+                enabled: run.backdateRange(kind, serverNow: now).map { $0.lowerBound < $0.upperBound } ?? false)
+        }
+        return RunBackdateItems(items: items) { openBackdate($0) }
+    }
+
+    /// Opens the sheet over the range as it is now; the anchor and range stay frozen (§4.1).
+    private func openBackdate(_ kind: RunBackdate.Kind) {
+        guard let run, run.isOpen else { return }
+        let now = serverNow
+        let anchor = run.backdateNow(serverNow: now)
+        adjusting = BackdateRequest(
+            kind: kind, run: run, anchor: anchor, range: run.backdateRange(kind, serverNow: now),
+            subtitle: run.backdatePreview(kind, at: anchor, now: anchor)?.subtitle)
+    }
+
+    /// The confirm: the writer re-runs the check against the local view (§2.2). Refused → the
+    /// sheet stays open with the recomputed range; the run closed → the sheet closes.
+    private func confirmBackdate(_ request: BackdateRequest, at t: Int) async -> AdjustTimeOutcome {
+        guard let run, run.isOpen, run.answers(to: request.run.id) else {
+            adjusting = nil
+            return .closed
+        }
+        switch await environment.runActions.backdate(request.kind, run: run, at: t) {
+        case .enqueued:
+            adjusting = nil
+            advances += 1
+            return .done
+        case .refused(let refused):
+            guard refused.runOpen else {
+                adjusting = nil
+                return .closed
+            }
+            return .changed(range: refused.range)
+        case .failed:
+            return .failed
         }
     }
 
@@ -454,5 +520,34 @@ private struct StepRow: View {
         }
         .frame(width: 22, height: 22)
         .accessibilityHidden(true)
+    }
+}
+
+/// An open "…earlier" sheet: its kind, the run as it was when it opened, and the frozen anchor
+/// and range (lap-move.md §4.1).
+struct BackdateRequest: Identifiable {
+    let id = UUID()
+    let kind: RunBackdate.Kind
+    let run: LocalRun
+    let anchor: Int
+    let range: ClosedRange<Int>?
+    /// What the tap opens: "Start Rest 2".
+    let subtitle: String?
+
+    var title: String {
+        switch kind {
+        case .lap: "Lap earlier…"
+        case .next: "Next earlier…"
+        case .pause: "Pause earlier…"
+        }
+    }
+
+    /// Confirm's verb: "Lap 0:30 ago".
+    var verb: String {
+        switch kind {
+        case .lap: "Lap"
+        case .next: "Next"
+        case .pause: "Pause"
+        }
     }
 }

@@ -500,6 +500,14 @@ public final class AppSession {
         return result
     }
 
+    /// A backdated lap, next or pause (`RunWrites.backdate`, lap-move.md §2.3) and a flush.
+    @discardableResult
+    public func backdateRun(_ kind: RunBackdate.Kind, runId: String, at: Int) async throws -> OutboxEnqueueResult? {
+        let result = try await runWrites().backdate(kind, runId: runId, at: at)
+        if result != nil { await scheduler?.requestFlush(reason: .enqueue) }
+        return result
+    }
+
     private func requireOutbox() throws -> Outbox {
         guard let outbox else { throw SessionError.noStore }
         return outbox
