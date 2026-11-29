@@ -237,6 +237,7 @@ async def test_start_creates_a_running_run(client: httpx.AsyncClient) -> None:
             "step": None,
             "pause_id": None,
             "target": None,
+            "to": None,
             "arrival": out["events"][0]["arrival"],
             "effect": "applied",
             "reason": None,
