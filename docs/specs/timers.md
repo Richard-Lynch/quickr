@@ -652,6 +652,12 @@ Durations are integer milliseconds. A stop before the start is refused
    equal `at` would let the fold's id tie-break (§4.1) reorder the device's own
    taps. A device's own segments are therefore always ordered, even if the offset
    or the device clock jumps.
+   **Except backdated taps** ([lap-move.md](lap-move.md) §2.3): a lap, next or
+   pause the user dates earlier ("Lap earlier…") is stamped at the chosen
+   instant `t`, which MUST pass the no-change check (lap-move.md §2.2). Its
+   `seg` is the open segment's index in the local view. It takes part in
+   `latest` like any event; because `t ≤ now`, it never pushes the next ordinary
+   stamp past now.
 5. **Defensive checks stay.** The server keeps 422 `before_start` (§3.5) and the
    fold's `before_start`, `after_stop` and `stale` voids. With 1–4 they should
    be practically impossible from one device; they remain so a bad clock or
