@@ -485,3 +485,26 @@ extension RunAlertSchedulerTests {
         #expect(await racing.fired == [Self.half])
     }
 }
+
+extension RunAlertSchedulerTests {
+    @Test("B3 · Codex r3: a replacement whose old request comes due during its add is recorded and removed")
+    func oldRequestDueDuringTheReplacingAdd() async throws {
+        let box = Mutex<RunAlertScheduler.Ledger?>(nil)
+        let ledger = RunAlertScheduler.LedgerStore(
+            load: { box.withLock { $0 } }, save: { value in box.withLock { $0 = value } })
+        await RunAlertScheduler(center: center, now: { [clock] in clock.now() }, ledger: ledger)
+            .reconcile(input([try K.resting()]))
+        let clock = clock
+        // The add of half's replacement (moved to 50 s) suspends past its old 40 s.
+        let hooked = HookedAddCenter(center) { request in
+            if request.id == Self.half { clock.set(RunAlertKit.date(RunAlertKit.at(40.2))) }
+        }
+        let scheduler = RunAlertScheduler(center: hooked, now: { clock.now() }, ledger: ledger)
+        now(39.5)
+        await scheduler.reconcile(
+            input([try K.resting([RunEvent(id: "m1", type: .move, at: K.at(39.5), target: "l1", to: K.at(20))])]))
+        #expect(pendingMs()[Self.half] == nil, "the replacement doesn't fire half a second time")
+        #expect(pendingMs()[Self.go] == K.at(80))
+        #expect(await scheduler.fired == [Self.half])
+    }
+}

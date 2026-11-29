@@ -243,10 +243,19 @@ public actor RunAlertScheduler {
                 continue
             }
             // Same identifier: the system replaces the pending request.
+            let replaced = ledger.scheduled[request.id]
             do {
                 try await center.add(request)
                 ledger.scheduled[request.id] = request.fireAt
             } catch {}
+            // Codex r3: the request it replaced came due while the add was suspended, so it may
+            // have fired: recorded, and the replacement goes (never twice; the rare cost is that
+            // one that hadn't fired yet is lost).
+            if let replaced, replaced <= now() {
+                center.removePendingNotificationRequests(withIdentifiers: [request.id])
+                ledger.scheduled[request.id] = nil
+                ledger.record([request.id])
+            }
         }
     }
 
