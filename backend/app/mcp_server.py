@@ -480,10 +480,10 @@ async def run_action(
             kind: run_backdate.BackdateKind = (
                 "lap" if action == "lap" else "next" if action == "next" else "pause"
             )
+            # Checked and stored under one lock, whatever the run did since the read above.
             recorded = await run_svc.record_backdated_tap(db, run.id, kind, at, Channel.mcp)
-            if recorded is not None:  # checked and stored under one lock (lap-move.md §2.4)
-                await run_svc.after_run_event(run.id, recorded, None)
-                return recorded.result
+            await run_svc.after_run_event(run.id, recorded, None)
+            return recorded.result
         if at is None:  # monotonic, as every client stamps its taps (timers.md §5.1)
             latest = max(e.at for e in run.events)
             at = max(run_svc.now(), latest + timedelta(milliseconds=1))

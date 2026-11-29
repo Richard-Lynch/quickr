@@ -622,6 +622,37 @@ async def test_backdated_tap_is_checked_and_stored_under_one_lock(
         )
 
 
+@pytest.mark.usefixtures("may_day")
+async def test_backdated_tap_on_a_run_closed_since_the_read(
+    mcp_client: Client[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run stops between run_action's read and its write: the locked path decides on the
+    stored run, never on the read. A lap is refused with nothing stored; a pause keeps its old
+    handling, a late tap on a stopped run (timers2.md §3.6): before the stop it merges."""
+    from app.services import runs as run_svc
+
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+    real_get_run = run_svc.get_run
+    stale = None
+
+    async def stale_get_run(db: Any, rid: UUID) -> Any:
+        return stale if stale is not None else await real_get_run(db, rid)
+
+    async with get_sessionmaker()() as db:
+        stale = await real_get_run(db, UUID(run_id))  # open
+    await call(mcp_client, "run_action", run_id=run_id, action="stop", at="2026-05-01T11:50:00Z")
+    monkeypatch.setattr(run_svc, "get_run", stale_get_run)
+    with pytest.raises(ToolError, match="nothing is open to lap"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:40:00Z"}
+        )
+    pause = await call(mcp_client, "run_action", run_id=run_id, action="pause", at="2026-05-01T11:40:00Z")
+    assert (pause["event"]["effect"], pause["run"]["status"]) == ("applied", "stopped")
+    events = pause["run"]["events"]
+    assert [e["type"] for e in events] == ["start", "stop", "pause"]
+
+
 # --- timers v2 (timers2.md §7.3, T28 and T32) ---------------------------------------------------
 
 TIMER_V2 = {

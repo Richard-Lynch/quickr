@@ -493,17 +493,21 @@ def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fo
 @writer
 async def record_backdated_tap(
     db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime, channel: Channel
-) -> Recorded | None:
+) -> Recorded:
     """lap-move.md §2.4 (MCP): a ``kind`` tap at an explicit ``at`` earlier than now, checked
     and stored in one transaction under the feed lock, so no tap can land between the check
     and the write; the stored event (its ``seg`` included) is the checked one. A failed check
-    stores nothing (``InvalidRequest``). None when the run isn't open: such a tap keeps its old
-    handling (the fold voids it), recorded by the caller."""
+    stores nothing (``InvalidRequest``). On a run that isn't open, a lap or next is refused (as
+    without ``at``) and a pause is stored unchecked, still in this transaction: a late tap on a
+    stopped run, as before (timers2.md §3.6)."""
     run = await _resolve(db, run_id)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
-    if run.status not in OPEN:
-        return None
+    if run.status not in OPEN:  # decided under this lock, written in this transaction
+        if kind != "pause":
+            raise InvalidRequest(f"the run is {run.status.value}: nothing is open to {kind}")
+        body = RunEventIn(id=uuid4(), type="pause", at=at)
+        return await record_event(db, run.id, body, channel)  # a late tap, as before
     version = await db.get_one(TopicVersion, run.topic_version_id)
     timer = entry_svc.version_timer(version)
     events = [_fold_event(e) for e in await _events(db, run.id)]
