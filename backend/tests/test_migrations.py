@@ -437,7 +437,7 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
             labels = list(
                 (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
             )
-            assert labels[-2:] == ["reopen", "remove"]
+            assert labels[-3:-1] == ["reopen", "remove"]  # then 'move' (a8b5c1d6e437)
             await conn.execute(
                 text(
                     "INSERT INTO run_events (id, run_id, type, at, source, target_id) VALUES"
@@ -477,5 +477,57 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
         await _alembic(command.upgrade, "head")  # re-adding the values is a no-op
         async with get_engine().connect() as conn:
             assert await conn.scalar(text("SELECT count(*) FROM run_events WHERE target_id IS NULL")) == 3
+    finally:
+        await _alembic(command.upgrade, "head")
+
+
+async def test_run_event_move_round_trip(clean_db: None) -> None:
+    """a8b5c1d6e437 (lap-move.md §3.2): the 'move' type and ``run_events.to_at``, null for the
+    events already stored. A downgrade drops the column and leaves the enum value (Postgres can't
+    drop it)."""
+    before = "f7a4b0c5d326"
+    await _alembic(command.downgrade, before)
+    try:
+        async with get_engine().begin() as conn:
+            await _insert_v1_data_at_head(conn, channel="ios")
+            await _insert_run(conn, 5, "running")
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source) VALUES"
+                    f" ('{T}b', '{T}5', 'lap', '2026-01-01T08:07:00Z', 'phone')"
+                )
+            )
+        await _alembic(command.upgrade, "head")
+        async with get_engine().begin() as conn:
+            assert await conn.scalar(text(f"SELECT to_at FROM run_events WHERE id = '{T}b'")) is None
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert labels[-1] == "move"
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source, target_id, to_at) VALUES"
+                    f" ('{T}c', '{T}5', 'move', '2026-01-01T08:08:00Z', 'phone', '{T}b',"
+                    " '2026-01-01T08:06:30Z')"
+                )
+            )
+        await _alembic(command.downgrade, before)
+        async with get_engine().connect() as conn:
+            columns = set(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns"
+                            " WHERE table_name = 'run_events'"
+                        )
+                    )
+                ).scalars()
+            )
+            assert "to_at" not in columns
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert "move" in labels  # left in place
+        await _alembic(command.upgrade, "head")  # re-adding the value is a no-op
     finally:
         await _alembic(command.upgrade, "head")

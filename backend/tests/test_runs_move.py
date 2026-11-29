@@ -37,6 +37,11 @@ from tests.test_runs_reopen import entry, stopped_run, ts
 PHONE_A, PHONE_B = token(0xA), token(0xB)
 
 
+@pytest.fixture(autouse=True)
+def _clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    frozen_clock(monkeypatch, NOW)
+
+
 def moved(result: dict[str, Any], event_id: str) -> dict[str, Any]:
     out: dict[str, Any] = next(e for e in result["run"]["events"] if e["id"] == event_id)
     return out
