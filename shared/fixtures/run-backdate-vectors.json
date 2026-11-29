@@ -1,0 +1,142 @@
+{
+  "cases": [
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:30Z","event_id":null,"failure":null},{"at":"2026-10-23T08:02:00Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:50Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:02:00Z"],"seg":1},"kind":"lap","name":"backdate-plain","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:15Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:30Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:30Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:01:30Z"],"seg":1},"kind":"lap","name":"backdate-queued-events-only","now":"2026-10-23T08:01:30Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":"shower","target":null,"type":"skip"}],"expected":{"checks":[{"at":"2026-10-23T08:00:30.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:05Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:20Z","event_id":null,"failure":"range","why":{"event_id":"0e000000-0000-4000-8000-000000000001","failure":"effect_changed"}}],"floor":"2026-10-23T08:00:30Z","offered":true,"range":["2026-10-23T08:00:30.001000Z","2026-10-23T08:01:40Z"],"seg":0},"kind":"next","name":"backdate-with-skip","now":"2026-10-23T08:01:40Z","timer":"three"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:40Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"}],"expected":{"checks":[{"at":"2026-10-23T08:00:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:50Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null}],"floor":"2026-10-23T08:00:00Z","offered":true,"range":["2026-10-23T08:00:00.001000Z","2026-10-23T08:01:40Z"],"seg":0},"kind":"lap","name":"backdate-lap-ignores-pauses","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:40Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"}],"expected":{"checks":[{"at":"2026-10-23T08:00:40.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:10Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:20Z","event_id":null,"failure":"range","why":{"event_id":"0e000000-0000-4000-8000-000000000001","failure":"effect_changed"}},{"at":"2026-10-23T08:00:35Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:00:40Z","offered":true,"range":["2026-10-23T08:00:40.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-pause-after-pauses","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:01:10Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":2,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:10.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:35Z","event_id":null,"failure":null},{"at":"2026-10-23T08:02:00Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:05Z","event_id":null,"failure":"range","why":{"event_id":"0e000000-0000-4000-8000-000000000002","failure":"effect_changed"}}],"floor":"2026-10-23T08:01:10Z","offered":true,"range":["2026-10-23T08:01:10.001000Z","2026-10-23T08:02:00Z"],"seg":1},"kind":"lap","name":"backdate-void-stale-lap","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:35Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:40Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"},{"at":"2026-10-23T08:00:45Z","id":"0e000000-0000-4000-8000-000000000004","pause_id":"0e000000-0000-4000-8000-000000000002","seg":null,"step":null,"target":null,"type":"resume"}],"expected":{"checks":[{"at":"2026-10-23T08:00:45.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:12.500000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:42Z","event_id":null,"failure":"range","why":{"event_id":"0e000000-0000-4000-8000-000000000004","failure":"effect_changed"}}],"floor":"2026-10-23T08:00:45Z","offered":true,"range":["2026-10-23T08:00:45.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-void-already-paused","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:40Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"}],"expected":{"checks":[{"at":"2026-10-23T08:00:50.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:15Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:45Z","event_id":null,"failure":"range","why":{"event_id":"0e000000-0000-4000-8000-000000000003","failure":"effect_changed"}}],"floor":"2026-10-23T08:00:50Z","offered":true,"range":["2026-10-23T08:00:50.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-void-resume-in-floor","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:01:30Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":1,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:01:40Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000002","type":"remove"}],"expected":{"checks":[{"at":"2026-10-23T08:01:40.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:50Z","event_id":null,"failure":null},{"at":"2026-10-23T08:02:00Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:35Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}},{"at":"2026-10-23T08:01:20Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":null}}],"floor":"2026-10-23T08:01:40Z","offered":true,"range":["2026-10-23T08:01:40.001000Z","2026-10-23T08:02:00Z"],"seg":1},"kind":"lap","name":"backdate-remove-lap-ghost","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:40Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":"0e000000-0000-4000-8000-000000000001","seg":null,"step":null,"target":null,"type":"resume"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000001","type":"remove"}],"expected":{"checks":[{"at":"2026-10-23T08:00:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:50Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null}],"floor":"2026-10-23T08:00:00Z","offered":true,"range":["2026-10-23T08:00:00.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-remove-pause-not-in-floor","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"stop"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000001","type":"reopen"},{"at":"2026-10-23T08:01:10Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000001","type":"remove"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:20Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:55Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":null}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:01:40Z"],"seg":0},"kind":"lap","name":"backdate-remove-reopened-stop","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:20Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":null,"type":"stop"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000002","type":"reopen"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:20Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:55Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":null}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:01:40Z"],"seg":1},"kind":"lap","name":"backdate-reopen-gap-lap","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:20Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":null,"type":"stop"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000002","type":"reopen"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:20Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:55Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-reopen-gap-pause","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":null,"type":"stop"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000003","pause_id":null,"seg":null,"step":null,"target":"0e000000-0000-4000-8000-000000000002","type":"reopen"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:20Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:40Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-pause-open-across-stop-reopen","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-30T08:01:00Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":1,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:30Z","event_id":null,"failure":null},{"at":"2026-10-23T08:02:00Z","event_id":null,"failure":null}],"floor":"2026-10-23T08:01:00Z","offered":true,"range":["2026-10-23T08:01:00.001000Z","2026-10-23T08:02:00Z"],"seg":1},"kind":"lap","name":"backdate-void-future-event-ignored","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:03:20Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":5,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":null}}],"floor":"2026-10-23T08:03:20Z","offered":true,"range":null,"seg":1},"kind":"lap","name":"backdate-future-stale-lap-empty","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:03:20Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:03:20Z","offered":true,"range":null,"seg":1},"kind":"lap","name":"backdate-applied-future-lap-empty","now":"2026-10-23T08:02:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"}],"expected":{"checks":[{"at":"2026-10-23T08:00:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:50Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null}],"floor":"2026-10-23T08:00:00Z","offered":true,"range":["2026-10-23T08:00:00.001000Z","2026-10-23T08:01:40Z"],"seg":0},"kind":"lap","name":"backdate-paused-lap-allowed","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"}],"expected":{"checks":[{"at":"2026-10-23T08:00:50Z","event_id":null,"failure":"not_offered","why":{"event_id":null,"failure":"not_offered"}}],"floor":"2026-10-23T08:00:30Z","offered":false,"range":null,"seg":null},"kind":"pause","name":"backdate-paused-pause-not-offered","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:50Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":null,"step":null,"target":null,"type":"stop"}],"expected":{"checks":[{"at":"2026-10-23T08:00:40Z","event_id":null,"failure":"not_offered","why":{"event_id":null,"failure":"not_offered"}}],"floor":"2026-10-23T08:00:00Z","offered":false,"range":null,"seg":null},"kind":"lap","name":"backdate-stopped-not-offered","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"}],"expected":{"checks":[{"at":"2026-10-23T08:00:40Z","event_id":null,"failure":"not_offered","why":{"event_id":null,"failure":"not_offered"}}],"floor":"2026-10-23T08:00:00Z","offered":false,"range":null,"seg":0},"kind":"next","name":"backdate-next-not-offered-on-lap","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-30T07:59:50Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-30T07:59:50.001000Z","event_id":null,"failure":null},{"at":"2026-10-30T07:59:55Z","event_id":null,"failure":null},{"at":"2026-10-30T08:00:00Z","event_id":null,"failure":null},{"at":"2026-10-30T08:00:30Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-30T07:59:50Z","offered":true,"range":["2026-10-30T07:59:50.001000Z","2026-10-30T08:00:00Z"],"seg":1},"kind":"lap","name":"backdate-past-seven-days","now":"2026-10-30T08:01:00Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-30T08:00:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[],"floor":"2026-10-30T08:00:00Z","offered":true,"range":null,"seg":1},"kind":"lap","name":"backdate-past-seven-days-empty","now":"2026-10-30T08:01:00Z","timer":"none"},
+    {"alert_floor":"2026-10-23T08:00:50Z","events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"}],"expected":{"checks":[{"at":"2026-10-23T08:00:50.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:15Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:40Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":null}}],"floor":"2026-10-23T08:00:50Z","offered":true,"range":["2026-10-23T08:00:50.001000Z","2026-10-23T08:01:40Z"],"seg":null},"kind":"pause","name":"backdate-alert-floor","now":"2026-10-23T08:01:40Z","timer":"none"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:01:00Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:02:00Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":1,"step":null,"target":null,"type":"lap"}],"expected":{"checks":[{"at":"2026-10-23T08:02:00.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:02:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:03:20Z","event_id":null,"failure":null}],"floor":"2026-10-23T08:02:00Z","offered":true,"range":["2026-10-23T08:02:00.001000Z","2026-10-23T08:03:20Z"],"seg":2},"kind":"lap","name":"backdate-open-segment-owner","now":"2026-10-23T08:03:20Z","timer":"tiktok"},
+    {"alert_floor":null,"events":[{"at":"2026-10-23T08:00:00Z","id":"0a000000-0000-4000-8000-000000000000","pause_id":null,"seg":null,"step":null,"target":null,"type":"start"},{"at":"2026-10-23T08:00:20Z","id":"0e000000-0000-4000-8000-000000000001","pause_id":null,"seg":0,"step":null,"target":null,"type":"lap"},{"at":"2026-10-23T08:00:30Z","id":"0e000000-0000-4000-8000-000000000002","pause_id":null,"seg":null,"step":null,"target":null,"type":"pause"}],"expected":{"checks":[{"at":"2026-10-23T08:00:20.001000Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:00Z","event_id":null,"failure":null},{"at":"2026-10-23T08:01:40Z","event_id":null,"failure":null},{"at":"2026-10-23T08:00:10Z","event_id":null,"failure":"range","why":{"event_id":null,"failure":"not_applied"}}],"floor":"2026-10-23T08:00:20Z","offered":true,"range":["2026-10-23T08:00:20.001000Z","2026-10-23T08:01:40Z"],"seg":1},"kind":"lap","name":"backdate-open-pause-owner","now":"2026-10-23T08:01:40Z","timer":"none"}
+  ],
+  "meta": {
+    "generator": "backend/tests/test_run_backdate_vectors.py",
+    "generator_version": 1,
+    "max_run_ms": 604800000,
+    "run_id": "0a000000-0000-4000-8000-000000000000",
+    "semantics": [
+      "docs/specs/lap-move.md §2.2 (normative). Fold `events` (arrival order) with the run-fold vectors' fold v4 over timer_sets[case.timer]; instants are integer epoch milliseconds.",
+      "offered(kind): the run is running or paused with an open segment, and: lap when the open segment is a lap or next_step is null; next when the open segment is a step and next_step is not null; pause when running.",
+      "floor(lap|next) = max(start, at of every applied next/lap/skip/reopen, at of every applied remove whose target is a lap, at of every void next/lap/skip whose reason is stale or no_step). floor(pause) = max(start, at of every applied pause/resume/reopen, at of every void pause/resume whose reason is already_paused, not_paused or stale, alert_floor).",
+      "range = [floor + 1, min(now, start + max_run_ms)], both inclusive; null when empty or not offered. seg = open.index for lap and next, null for pause.",
+      "check(t): the tap {id: tap_id, type: kind, at: t, seg} against the events. Failures in order: not_offered; range (bounded checks only); not_applied (the tap's own effect in fold(events + tap) is not applied); effect_changed (the first event, in fold(events) effects order, whose effect or reason differs; event_id names it); segment_owner (lap/next: fold(events)'s closed segments must be a prefix of the new ones by (event_id, opened_by, started_at, ended_at), with exactly one more, spanning [old open.started_at, t], and open.index + 1 opening at t; pause: the same closed segments and the same open index and started_at); pause_owner (the closed pauses must be equal with their ids, and paused_since must be t for pause, unchanged for lap/next). `why` is the check without the range condition."
+    ],
+    "tap_id": "0e000000-0000-4000-8000-0000000000ca"
+  },
+  "timer_sets": {
+    "none": {
+      "laps": [],
+      "steps": [],
+      "variables": []
+    },
+    "renamed": {
+      "laps": [
+        {
+          "alerts": [],
+          "key": "cig",
+          "label": "Cig"
+        }
+      ],
+      "steps": [],
+      "variables": []
+    },
+    "three": {
+      "laps": [],
+      "steps": [
+        {
+          "alerts": [],
+          "key": "shower",
+          "label": "Shower"
+        },
+        {
+          "alerts": [],
+          "key": "breakfast",
+          "label": "Breakfast"
+        },
+        {
+          "alerts": [],
+          "key": "dress",
+          "label": "Get dressed"
+        }
+      ],
+      "variables": []
+    },
+    "three_types": {
+      "laps": [
+        {
+          "alerts": [],
+          "key": "run",
+          "label": "Run"
+        },
+        {
+          "alerts": [],
+          "key": "rest",
+          "label": "Rest"
+        },
+        {
+          "alerts": [],
+          "key": "walk",
+          "label": "Walk"
+        }
+      ],
+      "steps": [
+        {
+          "alerts": [],
+          "key": "warmup",
+          "label": "Warmup"
+        }
+      ],
+      "variables": []
+    },
+    "tiktok": {
+      "laps": [
+        {
+          "alerts": [],
+          "key": "run",
+          "label": "Run"
+        },
+        {
+          "alerts": [],
+          "key": "rest",
+          "label": "Rest"
+        }
+      ],
+      "steps": [],
+      "variables": []
+    },
+    "two": {
+      "laps": [],
+      "steps": [
+        {
+          "alerts": [],
+          "key": "shower",
+          "label": "Shower"
+        },
+        {
+          "alerts": [],
+          "key": "breakfast",
+          "label": "Breakfast"
+        }
+      ],
+      "variables": []
+    }
+  }
+}

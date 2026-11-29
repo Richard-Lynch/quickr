@@ -37,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +85,7 @@ from app.schemas.api import (
 )
 from app.schemas.limits import MAX_RUN_EVENTS, RUN_START_MAX_AGE_DAYS
 from app.services import entries as entry_svc
-from app.services import run_fold
+from app.services import run_backdate, run_fold
 from app.services.answers import validate_answers
 from app.services.feed import is_deleted, log_change, tombstone, writer
 from app.services.push import live_activity
@@ -474,23 +474,45 @@ def _effect_json(effect: Effect) -> dict[str, Any]:
     return {"effect": effect[0], "reason": effect[1]}
 
 
-def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fold.RunState:
-    return run_fold.fold(
-        str(run.id),
-        entry_svc.version_timer(version),
-        [
-            run_fold.Event(
-                id=str(e.id),
-                type=e.type.value,
-                at=run_fold.to_ms(e.at),
-                seg=e.seg,
-                step=e.step,
-                pause_id=None if e.pause_id is None else str(e.pause_id),
-                target=None if e.target_id is None else str(e.target_id),
-            )
-            for e in events
-        ],
+def _fold_event(e: RunEvent) -> run_fold.Event:
+    return run_fold.Event(
+        id=str(e.id),
+        type=e.type.value,
+        at=run_fold.to_ms(e.at),
+        seg=e.seg,
+        step=e.step,
+        pause_id=None if e.pause_id is None else str(e.pause_id),
+        target=None if e.target_id is None else str(e.target_id),
     )
+
+
+def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fold.RunState:
+    return run_fold.fold(str(run.id), entry_svc.version_timer(version), [_fold_event(e) for e in events])
+
+
+async def check_backdated_tap(
+    db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime
+) -> tuple[run_backdate.Check, int] | None:
+    """lap-move.md §2.4 (MCP): the no-change check of a ``kind`` tap at an explicit ``at``
+    earlier than now, against the stored run, with the floor for the error text. None when the
+    run isn't open: such a tap keeps its old handling (the fold voids it)."""
+    await read_snapshot(db)
+    try:
+        run = await _resolve(db, run_id)
+        if run is None:
+            raise NotFound(f"run '{run_id}' not found")
+        if run.status not in OPEN:
+            return None
+        version = await db.get_one(TopicVersion, run.topic_version_id)
+        timer = entry_svc.version_timer(version)
+        events = [_fold_event(e) for e in await _events(db, run.id)]
+        state = run_fold.fold(str(run.id), timer, events)
+        tap = run_backdate.candidate(kind, str(uuid4()), run_fold.to_ms(at), state)
+        now_ms = run_fold.to_ms(now())
+        check = run_backdate.check_backdate(str(run.id), timer, events, tap, now_ms, require_offered=False)
+        return check, run_backdate.backdate_floor(kind, state, events)
+    finally:
+        await db.rollback()  # ends the snapshot
 
 
 def _state_json(run: Run, state: run_fold.RunState, events: Sequence[RunEvent]) -> dict[str, Any]:

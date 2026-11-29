@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 
@@ -54,6 +54,7 @@ from app.schemas.api import (
 from app.schemas.base import describe_issues, issues_from
 from app.schemas.questions import Timer
 from app.services import entries as entry_svc
+from app.services import run_backdate, run_fold
 from app.services import runs as run_svc
 from app.services import stats as stats_svc
 from app.services import topics as topic_svc
@@ -82,7 +83,9 @@ time reaches `at`, an expression over the variables (`t/2`, `t+30s`); the server
 `list_topic_versions`) to keep it, or null for untimed.
 
 Timing: `start_run`, then `run_action` for each tap (next, lap, skip, pause, resume, stop),
-acting on what is open now. A stop makes the entry, or leaves the run `finishing` when
+acting on what is open now. A lap, next or pause may carry an earlier `at` ("I forgot to
+lap 30 s ago"), after the run's last boundary of that kind; a time that would change an
+existing tap is refused. A stop makes the entry, or leaves the run `finishing` when
 required questions are unanswered: `run_action` finish with the answers then makes it. A
 stopped run can be resumed with `run_action` reopen (the gap becomes a pause); `run_action`
 remove with the id of a pause or lap event deletes it (a lap merges into the previous
@@ -425,6 +428,28 @@ def _open_pause(run: RunOut) -> UUID | None:
     return None if run.state.paused_since is None or last is None else last.id
 
 
+async def _check_backdated(db: AsyncSession, run_id: UUID, action: str, at: datetime) -> None:
+    """lap-move.md §2.4: a lap, next or pause at an explicit earlier ``at`` must pass the
+    no-change check against the stored run, or nothing is stored."""
+    kind: run_backdate.BackdateKind = "lap" if action == "lap" else "next" if action == "next" else "pause"
+    outcome = await run_svc.check_backdated_tap(db, run_id, kind, at)
+    if outcome is None or outcome[0].ok:
+        return
+    check, floor = outcome
+    if check.failure == "range":
+        raise InvalidRequest(
+            f"`at` must be after {run_fold.format_instant(floor)} (the run's last {_floor_word(kind)}) "
+            "and not later than now"
+        )
+    if check.failure == "effect_changed":
+        raise InvalidRequest(f"`at` would change an existing event ({check.event_id}); pick a later time")
+    raise InvalidRequest(f"`at` would change the run's existing taps ({check.failure}); pick a later time")
+
+
+def _floor_word(kind: run_backdate.BackdateKind) -> str:
+    return "pause or resume" if kind == "pause" else "lap, next or skip"
+
+
 @mcp.tool
 async def run_action(
     run_id: UUID,
@@ -444,7 +469,9 @@ async def run_action(
     last), lap, skip (the open step, or the next one during a lap), pause, resume, stop,
     finish (the answers of a stopped or finishing run), discard (after a reopen: reverts it),
     reopen (resumes a stopped run; the gap becomes a pause) or remove (deletes the pause or
-    lap event `target`; a lap merges into the previous segment). A next, lap or skip with
+    lap event `target`; a lap merges into the previous segment). `at` may be earlier than now
+    for lap, next and pause, after the run's last boundary of that kind; the tool refuses a
+    time that would change an existing tap (docs/specs/lap-move.md §2). A next, lap or skip with
     nothing open, a resume while not paused, or a reopen of a run that isn't stopped, is
     refused; other taps the run can't take (a pause while paused, a second stop) are
     recorded with effect void."""
@@ -471,6 +498,8 @@ async def run_action(
         # (`_terminal_stop`, which covers a state stored before fold v4 with no terminal_id).
         if action == "reopen" and target is None and run.status not in ("stopped", "finishing"):
             raise InvalidRequest(f"the run isn't stopped: it is {run.status}")
+        if at is not None and action in run_backdate.BACKDATE_KINDS and at < run_svc.now():
+            await _check_backdated(db, run.id, action, at)
         if at is None:  # monotonic, as every client stamps its taps (timers.md §5.1)
             latest = max(e.at for e in run.events)
             at = max(run_svc.now(), latest + timedelta(milliseconds=1))

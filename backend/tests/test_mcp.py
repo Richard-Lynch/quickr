@@ -554,6 +554,44 @@ async def test_run_action_stamps_after_the_latest_tap(
     assert [e["effect"] for e in lap["run"]["events"]] == ["applied"] * 3
 
 
+@pytest.mark.usefixtures("may_day")
+async def test_run_action_backdated_taps(mcp_client: Client[Any]) -> None:
+    """lap-move.md §2.4: a lap, next or pause at an explicit earlier `at` passes the no-change
+    check against the stored run or is refused, with nothing stored."""
+    await call(mcp_client, "create_topic", name="Tea", questions=[], timer={"steps": []})
+    run_id = (await call(mcp_client, "start_run", ref="tea", at="2026-05-01T11:00:00Z"))["run"]["id"]
+
+    async def act(action: str, at: str) -> dict[str, Any]:
+        return await call(mcp_client, "run_action", run_id=run_id, action=action, at=at)
+
+    first = await act("lap", "2026-05-01T11:50:00Z")
+    assert first["event"]["effect"] == "applied"
+    # Between the latest event and now: checked too, and fine.
+    second = await act("lap", "2026-05-01T11:59:30Z")
+    assert (second["event"]["effect"], second["run"]["events"][-1]["seg"]) == ("applied", 1)
+    before = len(second["run"]["events"])
+    with pytest.raises(ToolError, match=r"`at` must be after 2026-05-01T11:59:30Z \(the run's last lap"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "lap", "at": "2026-05-01T11:55:00Z"}
+        )
+    # A pause may span laps: the pause floor ignores them.
+    pause = await act("pause", "2026-05-01T11:40:00Z")
+    assert (pause["event"]["effect"], pause["run"]["status"]) == ("applied", "paused")
+    assert pause["run"]["state"]["paused_since"] == "2026-05-01T11:40:00Z"
+    resume = await call(mcp_client, "run_action", run_id=run_id, action="resume")
+    assert resume["event"]["effect"] == "applied"
+    with pytest.raises(ToolError, match="the run's last pause or resume"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "pause", "at": "2026-05-01T11:45:00Z"}
+        )
+    got = await call(mcp_client, "get_run", run_id=run_id)
+    assert len(got["events"]) == before + 2  # the refused taps stored nothing
+    # A stopped run keeps the old handling: the fold voids the tap.
+    await call(mcp_client, "run_action", run_id=run_id, action="stop")
+    late = await call(mcp_client, "run_action", run_id=run_id, action="pause", at="2026-05-01T11:58:00Z")
+    assert late["event"]["effect"] == "void"
+
+
 # --- timers v2 (timers2.md §7.3, T28 and T32) ---------------------------------------------------
 
 TIMER_V2 = {
