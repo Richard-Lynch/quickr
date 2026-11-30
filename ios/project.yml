@@ -63,7 +63,13 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: quickR
+        CFBundleDisplayName: trackR
+        # Siri synonyms for the old name (#339), so "Log Sleep in quickR" can keep working for people
+        # used to it; the App Shortcut phrases say `.applicationName`, the display name. Apple documents
+        # synonyms for Intents-extension apps, so check on a device that App Shortcuts honour them.
+        INAlternativeAppNames:
+          - INAlternativeAppName: quickR
+            INAlternativeAppNamePronunciationHint: quicker
         # Export compliance, answered once for every TestFlight/App Store build: the app's only
         # encryption is the OS's own (TLS through URLSession, the Keychain), which is exempt.
         # Set it to true if the app ever ships its own cryptography (ios/README.md, TestFlight).
@@ -89,7 +95,7 @@ targets:
           - com.bahumia.quickr.refresh
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: quickR connects to your quickR server on the local network.
+        NSLocalNetworkUsageDescription: trackR connects to your trackR server on the local network.
         CFBundleURLTypes:
           - CFBundleURLName: com.bahumia.quickr
             CFBundleURLSchemes:
@@ -133,7 +139,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: quickR
+        CFBundleDisplayName: trackR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -156,7 +162,7 @@ targets:
     info:
       path: NotificationService/Info.plist
       properties:
-        CFBundleDisplayName: quickR Notification Service
+        CFBundleDisplayName: trackR Notification Service
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

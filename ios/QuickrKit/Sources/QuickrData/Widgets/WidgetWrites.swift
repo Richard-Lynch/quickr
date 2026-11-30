@@ -46,7 +46,7 @@ public enum WidgetWrites {
         _ store: LocalStore, owner: String, transport: any Transport, credentials: any AccessCredentialsProvider
     ) async {
         guard !(await ClientOutdated.isOutdated(store)) else {
-            log.info("widget flush: not while quickR is outdated, the entry stays queued")
+            log.info("widget flush: not while trackR is outdated, the entry stays queued")
             return
         }
         do {

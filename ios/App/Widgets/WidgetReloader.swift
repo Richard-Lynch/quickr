@@ -43,7 +43,7 @@ final class WidgetReloader {
         async let topics: Void = follow(store.observeTopics(refresh: topicsRefresh), reader)
         async let outbox: Void = follow(store.observeOutbox(), reader)
         // The skew moves due state (sync-protocol.md §10): a pull that changes only it reloads too.
-        // So does `client_outdated_min` ("Update quickR", client-versions.md §4.1), which another
+        // So does `client_outdated_min` ("Update trackR", client-versions.md §4.1), which another
         // process may write (a widget's or intent's send refused with 426): hence the refresh.
         async let syncState: Void = follow(store.observeSyncState(refresh: syncRefresh), reader)
         // A run another device moved (a sync) changes the timed widgets too (timers.md §11.3).

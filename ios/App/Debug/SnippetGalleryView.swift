@@ -31,7 +31,7 @@ struct SnippetGalleryView: View {
 
     private func card(_ draft: IntentDraft) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("quickR", systemImage: "checkmark.circle.fill").font(.footnote.bold()).foregroundStyle(.secondary)
+            Label("trackR", systemImage: "checkmark.circle.fill").font(.footnote.bold()).foregroundStyle(.secondary)
             Text("Log \(IntentText.summary(draft.answers, topic: draft.topic))?").font(.headline)
             EntryDraftSnippet(draft: draft)
             HStack {

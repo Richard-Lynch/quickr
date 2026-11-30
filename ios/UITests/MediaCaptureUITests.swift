@@ -128,13 +128,13 @@ final class MediaCaptureUITests: XCTestCase {
             tap(springboard.buttons["Add Widget"])
             let search = springboard.searchFields.firstMatch
             tap(search)
-            search.typeText("quickR")
+            search.typeText("trackR")
             if springboard.buttons["Continue"].exists { springboard.buttons["Continue"].tap() }
-            if springboard.cells["quickR"].waitForExistence(timeout: 10) || attempt == 4 { break }
+            if springboard.cells["trackR"].waitForExistence(timeout: 10) || attempt == 4 { break }
             tap(springboard.buttons["Close"])
             sleep(5)
         }
-        tap(springboard.cells["quickR"])
+        tap(springboard.cells["trackR"])
         sleep(2)
         // By position: querying SpringBoard while the live preview is up can stall (WidgetGalleryTests).
         springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.905)).tap()
@@ -151,7 +151,7 @@ final class MediaCaptureUITests: XCTestCase {
     }
 
     @MainActor private var quickRWidgets: XCUIElementQuery {
-        springboard.icons.matching(NSPredicate(format: "label == 'quickR' AND value == 'Widget'"))
+        springboard.icons.matching(NSPredicate(format: "label == 'trackR' AND value == 'Widget'"))
     }
 
     /// Leaves the Home Screen without quickR widgets (as WidgetGalleryTests does).

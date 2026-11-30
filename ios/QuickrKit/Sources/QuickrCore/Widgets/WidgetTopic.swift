@@ -38,7 +38,7 @@ public struct WidgetTopic: Sendable, Hashable, Identifiable {
     /// `next_label`, yet the press is Next while a step remains.
     public var runAuto: WidgetRunButton?
     /// This build is too old for the store's server (client-versions.md §4.1): the widget shows a
-    /// small "Update quickR" line, and its taps are kept on the iPhone until the update.
+    /// small "Update trackR" line, and its taps are kept on the iPhone until the update.
     public var updateRequired: Bool
 
     public var id: UUID { topic.id }

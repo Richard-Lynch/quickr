@@ -87,8 +87,8 @@ public enum NotificationActionFailure: Sendable, Hashable {
 
     func message(topic: String) -> String {
         switch self {
-        case .invalid, .storeUnavailable: "Couldn't log — open quickR to log"
-        case .unknownServer: "This reminder came from a server you've removed from quickR"
+        case .invalid, .storeUnavailable: "Couldn't log — open trackR to log"
+        case .unknownServer: "This reminder came from a server you've removed from trackR"
         case .locked: "Unlock your iPhone, then tap to log"
         case .topicDeleted: "\(topic) was deleted"
         case .topicArchived: "\(topic) is archived"
@@ -154,7 +154,7 @@ public struct NotificationActionHandler: Sendable {
     /// local start, none is requested (false).
     let startLiveActivity: @Sendable (NotificationRunStart) async -> Bool
     let liveActivityBudget: Duration
-    /// The "Update quickR" notice, posted once per launch while the store is outdated
+    /// The "Update trackR" notice, posted once per launch while the store is outdated
     /// (client-versions.md §4.1).
     let outdatedNotice: LaunchOnce
     /// Tests: runs at each `TestPoint`, to retire the store or switch servers there.
@@ -563,14 +563,14 @@ public struct NotificationActionHandler: Sendable {
         return report.map(\.ending)
     }
 
-    /// "Saved on this iPhone. Update quickR to sync.", once per launch.
+    /// "Saved on this iPhone. Update trackR to sync.", once per launch.
     private func postOutdatedNotice() async {
         guard outdatedNotice.first() else { return }
         try? await center.add(
-            LocalNotificationRequest(id: Self.outdatedNoticeId, title: "quickR", body: ClientOutdated.savedMessage))
+            LocalNotificationRequest(id: Self.outdatedNoticeId, title: "trackR", body: ClientOutdated.savedMessage))
     }
 
-    /// The "Saved on this iPhone. Update quickR to sync." notice.
+    /// The "Saved on this iPhone. Update trackR to sync." notice.
     static let outdatedNoticeId = "quickr.outdated"
 
     // MARK: - Failure notifications
@@ -602,7 +602,7 @@ public struct NotificationActionHandler: Sendable {
 
 /// Something done once per launch (per process): `first()` is true only the first time.
 public final class LaunchOnce: Sendable {
-    /// The notification handler's "Update quickR" notice (client-versions.md §4.1).
+    /// The notification handler's "Update trackR" notice (client-versions.md §4.1).
     public static let outdatedNotice = LaunchOnce()
 
     private let done = Mutex(false)

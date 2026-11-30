@@ -73,9 +73,9 @@ public protocol ClientLevelGate: Sendable {
 public enum ClientOutdated {
     /// Widgets, Controls, App Intents, the Action button, Live Activity buttons and notification
     /// actions: the tap is kept, and goes once quickR is updated.
-    public static let savedMessage = "Saved on this iPhone. Update quickR to sync."
+    public static let savedMessage = "Saved on this iPhone. Update trackR to sync."
     /// A request refused (or not sent) because this build is too old.
-    public static let updateMessage = "Update quickR to keep syncing with your server."
+    public static let updateMessage = "Update trackR to keep syncing with your server."
 
     /// Whether `minimum` (a stored `client_outdated_min`) still refuses this build.
     public static func refuses(_ minimum: Int?) -> Bool { minimum.map { $0 > APILevel.current } ?? false }

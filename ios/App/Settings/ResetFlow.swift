@@ -141,7 +141,7 @@ final class ResetFlow {
 
     /// The first confirmation's text.
     nonisolated static func message(count: Int, failedCount: Int, afterSync: Bool = false) -> String {
-        let reload = "quickR deletes its copy on this iPhone and loads everything again from the server."
+        let reload = "trackR deletes its copy on this iPhone and loads everything again from the server."
         guard count > 0 else { return reload + " Nothing is lost." }
         let changes = count == 1 ? "1 change hasn’t" : "\(count) changes haven’t"
         let failed = failedCount > 0 ? " (\(failedCount) failed)" : ""

@@ -38,7 +38,7 @@ public struct SettingsSyncSummary: Sendable, Hashable {
         case .unreachable(let reason): "Can't reach the server (\(reason))."
         case .protocolError(let reason): "The server's changes couldn't be read (\(reason))."
         case .rejected(let status, let message): message ?? "The server refused the request (\(status))."
-        case .leaseBusy: "Another part of quickR was busy; it will try again."
+        case .leaseBusy: "Another part of trackR was busy; it will try again."
         case .storage(let reason): "This iPhone's copy couldn't be updated (\(reason))."
         }
     }
