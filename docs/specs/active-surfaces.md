@@ -409,15 +409,25 @@ parameter).
 
 Layout (one card, `qrCard`, tinted: background `tintSoft`, border
 `tint.opacity(0.45)`, 4 pt leading bar `tint`; via `.topicTheme(for:)` from M3,
-accent tokens until then):
+accent tokens until then), laid out top down (v0.4.3 redesign: "it grew
+organically, each element placed where it made local sense"):
 
-| Row        | Content                                                                                                                                                                                                                               | Ids                                                                                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Title      | `TopicGlyphView` (M3) + name (`.qr(.title)`); trailing **Pause**/**Resume** as an outlined 44 pt capsule (`.qr(.secondary, size: .medium)`, Stop's style), then a 44 pt outlined **"…"** `Menu` of the topic's pages (`TopicPage`)    | `tile.<slug>` (card), `tile.<slug>.pause`/`.resume`, `tile.<slug>.menu` (items `tile.<slug>.menu.<page>`) |
-| Clock      | the **segment** timer, `.qr(.sansSemiBold, size: 40, relativeTo: .largeTitle)`, `monospacedDigit`, dimmed when paused; the total to its right in `.qr(.footnote)` ("total 12:40")                                                     | `tile.<slug>.segment`, `tile.<slug>.total`                                                                |
-| Headline   | "Running · Rest 2 · lap 4" / "Paused · …" as a `QuickrBadge` (accent, or warn when paused)                                                                                                                                            | `run.status` (kept, `RunStatusLine`)                                                                      |
-| Alert line | "Half way · in 0:12" when `alertLine` is non-nil; otherwise the row collapses                                                                                                                                                         | `tile.<slug>.alert`                                                                                       |
-| Controls   | the **primary** (Lap/Next) as a 56 pt `.qr(.primary, size: .large)` filling the row, and **Stop** as a 56 pt secondary of at least `QuickrMetrics.logBlockWidth` (84 pt), at its natural width; the primary fills the rest of the row | `tile.<slug>.run` (primary, kept), `tile.<slug>.stop`                                                     |
+| Row     | Content                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | Ids                                                                                  |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Header  | `TopicGlyphView` (M3) + name (`.qr(.title)`); trailing, a 44 pt outlined **"…"** `Menu` of the topic's pages (`TopicPage`)                                                                                                                                                                                                                                                                                                                                                   | `tile.<slug>` (card), `tile.<slug>.menu` (items `tile.<slug>.menu.<page>`)           |
+| Time    | **left:** the **segment** clock (the total with nothing open), `RunClockFont.card` (56 pt relative to `.largeTitle`, capped at XXXL by `runClockSize()`, shrinking to fit, never truncated), `monospacedDigit`, dimmed when paused. **Right:** a smaller stack: the segment's label ("Lap 7", "Rest · lap 4", "Shower · 1 of 4"), the alert line ("Cue · in 0:12") when `alertLine` is non-nil, and the run's total under a small "TOTAL" caption                            | `tile.<slug>.segment`, `tile.<slug>.lap`, `tile.<slug>.alert`, `tile.<slug>.total`   |
+| Buttons | one row of 56 pt buttons, in this order: the **primary** (Lap/Next, `.qr(.primary, size: .large)`, the topic's tint), **Stop** (the brand accent: filled `.accent` on a tinted topic, `.accentOutline` on an untinted one, whose primary is the accent already) and **Pause**/**Resume** (`.secondary`). Widths by weight (`WeightedRow`): running 3 : 1 : 1, paused 1 : 2 : 2. A slot too narrow for its title shows its icon alone; the spoken name is always the full one | `tile.<slug>.run` (primary, kept), `tile.<slug>.stop`, `tile.<slug>.pause`/`.resume` |
+
+There is **no status pill**: running versus paused reads from the buttons
+(Pause and a wide Lap, or Resume and a wide Stop and Resume) and the dimmed
+clock. A typed lap's next type stays in the primary's title ("Lap → Rest");
+the open lap's label and the next alert sit in the right-hand stack. While a
+queued reopen awaits its ack the button row is replaced by "Resuming…"
+(`tile.<slug>.resuming`).
+
+The widths spring between the two states with a slight overshoot
+(`QuickrMotion.jiggle`, a spring with damping 0.6); under Reduce Motion they
+change at once.
 
 Tapping anywhere else opens the run screen (`onOpen`), as the timed tile does
 today (`TopicTile.swift:53`). The segment clock is the big one because the lap
@@ -426,8 +436,10 @@ opposite and the user called it unclear). Stop outcomes go through
 `showStopOutcome` (`RunViews.swift:99-107`); the "Saved X: 7:42" toast gains a
 **Resume** action while `resumable` (OQ-1).
 
-At accessibility sizes the controls row stacks (primary over Stop, both full
-width) and the Pause/Resume button and the "…" move under the headline.
+At accessibility sizes the time block stacks (the clock over the right-hand
+stack) and the button row stacks in the same order (primary, Stop,
+Pause/Resume), each full width and at least 44 pt tall; the "…" stays in the
+header.
 
 The card stands in for the topic's tile, whose tap opens the topic, so the "…"
 keeps the topic's own pages one tap away while the run is open: Stats (the
@@ -651,17 +663,23 @@ whenever `active` is non-empty, sectioned or not. `splitByDue` and
 `<ActiveTopicCard topic run now/>` (`src/components/topics/ActiveTopicCard.tsx`)
 mirrors §3.2: `<article>` with `style={topicStyle(topic.appearance)}` (M3),
 `bg-topic-tint-soft border-topic-tint/45` (the one utility set of appearance.md
-§4.2), a 4 px `bg-topic-tint` left bar; title row with `<TopicGlyph/>`, then
-in its corner Pause/Resume as an outlined capsule (`min-h-11`, Stop's
-`border-line-strong bg-surface`; `data-testid="card-pause"` / `card-resume`)
+§4.2), a 4 px `bg-topic-tint` left bar; a header with `<TopicGlyph/>`, the name
 and the 44 px outlined "…" (`TopicPagesMenu`, `card-menu`), whose sheet links to
-`/t/{slug}`, `/entries`, `/edit` and `/settings` (`card-menu-<page>`); the
-segment `Duration` at `text-5xl`, total beside it; the status badge
-`data-testid="card-status"` ("Running · {headline}"; the card does not reuse
-`<RunStatus/>`, whose total and segment the clock row already shows); alert
-line; controls row: the primary
-(`<Button size="lg" variant="primary" className="flex-1">`,
-`data-testid="card-primary"`) and Stop (`w-[5.25rem]`, `card-stop`). The whole
+`/t/{slug}`, `/entries`, `/edit` and `/settings` (`card-menu-<page>`); the time:
+the segment `Duration` (`card-clock`) at `text-[min(4.5rem,24cqi)]` (`14cqi` from an hour, so "1:02:03" fits), and beside
+it a right-aligned stack of the segment's label (`card-lap`), the alert line
+(`card-alert`) and the total under a "TOTAL" caption (`card-total`); then one
+button row, the primary (`card-primary`, `bg-topic-tint`), Stop (`card-stop`,
+`bg-accent`, or an inset `ring-accent` outline on an untinted topic) and
+Pause/Resume (`card-pause` / `card-resume`, the same element across the
+change), sized by `flex-grow` from a zero basis: running `grow-3`/`grow`/`grow`,
+paused `grow`/`grow-2`/`grow-2`. The grow transitions over 500 ms on
+`cubic-bezier(0.34, 1.56, 0.64, 1)` (an overshoot) and snaps under
+`prefers-reduced-motion`. A button under 5.5rem shows its icon alone; on a
+card under 21rem (large text) the row stacks full width. No status badge: the
+state is a visually hidden `card-state` ("Running"/"Paused"/"Resuming") and the
+article's `data-state`; a queued reopen shows "Resuming…" (`card-resuming`) in
+place of the row. The whole
 card links to `/t/{slug}/record`. `TopicTile` renders it instead of its own
 markup when `running` (`TopicTile.tsx:102`). The timed record page (the run
 panel) has the same "…" in its top bar (`run-topic-menu`).
@@ -696,8 +714,8 @@ panel) has the same "…" in its top bar (`run-topic-menu`).
 - **Reduce motion.** Every animation goes through `withQRAnimation` /
   `qrAnimation` / `@QuickrReduceMotion` (`QuickrUI/Tokens/Motion.swift`);
   `ios/scripts/lint-motion.sh` fails the gate on a bare `withAnimation`. The
-  "Active now" pulse and the card's primary press scale are off under Reduce
-  Motion; the PWA uses `motion-reduce:hidden` on the pulse
+  "Active now" pulse, the card's primary press scale and its button widths'
+  spring are off under Reduce Motion (the widths change at once); the PWA uses `motion-reduce:hidden` on the pulse
   (`TopicsPage.tsx:322`) and resets the press scale with
   `motion-reduce:active:scale-none` (Tailwind 4 compiles `scale-*` to the CSS
   `scale` property, which `transform-none` does not cancel).
@@ -707,14 +725,14 @@ panel) has the same "…" in its top bar (`run-topic-menu`).
   (`WidgetStyle.largestTypeSize`).
 - **VoiceOver.** The active card is one container
   (`accessibilityElement(children: .contain)`) whose first element is the
-  title + headline + clock combined (`.updatesFrequently` while running; UI
-  tests read `tile.<slug>.segment` / `.total` / `run.status` values from that
-  element's label), then the controls in order primary, Stop, Pause. The clock
+  name and the time block combined, a button that opens the run (`.updatesFrequently` while running; the lap label reads
+  "Paused, Lap 7" while paused; UI tests read `tile.<slug>.segment` / `.lap` /
+  `.total`), then the controls in order primary, Stop, Pause/Resume, then the "…". The clock
   keeps `RunPresentation.spoken(ms)` labels (`RunViews.swift:51`). The "Active
   now" header reads "Active now, 1".
 - **Tap targets.** Everything tappable is ≥ 44 pt; the primary ≥ 72 pt; the
-  card's Pause/Resume and "…" are 44 pt outlined buttons, drawn at their full
-  target size.
+  card's buttons are 56 pt tall and at least 44 pt wide, and its "…" is a 44 pt
+  outlined circle, drawn at its full target size.
 - **Haptics** as §2.5; the PWA keeps its 10 ms `buzz()` per tap
   (`useRunActions.ts:28-34`).
 

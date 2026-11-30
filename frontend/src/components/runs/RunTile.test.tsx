@@ -48,13 +48,14 @@ describe('the home tile of a timed topic', () => {
     await sent(h, 1);
     expect(h.server.events()[0]).toMatchObject({ type: 'start', topic_id: TOPIC_ID, version: 1 });
     // The tile is running at once: the active card.
-    expect(within(await card()).getByTestId('card-status')).toHaveTextContent(/^Running/);
+    expect(within(await card()).getByTestId('card-state')).toHaveTextContent('Running');
   });
 
   it('running: the active card with the segment, the total, and Next', async () => {
     h = renderRunApp('/', timedTopic(), (s) => seedRun(s));
     const t = await card();
-    expect(await within(t).findByTestId('card-status')).toHaveTextContent('Running · Shower');
+    expect(await within(t).findByTestId('card-lap')).toHaveTextContent('Shower');
+    expect(within(t).getByTestId('card-state')).toHaveTextContent('Running');
     expect(within(t).getByTestId('card-total')).toHaveTextContent(/1:0\d/);
     const next = within(t).getByRole('button', { name: 'Next: Breakfast' });
     await waitFor(() => expect(next).toBeEnabled());
@@ -99,7 +100,9 @@ describe('the home tile of a timed topic', () => {
   it('paused: "Paused", the clocks stopped', async () => {
     h = renderRunApp('/', timedTopic(), (s) => seedRun(s, [{ type: 'pause', s: 30 }]));
     const t = await card();
-    expect(await within(t).findByTestId('card-status')).toHaveTextContent('Paused · Shower');
+    expect(await within(t).findByTestId('card-state')).toHaveTextContent('Paused');
+    expect(within(t).getByTestId('card-lap')).toHaveTextContent('Shower');
+    expect(within(t).getByTestId('card-resume')).toBeInTheDocument();
     expect(within(t).getByTestId('card-total')).toHaveTextContent('0:30');
   });
 
@@ -129,7 +132,7 @@ describe('a topic with a finishing run and a newer open one (L3)', () => {
       seedRun(s, [{ type: 'stop', s: 40 }]);
     });
     const t = await card();
-    expect(within(t).getByTestId('card-status')).toHaveTextContent(/^Running/);
+    expect(within(t).getByTestId('card-state')).toHaveTextContent('Running');
     expect(screen.queryByRole('link', { name: 'Add details to Morning' })).toBeNull();
   });
 });

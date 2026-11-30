@@ -1,9 +1,10 @@
 /**
- * The home card of a topic with an open run (active-surfaces.md §6.2, the PWA side of
- * §3.2): larger and tinted, with the segment clock big (the lap is what is being timed),
- * the run total beside it, the status and headline, and the run's controls inline. The
- * whole card opens the run panel; its "…" (`TopicPagesMenu`) reaches the topic's stats,
- * entries, builder and settings. Idle and finishing topics keep `TopicTile`'s layout.
+ * The home card of a topic with an open run (active-surfaces.md §6.2, the PWA side of §3.2),
+ * laid out top down: the header (glyph and name; the "…" of the topic's pages,
+ * `TopicPagesMenu`); the time (the open segment's clock as big as fits, and beside it
+ * the segment's label, the next alert and the run's total); then one row of Lap, Stop and
+ * Pause/Resume whose widths say whether the run is running or paused. No status pill. The
+ * whole card opens the run panel. Idle and finishing topics keep `TopicTile`'s layout.
  */
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
@@ -15,7 +16,6 @@ import type { Timer } from '../../lib/runs/types';
 import { activeMs, alertLine, headline as runHeadline, segmentMs } from '../runs/model';
 import { useRunControlsOnScreen } from '../runs/onScreen';
 import { Duration, useServerNow } from '../runs/RunClock';
-import { Badge } from '../ui/Card';
 import { cn } from '../ui/cn';
 import { Icon, type IconName } from '../ui/Icon';
 import { TopicGlyph } from '../ui/TopicGlyph';
@@ -40,8 +40,8 @@ export interface CardButton {
 }
 
 /**
- * The card's controls: the primary (Lap/Next) and Stop fill the controls row; Pause or
- * Resume is the outlined capsule in the title row's corner. A null slot isn't shown.
+ * The card's controls, in the button row in this order: the primary (Lap/Next), Stop, then
+ * Pause or Resume. A null slot isn't shown.
  */
 export interface CardControls {
   primary: CardButton | null;
@@ -73,13 +73,17 @@ export function cardTint(topic: CardTopic): {
 export const isResuming = (run: Pick<LocalRun, 'resuming'>): boolean => run.resuming;
 
 /**
- * The controls row's buttons: 56 px, as `Button size="lg"`, tinted or semantic per §6.2. A long
- * label ("Next: {long step}") wraps to a second line rather than being cut off. A disabled
- * button still takes the tap (no `pointer-events-none`), so a tap in the cooldown never falls
- * through to the card's link.
+ * The button row's buttons: 56 px, sized by `flex-grow` from a zero basis, which springs (an
+ * overshooting curve) when the state changes, and snaps under reduced motion. No side padding
+ * or border (outlines are inset rings), so nothing floors a width and the shares stay exact. Each is a
+ * container, so a narrow one shows its icon alone. A long label ("Next: {long step}") wraps
+ * rather than being cut off. A disabled button still takes the tap (no `pointer-events-none`),
+ * so a tap in the cooldown never falls through to the card's link.
  */
+const HOUR_MS = 3_600_000;
+
 const CONTROL =
-  'inline-flex min-h-14 select-none items-center justify-center gap-2 rounded-full py-2 text-center text-base leading-tight font-semibold transition-[background-color,filter,transform] duration-150 active:scale-[0.97] motion-reduce:active:scale-none disabled:cursor-not-allowed disabled:opacity-50';
+  '@container inline-flex min-h-14 min-w-11 basis-0 select-none items-center justify-center gap-2 rounded-full px-0 py-2 text-center text-base leading-tight font-semibold transition-[flex-grow,background-color,filter,transform] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-none disabled:cursor-not-allowed disabled:opacity-50 @max-[21rem]:grow-0 @max-[21rem]:basis-auto';
 
 export function ActiveTopicCard({
   topic,
@@ -102,19 +106,54 @@ export function ActiveTopicCard({
   // The card shows this run and its controls: the running bar leaves the run out (§6.3).
   useRunControlsOnScreen(run.topic_id);
   const tint = cardTint(topic);
+  const tinted = topic.appearance?.color != null;
   const open = run.state.open;
-  // With nothing open the headline is just "Running"/"Paused", which the badge already says.
+  // The open segment's label ("Lap 7", "Rest · lap 4", "Shower · 1 of 4"); none with nothing open.
   const headline = open ? runHeadline(run.state, run.status, timer).text : null;
   const alert = alertLine(run.state, timer, now);
+  const total = activeMs(run.state, now);
+  const clockMs = open ? segmentMs(run.state, now) : total;
   // A resuming run has no controls until the ack.
   const { primary, stop, pauseResume } = resuming
     ? { primary: null, stop: null, pauseResume: null }
     : controls;
+  // The row's widths say the state (§3.2): running, Lap 3 : Stop 1 : Pause 1; paused,
+  // Lap 1 : Stop 2 : Resume 2.
+  const wide = paused ? 'grow-2' : 'grow';
+  const buttons: { b: CardButton; id: string; grow: string; look: string }[] = [];
+  if (primary) {
+    buttons.push({
+      b: primary,
+      id: 'card-primary',
+      grow: paused ? 'grow' : 'grow-3',
+      look: 'bg-topic-tint text-topic-on-tint shadow-[0_1px_0_rgb(0_0_0/0.15),inset_0_1px_0_rgb(255_255_255/0.2)] hover:brightness-110',
+    });
+  }
+  if (stop) {
+    buttons.push({
+      b: stop,
+      id: 'card-stop',
+      grow: wide,
+      // The brand accent; outlined on an untinted topic, whose Lap is the accent already.
+      look: tinted
+        ? 'bg-accent text-on-accent shadow-[0_1px_0_rgb(0_0_0/0.15),inset_0_1px_0_rgb(255_255_255/0.2)] hover:bg-accent-strong'
+        : 'bg-surface text-accent ring-2 ring-accent ring-inset hover:bg-accent-soft',
+    });
+  }
+  if (pauseResume) {
+    buttons.push({
+      b: pauseResume,
+      id: pauseResume.paused ? 'card-resume' : 'card-pause',
+      grow: wide,
+      look: 'bg-surface text-ink ring-1 ring-line-strong ring-inset hover:bg-sunken hover:ring-ink/40',
+    });
+  }
 
   return (
     <article
       aria-label={topic.name}
       data-testid="active-card"
+      data-state={paused ? 'paused' : 'running'}
       style={tint.style}
       className={cn(
         '@container relative flex overflow-hidden rounded-card border shadow-card transition-[border-color]',
@@ -122,122 +161,105 @@ export function ActiveTopicCard({
       )}
     >
       <span aria-hidden className={cn('absolute inset-y-0 left-0 w-1', tint.bar)} />
-      <div className="flex min-w-0 flex-1 flex-col gap-3 py-3.5 pr-3 pl-5">
-        <div
-          className={cn(
-            'flex min-w-0 items-start @max-[21rem]:pr-0',
-            pauseResume ? 'pr-[10rem]' : 'pr-12',
-          )}
-        >
-          <h2 className="flex min-w-0 items-center gap-2 pt-1.5 font-display text-[1.2rem] leading-tight font-semibold tracking-tight">
+      <div className="flex min-w-0 flex-1 flex-col gap-3 py-3 pr-3 pl-5">
+        {/* Header: the topic, and the "…" of its pages. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[1.2rem] leading-tight font-semibold tracking-tight">
             <span aria-hidden className="contents">
               <TopicGlyph appearance={topic.appearance} name={topic.name} size={24} />
             </span>
             {/* The whole card opens the run panel; its controls sit above this overlay. */}
             <Link
               to={`/t/${topic.slug}/record`}
-              className="after:absolute after:inset-0 after:rounded-card"
+              data-testid="card-title"
+              className="min-w-0 after:absolute after:inset-0 after:rounded-card"
             >
               {topic.name}
             </Link>
           </h2>
+          <span className="relative z-10">
+            <TopicPagesMenu topic={topic} testId="card-menu" />
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {/* The time: the open segment's clock as big as the card allows; beside it (under it on
+            a narrow card) what is being timed, the next alert and the run's total. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Duration
-            ms={open ? segmentMs(run.state, now) : activeMs(run.state, now)}
+            ms={clockMs}
             label={open ? 'Segment' : 'Total'}
+            testId="card-clock"
             className={cn(
-              'text-5xl leading-none font-semibold tracking-tight',
+              'block leading-none font-semibold tracking-tight',
+              // "1:02:03" is seven characters to "2:03"'s four: smaller, so it fits the card.
+              clockMs >= HOUR_MS ? 'text-[min(4.5rem,14cqi)]' : 'text-[min(4.5rem,24cqi)]',
               paused && 'text-muted',
             )}
           />
-          {open ? (
-            <span data-testid="card-total" className="text-[0.8rem] text-muted">
-              <span aria-hidden>total </span>
-              <Duration ms={activeMs(run.state, now)} label="Total" />
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          <Badge tone={paused ? 'warn' : 'accent'} className="max-w-full">
-            <Icon name={paused ? 'pause' : 'timer'} className="size-3.5" strokeWidth={2.4} />
-            <span data-testid="card-status" className="truncate">
-              {resuming ? 'Resuming…' : paused ? 'Paused' : 'Running'}
-              {headline ? (
-                <>
-                  {' · '}
-                  <strong className="font-semibold">{headline}</strong>
-                </>
-              ) : null}
-            </span>
-          </Badge>
-          {alert ? (
-            <p data-testid="card-alert" className="text-[0.8rem] font-medium text-ink-soft">
-              <Icon name="bell" className="mr-1 inline size-3.5 align-[-2px]" />
-              {alert}
-            </p>
-          ) : null}
-        </div>
-
-        {primary || stop ? (
-          // Stacks when the text is large (rem bases): the primary over a full-width Stop (§7).
-          <div className="relative z-10 flex flex-wrap gap-2 @max-[21rem]:order-2">
-            {primary ? (
-              <button
-                type="button"
-                data-testid="card-primary"
-                aria-label={primary.label}
-                disabled={primary.disabled}
-                onClick={primary.onTap}
-                className={cn(
-                  CONTROL,
-                  'min-w-0 flex-[3_1_12rem] bg-topic-tint px-4 text-topic-on-tint shadow-[0_1px_0_rgb(0_0_0/0.15),inset_0_1px_0_rgb(255_255_255/0.2)] hover:brightness-110',
-                )}
+          <div className="flex min-w-0 flex-col items-end gap-1 text-right @max-[21rem]:items-start @max-[21rem]:text-left">
+            {headline ? (
+              <p
+                data-testid="card-lap"
+                className="font-display text-[1.05rem] leading-tight font-semibold"
               >
-                <Icon name={primary.icon} className="size-5 shrink-0" strokeWidth={2.6} />
-                <span className="min-w-0 [overflow-wrap:anywhere]">{primary.title}</span>
-              </button>
+                {headline}
+              </p>
             ) : null}
-            {stop ? (
-              <button
-                type="button"
-                data-testid="card-stop"
-                aria-label={stop.label}
-                disabled={stop.disabled}
-                onClick={stop.onTap}
-                className={cn(
-                  CONTROL,
-                  'flex-[1_0_5.25rem] gap-1.5 border border-line-strong bg-surface px-2 text-danger hover:border-ink/40 hover:bg-sunken',
-                )}
-              >
-                <Icon name={stop.icon} className="size-4.5 shrink-0" strokeWidth={2.6} />
-                {stop.title}
-              </button>
+            {alert ? (
+              <p data-testid="card-alert" className="text-[0.8rem] font-medium text-ink-soft">
+                <Icon name="bell" className="mr-1 inline size-3.5 align-[-2px]" />
+                {alert}
+              </p>
+            ) : null}
+            {open ? (
+              <p data-testid="card-total" className="flex flex-col leading-tight">
+                <span
+                  aria-hidden
+                  className="text-[0.7rem] font-semibold tracking-wide text-muted uppercase"
+                >
+                  total
+                </span>
+                <Duration
+                  ms={total}
+                  label="Total"
+                  className="text-xl font-semibold text-ink-soft"
+                />
+              </p>
             ) : null}
           </div>
-        ) : null}
-        {/* Last for screen readers (§7: the controls in order primary, Stop, Pause, then the
-            topic's pages), shown in the title row's corner; at large text (a card under 21rem)
-            under the headline. Pause is an outlined capsule like Stop, so it reads as a button. */}
-        <div className="absolute top-2.5 right-2 z-10 flex items-center gap-1.5 @max-[21rem]:relative @max-[21rem]:top-auto @max-[21rem]:right-auto @max-[21rem]:order-1">
-          {pauseResume ? (
-            <button
-              type="button"
-              data-testid={pauseResume.paused ? 'card-resume' : 'card-pause'}
-              aria-label={pauseResume.label}
-              disabled={pauseResume.disabled}
-              onClick={pauseResume.onTap}
-              className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3.5 text-sm font-semibold text-ink transition-colors hover:border-ink/40 hover:bg-sunken active:scale-[0.97] disabled:cursor-wait disabled:opacity-60 motion-reduce:active:scale-none"
-            >
-              <Icon name={pauseResume.icon} className="size-4" strokeWidth={2.4} />
-              {pauseResume.title}
-            </button>
-          ) : null}
-          {/* The topic's own pages: the card stands in for its tile, so it must still reach them. */}
-          <TopicPagesMenu topic={topic} testId="card-menu" />
         </div>
+        {/* The state for screen readers; the buttons show it on screen (Pause or Resume). */}
+        <span className="sr-only" data-testid="card-state">
+          {resuming ? 'Resuming' : paused ? 'Paused' : 'Running'}
+        </span>
+
+        {buttons.length > 0 ? (
+          // Lap, Stop, Pause/Resume in one row, their widths by state, springing between them;
+          // stacked full width when the text is large (a card under 21rem, §7).
+          <div className="relative z-10 flex gap-2 @max-[21rem]:flex-col">
+            {buttons.map(({ b, id, grow, look }) => (
+              <button
+                key={id.replace('resume', 'pause')}
+                type="button"
+                data-testid={id}
+                aria-label={b.label}
+                disabled={b.disabled}
+                onClick={b.onTap}
+                className={cn(CONTROL, grow, look)}
+              >
+                <Icon name={b.icon} className="size-5 shrink-0" strokeWidth={2.6} />
+                {/* Only the icon in a narrow slot; the name stays the accessible one. */}
+                <span className="min-w-0 [overflow-wrap:anywhere] @max-[5.5rem]:sr-only">
+                  {b.title}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : resuming ? (
+          <p data-testid="card-resuming" className="text-[0.95rem] font-semibold text-muted">
+            Resuming…
+          </p>
+        ) : null}
       </div>
     </article>
   );
