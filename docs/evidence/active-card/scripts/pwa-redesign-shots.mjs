@@ -142,10 +142,16 @@ const INSTALL = async (state) => {
   });
 };
 
-async function open(scheme, state, big = false) {
+async function open(
+  scheme,
+  state,
+  big = false,
+  reducedMotion = "no-preference",
+) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 },
     colorScheme: scheme,
+    reducedMotion,
     deviceScaleFactor: 2,
   });
   await ctx.addInitScript(HOLD);
@@ -175,6 +181,28 @@ const widths = async (page) => {
   return r.join(", ");
 };
 
+// The rendered widths (jsdom has no layout): in a row, each its share of the row; stacked at
+// large text, all equal. Throws when off by more than 1 px.
+async function checkRatios(page, weights, stacked) {
+  const ids = [
+    "card-primary",
+    "card-stop",
+    weights[0] === 1 ? "card-resume" : "card-pause",
+  ];
+  const boxes = await Promise.all(
+    ids.map((id) => page.getByTestId(id).boundingBox()),
+  );
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const room = stacked ? null : boxes.reduce((a, b) => a + b.width, 0);
+  boxes.forEach((b, i) => {
+    const want = stacked ? boxes[0].width : (room * weights[i]) / sum;
+    if (Math.abs(b.width - want) > 1 || b.height < 44)
+      throw new Error(
+        `${ids[i]}: ${b.width}x${b.height}, want ${want.toFixed(1)} wide, ≥ 44 tall`,
+      );
+  });
+}
+
 for (const [scheme, big, mode] of [
   ["light", false, "light"],
   ["dark", false, "dark"],
@@ -191,6 +219,8 @@ for (const [scheme, big, mode] of [
       path: `${out}/${prefix}${state}-${mode}.png`,
     });
     console.log(state, mode, await widths(page));
+    if (prefix.includes("after"))
+      await checkRatios(page, state === "paused" ? [1, 2, 2] : [3, 1, 1], big);
     await ctx.close();
   }
 }
@@ -212,6 +242,25 @@ if (frames) {
     }
     await page.waitForTimeout(700);
   }
+  await ctx.close();
+}
+// The motion: 100 ms after Pause the Lap is still on its way (the 500 ms spring); under
+// prefers-reduced-motion it is already at its paused width. Throws otherwise.
+for (const reduced of ["no-preference", "reduce"]) {
+  const { ctx, page } = await open("light", "running", false, reduced);
+  await page.getByTestId("card-pause").waitFor();
+  await page.waitForTimeout(900);
+  const lap = page.getByTestId("card-primary");
+  await page.getByTestId("card-pause").click();
+  await page.waitForTimeout(100);
+  const mid = (await lap.boundingBox()).width;
+  await page.waitForTimeout(900);
+  const end = (await lap.boundingBox()).width;
+  console.log(
+    `motion ${reduced}: Lap ${mid.toFixed(1)} at 100 ms, ${end.toFixed(1)} settled`,
+  );
+  if (reduced === "reduce" ? Math.abs(mid - end) > 1 : Math.abs(mid - end) < 5)
+    throw new Error(`motion ${reduced}: ${mid} at 100 ms vs ${end} settled`);
   await ctx.close();
 }
 await browser.close();

@@ -666,7 +666,7 @@ mirrors §3.2: `<article>` with `style={topicStyle(topic.appearance)}` (M3),
 §4.2), a 4 px `bg-topic-tint` left bar; a header with `<TopicGlyph/>`, the name
 and the 44 px outlined "…" (`TopicPagesMenu`, `card-menu`), whose sheet links to
 `/t/{slug}`, `/entries`, `/edit` and `/settings` (`card-menu-<page>`); the time:
-the segment `Duration` (`card-clock`) at `text-[min(4.5rem,24cqi)]`, and beside
+the segment `Duration` (`card-clock`) at `text-[min(4.5rem,24cqi)]` (`14cqi` from an hour, so "1:02:03" fits), and beside
 it a right-aligned stack of the segment's label (`card-lap`), the alert line
 (`card-alert`) and the total under a "TOTAL" caption (`card-total`); then one
 button row, the primary (`card-primary`, `bg-topic-tint`), Stop (`card-stop`,
@@ -725,7 +725,7 @@ panel) has the same "…" in its top bar (`run-topic-menu`).
   (`WidgetStyle.largestTypeSize`).
 - **VoiceOver.** The active card is one container
   (`accessibilityElement(children: .contain)`) whose first element is the
-  time block combined (`.updatesFrequently` while running; the lap label reads
+  name and the time block combined, a button that opens the run (`.updatesFrequently` while running; the lap label reads
   "Paused, Lap 7" while paused; UI tests read `tile.<slug>.segment` / `.lap` /
   `.total`), then the controls in order primary, Stop, Pause/Resume, then the "…". The clock
   keeps `RunPresentation.spoken(ms)` labels (`RunViews.swift:51`). The "Active

@@ -42,17 +42,22 @@ struct ActiveTopicCard: View {
             actions: environment.runActions.actions(for: run, timer: timer, now: RunInstant.date(now)))
         let alert = RunPresentation.alertLine(run.state, timer: timer, now: RunInstant.date(now))
         let slug = topic.topic.slug
-        VStack(alignment: .leading, spacing: 12) {
-            summary(now: now, paused: paused, alert: alert, slug: slug)
-            if controls.primary != nil || controls.stop != nil || controls.pauseResume != nil {
-                buttonRow(controls, paused: paused, slug: slug)
-            } else if run.resuming {
-                Text(RunHeaderText.state(resuming: true, paused: paused))
-                    .font(.qr(.sansSemiBold, size: 16, relativeTo: .body))
-                    .foregroundStyle(.qr.muted)
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("tile.\(slug).resuming")
+        // The "…" over the header's trailing corner, after the rest in the tree, so VoiceOver reads
+        // the summary, the buttons, then the "…" (§7).
+        ZStack(alignment: .topTrailing) {
+            VStack(alignment: .leading, spacing: 12) {
+                summary(now: now, paused: paused, alert: alert, slug: slug)
+                if controls.primary != nil || controls.stop != nil || controls.pauseResume != nil {
+                    buttonRow(controls, paused: paused, slug: slug)
+                } else if run.resuming {
+                    Text(RunHeaderText.state(resuming: true, paused: paused))
+                        .font(.qr(.sansSemiBold, size: 16, relativeTo: .body))
+                        .foregroundStyle(.qr.muted)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("tile.\(slug).resuming")
+                }
             }
+            pagesMenu(slug: slug)
         }
         .padding(.leading, 16)
         .padding(.trailing, 12)
@@ -75,8 +80,9 @@ struct ActiveTopicCard: View {
 
     // MARK: - Header and time
 
-    /// The header and the time: for VoiceOver one element that opens the run, read first (§7),
-    /// with the "…" after the controls.
+    /// The header and the time: for VoiceOver one element (the name, the clock, the label and the
+    /// total) that opens the run, read first (§7). The "…" sits over the header's trailing corner,
+    /// its own element, last.
     private func summary(now: Int, paused: Bool, alert: String?, slug: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -87,18 +93,24 @@ struct ActiveTopicCard: View {
                     .tracking(-0.4)
                     .foregroundStyle(.qr.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .allowsHitTesting(false)
-                pagesMenu(slug: slug)
             }
+            .frame(maxWidth: .infinity, minHeight: menuSide, alignment: .leading)
+            // Room for the "…" over the corner.
+            .padding(.trailing, menuSide + 8)
             timeBlock(now: now, paused: paused, alert: alert, slug: slug)
-                .allowsHitTesting(false)
         }
+        // Text passes taps through to the open button behind it.
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(paused ? [.isButton] : [.isButton, .updatesFrequently])
+        .accessibilityHint("Opens the run")
+        .accessibilityAction(.default, onOpen)
     }
 
     /// The open segment's clock on the left, as big as the block's height allows; on the right a
     /// smaller stack of what is being timed, the next alert and the run's total. Under the clock
-    /// when the two don't fit side by side (accessibility sizes, an hour-long run).
+    /// at accessibility sizes, or when the two don't fit side by side (an hour-long run).
+    @ViewBuilder
     private func timeBlock(now: Int, paused: Bool, alert: String?, slug: String) -> some View {
         let segment = RunPresentation.segmentMs(run.state, now: now)
         let total = RunPresentation.activeMs(run.state, now: now)
@@ -110,22 +122,22 @@ struct ActiveTopicCard: View {
         .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
         .accessibilityIdentifier("tile.\(slug).segment")
         let shown = open ? total : nil
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 12) {
-                clock.fixedSize()
-                Spacer(minLength: 0)
-                details(.trailing, total: shown, alert: alert, slug: slug)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                clock
-                details(.leading, total: shown, alert: alert, slug: slug)
+        let stacked = VStack(alignment: .leading, spacing: 6) {
+            clock
+            details(.leading, total: shown, alert: alert, slug: slug)
+        }
+        if typeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    clock.fixedSize()
+                    Spacer(minLength: 0)
+                    details(.trailing, total: shown, alert: alert, slug: slug)
+                }
+                stacked
             }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(paused ? [.isButton] : [.isButton, .updatesFrequently])
-        .accessibilityHint("Opens the run")
-        .accessibilityAction(.default, onOpen)
-        .accessibilitySortPriority(3)
     }
 
     /// The stack beside the clock, aligned to `edge`: the open segment's label ("Lap 7",
@@ -191,7 +203,6 @@ struct ActiveTopicCard: View {
         .accessibilityLabel("\(topic.topic.name): topic pages")
         .accessibilityHint("Stats, entries, questions and settings")
         .accessibilityIdentifier("tile.\(slug).menu")
-        .accessibilitySortPriority(-1)
     }
 
     // MARK: - Buttons
@@ -207,18 +218,15 @@ struct ActiveTopicCard: View {
             if let primary = controls.primary {
                 control(primary, id: "run", variant: .primary, stacked: stacked)
                     .layoutValue(key: RowWeight.self, value: paused ? 1 : 3)
-                    .accessibilitySortPriority(2)
             }
             if let stop = controls.stop {
                 // The brand accent; outlined on an untinted topic, whose primary is the accent already.
                 control(stop, id: "stop", variant: theme.isTinted ? .accent : .accentOutline, stacked: stacked)
                     .layoutValue(key: RowWeight.self, value: paused ? 2 : 1)
-                    .accessibilitySortPriority(1)
             }
             if let pauseResume = controls.pauseResume {
                 control(pauseResume, id: pauseResume.id, variant: .secondary, stacked: stacked)
                     .layoutValue(key: RowWeight.self, value: paused ? 2 : 1)
-                    .accessibilitySortPriority(0)
             }
         }
         .animation(QuickrMotion.animation(QuickrMotion.jiggle, reduceMotion: reduceMotion), value: paused)

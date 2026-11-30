@@ -80,6 +80,8 @@ export const isResuming = (run: Pick<LocalRun, 'resuming'>): boolean => run.resu
  * rather than being cut off. A disabled button still takes the tap (no `pointer-events-none`),
  * so a tap in the cooldown never falls through to the card's link.
  */
+const HOUR_MS = 3_600_000;
+
 const CONTROL =
   '@container inline-flex min-h-14 min-w-11 basis-0 select-none items-center justify-center gap-2 rounded-full px-0 py-2 text-center text-base leading-tight font-semibold transition-[flex-grow,background-color,filter,transform] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-none disabled:cursor-not-allowed disabled:opacity-50 @max-[21rem]:grow-0 @max-[21rem]:basis-auto';
 
@@ -110,6 +112,7 @@ export function ActiveTopicCard({
   const headline = open ? runHeadline(run.state, run.status, timer).text : null;
   const alert = alertLine(run.state, timer, now);
   const total = activeMs(run.state, now);
+  const clockMs = open ? segmentMs(run.state, now) : total;
   // A resuming run has no controls until the ack.
   const { primary, stop, pauseResume } = resuming
     ? { primary: null, stop: null, pauseResume: null }
@@ -183,11 +186,13 @@ export function ActiveTopicCard({
             a narrow card) what is being timed, the next alert and the run's total. */}
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Duration
-            ms={open ? segmentMs(run.state, now) : total}
+            ms={clockMs}
             label={open ? 'Segment' : 'Total'}
             testId="card-clock"
             className={cn(
-              'block text-[min(4.5rem,24cqi)] leading-none font-semibold tracking-tight',
+              'block leading-none font-semibold tracking-tight',
+              // "1:02:03" is seven characters to "2:03"'s four: smaller, so it fits the card.
+              clockMs >= HOUR_MS ? 'text-[min(4.5rem,14cqi)]' : 'text-[min(4.5rem,24cqi)]',
               paused && 'text-muted',
             )}
           />

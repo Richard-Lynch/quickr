@@ -20,8 +20,10 @@ import {
 const topic = { id: '6f1c0000-0000-4000-8000-0000000000c1', slug: 'morning', name: 'Morning' };
 
 /** A run started a minute ago, its open segment from 20 s in; paused from 30 s in if asked. */
-function runOf(opts: { paused?: boolean; open?: OpenSegment | null } = {}): LocalRun {
-  const start = Date.now() - 60_000;
+function runOf(
+  opts: { paused?: boolean; open?: OpenSegment | null; startedAgoMs?: number } = {},
+): LocalRun {
+  const start = Date.now() - (opts.startedAgoMs ?? 60_000);
   const open =
     opts.open === undefined
       ? {
@@ -331,6 +333,14 @@ describe('the active card (laid out top down, §3.2, §6.2)', () => {
       ['Edit questions', '/t/morning/edit'],
       ['Topic settings', '/t/morning/settings'],
     ]);
+  });
+
+  it('an hour-long clock is smaller, so "1:02:03" fits the card rather than being clipped', () => {
+    const card = renderCard(runOf({ open: null, startedAgoMs: 3_723_000 }), controlsOf());
+    const clock = within(card).getByTestId('card-clock');
+    expect(clock).toHaveTextContent(/^Total 1:02:0\d$/);
+    expect(clock).toHaveClass('text-[min(4.5rem,14cqi)]');
+    expect(clock).not.toHaveClass('text-[min(4.5rem,24cqi)]');
   });
 
   it('with nothing open: the total is the big clock, with no label or total beside it', () => {

@@ -127,6 +127,14 @@ final class ActiveCardUITests: XCTestCase {
             }
         }
         row([next, stop, pause], [3, 1, 1], "running")
+        // VoiceOver's order (§7): the name with the time first, then Lap, Stop, Pause, then the "…".
+        let order = card.descendants(matching: .any).allElementsBoundByAccessibilityElement.map(\.identifier)
+        let at = { (id: String) in order.firstIndex(of: "tile.morning.\(id)") ?? -1 }
+        // The combined summary carries its parts' identifiers joined ("…segment-…lap-…total").
+        let summary = order.firstIndex { $0.hasPrefix("tile.morning.segment-") } ?? -1
+        XCTAssertTrue(
+            0 <= summary && summary < at("run") && at("run") < at("stop") && at("stop") < at("pause")
+                && at("pause") < at("menu"), "\(order)")
 
         // The time block: the clock left, the step's label over the total on its right.
         let (clock, lap, total) = (find("segment"), find("lap"), find("total"))
