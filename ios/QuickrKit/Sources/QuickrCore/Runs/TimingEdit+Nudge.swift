@@ -53,7 +53,8 @@ extension TimingDraft {
     /// The times sit in two orders the checks keep: the start, then each segment's end; and the
     /// start, each pause's start and end, then the run's end (the last segment's). In each, the
     /// bound is the nearest neighbour that parses, past any that don't (as `check` carries the
-    /// last parsed time forward); then the 7-day limit and the `captured_at` bounds. Nil when the
+    /// last parsed time forward; a pause start's floor is the last parsed pause end, or the
+    /// start); then the 7-day limit and the `captured_at` bounds. Nil when the
     /// boundary itself doesn't parse, or nothing is left between its neighbours.
     public func nudgeRange(_ boundary: Boundary, now: Int) -> (value: Int, range: ClosedRange<Int>)? {
         guard let value = instant(of: boundary) else { return nil }
@@ -66,7 +67,13 @@ extension TimingDraft {
         ]
         for order in orders {
             guard let k = order.firstIndex(of: boundary) else { continue }
-            if let below = order[..<k].reversed().lazy.compactMap({ instant(of: $0) }).first {
+            // A pause starts after the previous pause's end (or the run's start), never bounded
+            // by a pause start (`check`'s floor carries only ends forward).
+            let before = order[..<k].reversed().filter { b in
+                if case .pauseStart = boundary, case .pauseStart = b { return false }
+                return true
+            }
+            if let below = before.lazy.compactMap({ instant(of: $0) }).first {
                 lo = Swift.max(lo, below)
             }
             if let above = order[(k + 1)...].lazy.compactMap({ instant(of: $0) }).first {

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { mapApiError } from '../../api/errors';
@@ -44,6 +44,8 @@ interface Props {
    * while a removal is queued.
    */
   openRequest?: number;
+  /** A request opened the editor (its number): the page clears it. */
+  onOpenRequestHandled?: (n: number) => void;
 }
 
 /** What a Remove asks before it is sent (content-display.md §3.2). */
@@ -75,8 +77,9 @@ export function TimingSection({
   ctx = null,
   now = Date.now,
   openRequest = 0,
+  onOpenRequestHandled,
 }: Props) {
-  const { items } = useOutbox();
+  const { items, loaded: outboxLoaded } = useOutbox();
   const { runs, deps, loaded: runsLoaded } = useRuns();
   const navigate = useNavigate();
   // A14: this device's queued removes of the run, applied to the entry's timing until the
@@ -131,13 +134,16 @@ export function TimingSection({
     }));
   };
 
-  // `?times=1`: each request opens the editor once, as "Edit all times…" would (not over a
-  // queued removal).
+  // `?times=1`: each request opens the editor once, as "Edit all times…" would: not over a
+  // queued removal, so not before the outbox has loaded and said whether there is one.
   const [handled, setHandled] = useState(0);
-  if (openRequest > handled && !pending) {
+  if (openRequest > handled && outboxLoaded && !pending) {
     setHandled(openRequest);
     open(entry.revision, entry.timing);
   }
+  useEffect(() => {
+    if (handled > 0) onOpenRequestHandled?.(handled);
+  }, [handled, onOpenRequestHandled]);
 
   const reload = async () => {
     setReloading(true);

@@ -1190,6 +1190,21 @@ describe('EntryEditPage ?times=1 requests', () => {
     expect(await screen.findByRole('form', { name: 'Edit times' })).toBeInTheDocument();
   });
 
+  it('a handled request is spent: back on the entry later, the editor stays shut', async () => {
+    stubServer(entry(steppedTiming), undefined, stepped);
+    const user = renderPage(`/t/routine/entries/${ENTRY_ID}?times=1`);
+    const form = await screen.findByRole('form', { name: 'Edit times' });
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    // Another entry on the same page (one that fails to load: no timing section), then this one.
+    await act(() =>
+      pageRouter?.navigate('/t/routine/entries/6ba7b810-9dad-11d1-80b4-00c04fd430c8'),
+    );
+    await screen.findByText('Could not load this entry');
+    await act(() => pageRouter?.navigate(`/t/routine/entries/${ENTRY_ID}`));
+    await screen.findByRole('region', { name: 'Timing' });
+    expect(screen.queryByRole('form', { name: 'Edit times' })).toBeNull();
+  });
+
   it('Adjust times on a run still syncing: waits for its stop, then opens the editor', async () => {
     let synced = false;
     const base = entry(steppedTiming);

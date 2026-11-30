@@ -142,4 +142,14 @@ import Testing
             d.nudgeRange(.segmentEnd(2), now: Self.now)?.range.upperBound
                 == Swift.min(T.ms("07:00:00.000") + RunFold.maxRunMs, Self.now + TimingDraft.maxAheadMs))
     }
+
+    /// `check`'s pause floor is the last pause end that parses, or the start: never a pause start.
+    @Test func aPauseStartsFloorSkipsAPreviousPausesStart() {
+        var d = T.draft()
+        d.pauses = [
+            .init(start: T.at("06:59:00"), end: ""),  // before the run, its end blank
+            .init(start: T.at("07:01:00"), end: T.at("07:01:30")),
+        ]
+        #expect(d.nudgeRange(.pauseStart(1), now: Self.now)?.range.lowerBound == T.ms("07:00:00.000"))
+    }
 }

@@ -58,8 +58,8 @@ api_level change.
   - `TimingUITests.testEditTimesThenTheStatsShowTheNewMedian` now scrolls to Teeth's end and the
     total, because the taller rows put them below the fold.
 - **QuickrKit host** `swift test --filter "TimingEditNudgeTests|DeepLinkTests|TimingEditTests|TimingEditModelTests|ToastTests"`:
-  78 tests in 7 suites passed (after the Codex fixes).
-- **PWA** `heavy.sh make check-frontend` (after the Codex fixes): 93 files, 2411 tests passed,
+  79 tests in 7 suites passed (after the Codex round 2 fixes).
+- **PWA** `heavy.sh make check-frontend` (after the Codex round 2 fixes): 93 files, 2413 tests passed,
   plus format, lint, types and build. The new tests are in `EntryEditPage.test.tsx` ("Edit times steppers": `?times=1`
   and −10 s ×3 then save, the clamp at the neighbours, the lap row's focus), in
   `EntriesPage.test.tsx` (the Edit times link, hidden while a remove is queued) and in
@@ -91,3 +91,21 @@ api_level change.
     from <time>".
 - The iOS UI rerun after the fixes (`EditTimesUITests`, `TimingUITests`, `EditTests`): **17/17
   passed** (`xcresults/ui-codex-r1-fixes.*.json`; uptime 11:42 load 3.90, 11:48 load 5.01).
+- Round 2: `reviews/codex-r2.md`. It confirmed the segment clamp, the accessibility and the
+  spec fixes, and raised:
+  - **P1** (iOS could auto-open on the pre-ack times right after a remove's ack, if the outbox
+    observer clears the hold before the entry observer delivers the new revision): **justified,
+    not changed.** The sheet already guards this. A newer revision seen while it's open marks the
+    draft stale ("These times changed since you opened them", Reload), and a save against the old
+    revision gets a 409 `stale_revision`. Nothing stale is saved. The manual "Edit all times…"
+    button has the same window and the same guard.
+  - **P2** (a pause start's floor): **fixed** on both clients. A pause start is floored by the
+    last parsed pause *end* or the start, never a pause start, as the check does. Tests:
+    `aPauseStartsFloorSkipsAPreviousPausesStart` and "floors a pause start at the last pause
+    end…".
+  - **P2** (a handled request could reopen later): **fixed.** `TimingSection` reports a handled
+    request and the page clears it; requests are numbered from a counter that only goes up. Test:
+    "a handled request is spent…" (mutation: without the clear it fails).
+  - **P2** (acting before the outbox loaded): **fixed.** The page keeps its spinner while the
+    entry failed and the outbox hasn't loaded, and refetches when this run's queued events clear.
+    `TimingSection`'s auto-open waits for `loaded`.

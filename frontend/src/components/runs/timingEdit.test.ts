@@ -8,6 +8,7 @@ import {
   draftFromTiming,
   fromLocalInput,
   localTimeNote,
+  nudgeRange,
   nudgeTarget,
   timingFieldOf,
   toLocalSeconds,
@@ -362,6 +363,20 @@ describe('withNudge', () => {
     const q: TimingDraft = { ...base, pauses: base.pauses.map((x) => ({ ...x, start: '' })) };
     expect(nudgeTarget(nudge(q, 'pauses.0.end', -60, -60), 'pauses.0.end', -1, NOW)).toBeNull();
     expect(nudge(q, 'started_at', 60, 60).started_at).toBe(at('07:01:30'));
+  });
+
+  it('floors a pause start at the last pause end or the start, never a pause start', () => {
+    const base = draftFromTiming(timing);
+    const first = base.pauses[0];
+    if (!first) throw new Error('no pause');
+    const d: TimingDraft = {
+      ...base,
+      pauses: [
+        { ...first, uid: 'p0', start: at('06:59:00'), end: '' },
+        { ...first, uid: 'p1', start: at('07:01:00'), end: at('07:01:30') },
+      ],
+    };
+    expect(nudgeRange(d, 'pauses.1.start', NOW)?.lo).toBe(ms('07:00:00.000'));
   });
 
   it('keeps the run’s end within 24 hours of now', () => {

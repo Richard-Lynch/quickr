@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { errorMessage } from '../../api/errors';
@@ -29,16 +29,23 @@ export function EntryEditPage() {
   const { toast } = useToast();
   const base = `/t/${topic.slug}`;
   // `?times=1` (the list's "Edit times", the stop toast's "Adjust times"): each arrival is one
-  // request to open this entry's timing editor, kept until the editor can open (the run may
-  // still be syncing). The parameter is dropped so Back and a reload show the entry.
+  // request to open this entry's timing editor, kept until the editor has opened (the run may
+  // still be syncing), then cleared. Requests are numbered so a new one is never taken for one
+  // already handled. The parameter is dropped so Back and a reload show the entry.
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const [seen, setSeen] = useState<string | null>(null);
+  const [requests, setRequests] = useState(0);
   const [timesRequest, setTimesRequest] = useState<{ entryId: string; n: number } | null>(null);
   if (params.get('times') === '1' && seen !== location.key) {
     setSeen(location.key);
-    setTimesRequest({ entryId, n: (timesRequest?.n ?? 0) + 1 });
+    setRequests(requests + 1);
+    setTimesRequest({ entryId, n: requests + 1 });
   }
+  const requestHandled = useCallback(
+    (n: number) => setTimesRequest((r) => (r?.n === n ? null : r)),
+    [],
+  );
   useEffect(() => {
     if (params.has('times'))
       setParams(
@@ -56,14 +63,16 @@ export function EntryEditPage() {
   const deleteWithUndo = useDeleteEntryWithUndo();
   const { hiddenEntries } = useRuns();
   // This run's events still queued here (a Stop not yet synced): the entry isn't on the server
-  // yet, so the page waits for them and loads it after.
-  const { items } = useOutbox();
+  // yet, so the page waits for them (and for the outbox to load, which says) and loads it after.
+  const { items, loaded: outboxLoaded } = useOutbox();
   const runSyncing = items.some(
     (i) => isRunEvent(i) && i.status === 'pending' && i.payload.run_id === entryId.toLowerCase(),
   );
   const { refetch, isError: entryFailed } = entry;
+  const wasSyncing = useRef(false);
   useEffect(() => {
-    if (!runSyncing && entryFailed) void refetch();
+    if (wasSyncing.current && !runSyncing && entryFailed) void refetch();
+    wasSyncing.current = runSyncing;
   }, [runSyncing, entryFailed, refetch]);
 
   const version = useMemo(
@@ -117,7 +126,7 @@ export function EntryEditPage() {
   // represented by the run, not shown as an entry.
   if (hiddenEntries.has(entryId.toLowerCase())) return <Navigate to={`${base}/record`} replace />;
 
-  if (entry.isPending || versions.isPending || (entry.isError && runSyncing)) {
+  if (entry.isPending || versions.isPending || (entry.isError && (runSyncing || !outboxLoaded))) {
     return (
       <>
         <TopBar back={back} title="Edit entry" />
@@ -171,6 +180,7 @@ export function EntryEditPage() {
               s.version,
             )}
             openRequest={timesRequest?.entryId === entryId ? timesRequest.n : 0}
+            onOpenRequestHandled={requestHandled}
           />
         ) : null}
 

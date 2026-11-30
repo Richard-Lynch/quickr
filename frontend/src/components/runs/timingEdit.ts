@@ -330,7 +330,8 @@ function boundaryField(draft: TimingDraft, path: FieldPath): { id: string; text:
  * times sit in two orders the checks keep: the start, then each segment's end; and the start,
  * each pause's start and end, then the run's end (the last segment's). In each, the bound is the
  * nearest neighbour that parses, past any that don't (as `checkTimingDraft` carries the last
- * parsed time forward); then the 7-day limit and the captured_at bounds. Equal to a neighbour is
+ * parsed time forward; a pause start's floor is the last parsed pause end, or the start); then
+ * the 7-day limit and the captured_at bounds. Equal to a neighbour is
  * allowed, as the server allows it. Null when the boundary itself doesn't parse, or nothing is
  * left between its neighbours.
  */
@@ -360,9 +361,13 @@ export function nudgeRange(
   for (const order of orders) {
     const k = order.indexOf(path);
     if (k < 0) continue;
+    // A pause starts after the previous pause's end (or the run's start), never bounded by a
+    // pause start (the check's floor carries only ends forward).
+    const pauseStart = /^pauses\.\d+\.start$/;
     const below = order
       .slice(0, k)
       .reverse()
+      .filter((b) => !(pauseStart.test(path) && pauseStart.test(b)))
       .map(at)
       .find((x) => x !== null);
     const above = order
