@@ -2,30 +2,22 @@
 @import '@fontsource-variable/bricolage-grotesque/wght.css';
 @import '@fontsource-variable/instrument-sans/wght.css';
 @import '@fontsource-variable/jetbrains-mono/wght.css';
+@import './themes.css';
 @import './topicColors.css';
 
 /*
- * "Field notebook" palette: warm paper, deep ink, one signal-orange accent.
- * Tokens are Tailwind theme variables so utilities like bg-paper / text-ink
- * work, and dark mode just swaps the variables.
+ * "Field notebook" tokens. The 12 theme tokens (paper, surface, sunken, ink, ink-soft, muted, line,
+ * line-strong, accent, accent-strong, accent-soft, on-accent) come from themes.css, generated from
+ * shared/themes.json (`make themes`, docs/specs/themes.md §2): the default theme in `@theme`, the
+ * others under `<html data-app-theme>`. The shared tokens below (state colours and chart series)
+ * don't change with the theme. Tokens are Tailwind theme variables so utilities like bg-paper /
+ * text-ink work, and dark mode just swaps the variables.
  */
 @theme {
   --font-display: 'Bricolage Grotesque Variable', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Instrument Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 
-  --color-paper: #f3efe6;
-  --color-surface: #fffdf8;
-  --color-sunken: #ebe6da;
-  --color-ink: #1b1915;
-  --color-ink-soft: #3d3a33;
-  --color-muted: #6f695d;
-  --color-line: #ddd6c7;
-  --color-line-strong: #c4bba8;
-  --color-accent: #e8590c;
-  --color-accent-strong: #c2470a;
-  --color-accent-soft: #fde4d4;
-  --color-on-accent: #ffffff;
   --color-ok: #2e794d;
   --color-ok-soft: #dcefe2;
   --color-warn: #965e10;
@@ -95,18 +87,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-paper: #141210;
-    --color-surface: #1d1a17;
-    --color-sunken: #0e0d0b;
-    --color-ink: #f3eee4;
-    --color-ink-soft: #d6d0c4;
-    --color-muted: #9d968a;
-    --color-line: #2f2b26;
-    --color-line-strong: #4a443b;
-    --color-accent: #ff7a2e;
-    --color-accent-strong: #ff9152;
-    --color-accent-soft: #3a2214;
-    --color-on-accent: #1b0d04;
     --color-ok: #5cc28a;
     --color-ok-soft: #173323;
     --color-warn: #e6a94a;

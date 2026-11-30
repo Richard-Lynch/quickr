@@ -27,6 +27,14 @@ spec) is photos. Appearance is **topic-level and unversioned**: it never changes
 what an entry means, so it follows the `PATCH /topics/{ref}` + `revision` path
 (`backend/app/services/topics.py:348-369`), not a version.
 
+**Superseded in part by [themes.md](themes.md) (trackR app themes, 2026-11-30).** The topic
+palette below is unchanged. What changed around it: (1) the brand tokens are now per app theme,
+so a topic **without** a colour takes the current theme's `accent`, `accent-soft` and
+`on-accent` (§4.1 `TopicTheme.default`, §4.2 `topicStyle(null)`, §4.3 "the default theme"),
+not a fixed orange; (2) §3.1's note that red, orange, green, blue and indigo reuse brand values
+is historical: the accent is now the theme's, and the shared light `ok` and `warn` were deepened
+(`#2e794d`, `#965e10`), so topic green no longer equals `ok`.
+
 **Normative language.** **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow
 RFC 2119. **[server]**, **[ios]** and **[pwa]** mark who implements a rule.
 

@@ -6,6 +6,7 @@ import { IosInstallSteps } from '../components/pwa/InstallHint';
 import { OutboxPanel } from '../components/pwa/Sync';
 import { getRegistration, subscribeRegistration } from '../components/pwa/swRegistration';
 import { setAlertsMuted, useAlertsMuted } from '../components/runs/useRunAudio';
+import { ThemePicker } from '../components/settings/AppearanceSection';
 import { Button } from '../components/ui/Button';
 import { Badge, Card, SectionTitle } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
@@ -59,6 +60,7 @@ export function AppSettingsPage() {
       <TopBar back="/" title="Settings" />
       <Page className="mx-auto max-w-2xl gap-4">
         <InstallSection />
+        <AppearanceSection />
         <NotificationsSection />
         <AlertsSection />
         <SyncSection />
@@ -66,6 +68,16 @@ export function AppSettingsPage() {
         <StorageSection />
       </Page>
     </>
+  );
+}
+
+/** The app theme (docs/specs/themes.md §6.2). No icon picker: an installed PWA's icon is fixed (§5.2). */
+function AppearanceSection() {
+  return (
+    <Section title="Appearance" icon="palette">
+      <p className="-mt-2 text-sm text-muted">Theme for this device.</p>
+      <ThemePicker />
+    </Section>
   );
 }
 
