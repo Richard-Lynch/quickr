@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { isRouteErrorResponse, Link, Outlet, useNavigate, useRouteError } from 'react-router';
 
 import { errorMessage } from '../api/errors';
+import { APP_MARK_GLYPH } from '../lib/appMark.gen';
 import { useRuns } from '../lib/runs/useRuns';
 import { SyncIndicator } from './pwa/Sync';
 import { RunAlerts } from './runs/RunAlerts'; // T2-M1 F1-ALERTS
@@ -12,21 +13,16 @@ import { EmptyState } from './ui/Card';
 import { cn } from './ui/cn';
 import { Icon } from './ui/Icon';
 
-/** The app icon (same artwork as public/favicon.svg), themed via tokens. */
+/**
+ * The app icon: the default icon's glyph (shared/icons.json, as public/favicon.svg) on the theme's
+ * accent, in on-accent, so it follows the app theme.
+ */
 export function AppMark({ className }: { className?: string | undefined }) {
   return (
     <svg viewBox="0 0 512 512" className={className} aria-hidden="true">
       <rect width="512" height="512" rx="116" className="fill-accent" />
-      <g
-        fill="none"
-        className="stroke-on-accent"
-        strokeLinecap="round"
-        transform="translate(256 256) scale(0.9) translate(-218 -268)"
-      >
-        <circle cx="262" cy="242" r="88" strokeWidth="56" />
-        <path d="M350 186v196" strokeWidth="56" />
-        <path d="M88 202h44M70 242h62M88 282h44" strokeWidth="24" strokeOpacity="0.85" />
-      </g>
+      {/* Generated, constant markup (scripts/gen-icons.py), never user input. */}
+      <g className="text-on-accent" dangerouslySetInnerHTML={{ __html: APP_MARK_GLYPH }} />
     </svg>
   );
 }

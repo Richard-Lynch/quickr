@@ -29,6 +29,10 @@ struct RootView: View {
                 if outdated { environment.sync.isSheetPresented = false }
                 updateWindow.update(outdated: outdated, environment: environment)
             }
+            #if DEBUG
+        // `-QuickrAppIcon <id>` (themes.md §7.3).
+        .task { await AppIconLaunchArgument.applyIfRequested() }
+            #endif
     }
 
     @ViewBuilder

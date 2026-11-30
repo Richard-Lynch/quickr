@@ -60,6 +60,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.bahumia.quickr
         PRODUCT_NAME: QuickR
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The alternate icons (themes.md §4.3): every AppIcon-<id>.appiconset that ios/scripts/icons.sh
+        # renders from shared/icons.json, so the icon list changes without a project.yml edit.
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     info:
       path: App/Info.plist
       properties:
