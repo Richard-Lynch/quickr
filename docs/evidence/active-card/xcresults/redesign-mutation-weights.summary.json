@@ -1,0 +1,52 @@
+{
+  "devicesAndConfigurations" : [
+    {
+      "device" : {
+        "architecture" : "arm64",
+        "deviceId" : "9716CA29-689C-4D0E-8014-50145F7671E2",
+        "deviceName" : "quickR iOS-26-0 fix-active-card-92bd75",
+        "modelName" : "iPhone 17",
+        "osBuildNumber" : "23A343",
+        "osVersion" : "26.0",
+        "platform" : "iOS Simulator"
+      },
+      "expectedFailures" : 0,
+      "failedTests" : 1,
+      "passedTests" : 0,
+      "skippedTests" : 0,
+      "testPlanConfiguration" : {
+        "configurationId" : "1",
+        "configurationName" : "Default"
+      }
+    }
+  ],
+  "environmentDescription" : "UI · Built with macOS 27.0.1",
+  "expectedFailures" : 0,
+  "failedTests" : 1,
+  "finishTime" : 1796036756.515,
+  "passedTests" : 0,
+  "result" : "Failed",
+  "runtimeWarnings" : [
+
+  ],
+  "skippedTests" : 0,
+  "startTime" : 1796036731.727,
+  "statistics" : [
+
+  ],
+  "testFailures" : [
+    {
+      "failureText" : "XCTAssertEqualWithAccuracy failed: (\"81.66666666666663\") is not equal to (\"54.333333333333336\") +/- (\"2.0\") - running: tile.morning.stop",
+      "targetName" : "QuickRUITests",
+      "testIdentifier" : 1,
+      "testIdentifierString" : "ActiveCardUITests/testTheButtonRowFollowsTheRunState()",
+      "testIdentifierURL" : "test://com.apple.xcode/quickR/QuickRUITests/ActiveCardUITests/testTheButtonRowFollowsTheRunState",
+      "testName" : "testTheButtonRowFollowsTheRunState()"
+    }
+  ],
+  "title" : "Test - QuickR",
+  "topInsights" : [
+
+  ],
+  "totalTestCount" : 1
+}
