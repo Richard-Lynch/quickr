@@ -44,31 +44,60 @@ import Testing
         #expect(Set(previews) == Set(Self.source.icons.map { "icon-preview-\($0.id).imageset" }))
     }
 
+    /// An asset catalogue set's `Contents.json` images.
+    struct Contents: Decodable {
+        struct Image: Decodable {
+            struct Appearance: Decodable { let appearance: String, value: String }
+            let filename: String
+            let idiom: String
+            let platform: String?
+            let size: String?
+            let scale: String?
+            let appearances: [Appearance]?
+
+            /// nil for the any-appearance image, else the luminosity value (dark, tinted).
+            var luminosity: String? { appearances?.first { $0.appearance == "luminosity" }?.value }
+        }
+        let images: [Image]
+    }
+
+    static func contents(_ folder: URL) throws -> [String?: Contents.Image] {
+        let data = try Data(contentsOf: folder.appending(path: "Contents.json"))
+        let images = try JSONDecoder().decode(Contents.self, from: data).images
+        #expect(
+            Set(images.map(\.luminosity)).count == images.count,
+            "\(folder.lastPathComponent): two images per appearance")
+        return Dictionary(images.map { ($0.luminosity, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     @Test(arguments: source.icons.map(\.id)) func iconSetHasThreeAppearances(id: String) throws {
         let name = Self.setName(id)
         let folder = Self.catalog.appending(path: "\(name).appiconset")
-        let contents = try String(contentsOf: folder.appending(path: "Contents.json"), encoding: .utf8)
-        for (suffix, opaque) in [("", true), ("-dark", true), ("-tinted", false)] {
+        let images = try Self.contents(folder)
+        #expect(Set(images.keys) == [nil, "dark", "tinted"])
+        // Colour type 2: truecolour without alpha (icons must be opaque); 4: grayscale with alpha
+        // (the tinted variant is a glyph on transparent).
+        for (luminosity, suffix, colorType) in [(nil, "", UInt8(2)), ("dark", "-dark", 2), ("tinted", "-tinted", 4)] {
             let file = "\(name)-1024\(suffix).png"
-            #expect(contents.contains("\"\(file)\""), "\(file) not in Contents.json")
+            let image = try #require(images[luminosity], "\(name): no \(luminosity ?? "any") image")
+            #expect(image.filename == file)
+            #expect(image.idiom == "universal" && image.platform == "ios" && image.size == "1024x1024", "\(file)")
             let png = try Self.header(folder.appending(path: file))
             #expect(png.width == 1024 && png.height == 1024, "\(file) is \(png.width)×\(png.height)")
-            if opaque {
-                // 2: truecolour without alpha (App Store icons must be opaque).
-                #expect(png.colorType == 2, "\(file) has colour type \(png.colorType)")
-            } else {
-                // 0 or 4: grayscale, with or without alpha (the tinted variant).
-                #expect([0, 4].contains(png.colorType), "\(file) has colour type \(png.colorType)")
-            }
+            #expect(png.colorType == colorType, "\(file) has colour type \(png.colorType)")
         }
-        #expect(contents.contains("\"tinted\"") && contents.contains("\"dark\""))
     }
 
     @Test(arguments: source.icons.map(\.id)) func previewHasLightAndDark(id: String) throws {
         let folder = Self.previews.appending(path: "icon-preview-\(id).imageset")
-        for file in ["icon-preview-\(id).png", "icon-preview-\(id)-dark.png"] {
+        let images = try Self.contents(folder)
+        #expect(Set(images.keys) == [nil, "dark"])
+        for (luminosity, file) in [(nil, "icon-preview-\(id).png"), ("dark", "icon-preview-\(id)-dark.png")] {
+            let image = try #require(images[luminosity], "\(id): no \(luminosity ?? "any") preview")
+            #expect(image.filename == file && image.idiom == "universal" && image.scale == "3x", "\(file)")
+            // 72 pt at 3x, the picker's size (themes.md §6.1), opaque.
             let png = try Self.header(folder.appending(path: file))
-            #expect(png.width == 216 && png.height == 216, "\(file)")
+            #expect(png.width == 216 && png.height == 216 && png.colorType == 2, "\(file)")
         }
     }
 

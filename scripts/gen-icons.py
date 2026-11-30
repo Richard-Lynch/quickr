@@ -121,9 +121,12 @@ def check_glyph(iid: str, svg: str) -> None:
         )
     if "<text" in svg:
         raise SourceError(f"{where}: <text> must be outlined to paths")
-    for ref in re.findall(r"mask=\"url\(#([^)]+)\)\"", svg):
-        if f'id="{ref}"' not in svg:
-            raise SourceError(f"{where}: mask #{ref} is not defined")
+    refs = set(re.findall(r"mask=\"url\(#([^)]+)\)\"", svg))
+    masks = set(re.findall(r"<mask\b[^>]*\bid=\"([^\"]+)\"", svg))
+    for ref in sorted(refs - masks):
+        raise SourceError(f"{where}: mask #{ref} is not defined")
+    for unused in sorted(masks - refs):
+        raise SourceError(f"{where}: mask #{unused} is never used")
 
 
 def fill(svg: str, bg: str, fg: str) -> str:

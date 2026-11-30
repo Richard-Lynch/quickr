@@ -317,7 +317,7 @@ The extension reads the theme **at render time** from the App Group defaults. No
 
 - The **default** icon → `ios/Resources/Assets.xcassets/AppIcon.appiconset` (unchanged name, so the primary icon setting doesn't move).
 - Every other icon → `AppIcon-<id>.appiconset` beside it, the same three PNGs and `Contents.json` shape.
-- Previews for the picker → `ios/Resources/IconPreviews.xcassets/icon-preview-<id>.imageset` (one 180 px PNG per appearance, light and dark, corners left square; the view masks them). The alternate sets aren't loadable as `UIImage`, so the picker needs its own copies.
+- Previews for the picker → `ios/Resources/IconPreviews.xcassets/icon-preview-<id>.imageset` (one 216 px PNG per appearance, light and dark: 72 pt at 3x, the picker's size in §6.1; corners left square, the view masks them). The alternate sets aren't loadable as `UIImage`, so the picker needs its own copies.
 - `ios/App/Settings/App/AppIcons.generated.swift`: `enum AppIcons { static let all: [AppIconInfo] }` with `id`, `name`, `blurb` and `alternateName` (`nil` for the default, else `"AppIcon-<id>"`).
 - `frontend/public/favicon.svg` ← the default icon (§5.3).
 

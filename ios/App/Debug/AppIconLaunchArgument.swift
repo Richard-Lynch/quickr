@@ -18,11 +18,20 @@ enum AppIconLaunchArgument {
         let app = UIApplication.shared
         guard app.supportsAlternateIcons, app.alternateIconName != icon.alternateName else { return }
         // Called while the launch is still settling, iOS cancels the change (NSCocoaErrorDomain
-        // 3072): wait until the app is active and the first frame is up.
-        for _ in 0..<50 where app.applicationState != .active {
-            try? await Task.sleep(for: .milliseconds(100))
+        // 3072): wait until the app is active and the first frame is up. A cancelled task (the view
+        // went away) or an app that never became active changes nothing.
+        do {
+            for _ in 0..<50 where app.applicationState != .active {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        } catch {
+            return
         }
-        try? await Task.sleep(for: .milliseconds(500))
+        guard app.applicationState == .active else {
+            log.error("-QuickrAppIcon \(icon.id, privacy: .public): the app never became active")
+            return
+        }
         do {
             try await app.setAlternateIconName(icon.alternateName)
             log.info("-QuickrAppIcon: set \(icon.id, privacy: .public)")

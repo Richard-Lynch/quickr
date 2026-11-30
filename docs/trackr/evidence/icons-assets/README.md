@@ -17,11 +17,17 @@
   - The first try failed with NSCocoaErrorDomain 3072 "The operation was cancelled": iOS cancels a
     change made while the launch is still settling. The launch argument now waits for the app to
     be active (and IU's picker only calls it on a tap).
+- After the Codex fixes (the launch argument returns when cancelled and only calls the API while
+  active): `sim-alert-target.png` and `sim-home-target-crop.png`, the Target alternate set the same
+  way on a rebuilt app.
 - **Dark and tinted on screen are not proven on the simulator.** With the system in dark mode the
   iOS 26 home screen still drew the light variants (the icon style is the home screen's own
   Customize setting, which `simctl` can't change). What is proven: the compiled `Assets.car` has
   `(any)`, `UIAppearanceDark` and `ISAppearanceTintable` renditions for `AppIcon` and every
   `AppIcon-<id>` (`xcrun assetutil --info`). Check dark and tinted on the user's device with the
   TestFlight build (release checklist).
-- Size: the icon PNGs in the repo went from 58 KB (one set) to 632 KB (8 sets and 8 previews); the
-  built app's `Assets.car` is 500 KB.
+- Size: the same `actool` compile (iOS Simulator, deployment target 26.0) of the catalogue before
+  (`origin/feat/trackr`: one icon set) and after (8 sets, `--include-all-app-icons`, plus the
+  previews) gives an `Assets.car` of 108 KB and 920 KB, so the app grows by about 0.8 MB. The Debug
+  simulator build's own `Assets.car` is 500 KB (thinned). The icon PNGs in the repo went from 58 KB
+  to 632 KB.

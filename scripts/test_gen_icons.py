@@ -169,6 +169,10 @@ class GenIconsTests(unittest.TestCase):
                 "mask #m is not defined",
                 original.replace("</svg>", '<path d="M0 0" mask="url(#m)"/>\n</svg>'),
             ),
+            (
+                "mask #m is never used",
+                original.replace("</svg>", '<mask id="m"><rect width="9" height="9"/></mask>\n</svg>'),
+            ),
         ]
         for message, text in cases:
             with self.subTest(message):
