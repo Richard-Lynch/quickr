@@ -40,7 +40,12 @@ import Testing
         let appearance = try Self.decode(
             #"{"color": "teal", "icon": {"kind": "emoji", "value": "🧪"}, "tags": ["Health"]}"#)
         let header = try #require(TopicHeaderContent.make(for: Self.topic(appearance)))
-        #expect(header == TopicHeaderContent.make(appearance: appearance, name: "Water"))
+        // Field by field: each value captures the shared runtime's app theme, which
+        // `ThemeRuntimeTests` may switch between the two builds; a palette colour doesn't depend on it.
+        let made = try #require(TopicHeaderContent.make(appearance: appearance, name: "Water"))
+        #expect(header.name == made.name && header.glyph == made.glyph && header.tags == made.tags)
+        #expect(header.showsRule == made.showsRule)
+        #expect(header.theme.tint == made.theme.tint && header.theme.tintSoft == made.theme.tintSoft)
         #expect(header.name == "Water")
         #expect(header.glyph == .emoji("🧪"))
         #expect(header.tags == ["Health"])

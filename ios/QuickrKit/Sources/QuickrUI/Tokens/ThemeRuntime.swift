@@ -17,6 +17,9 @@ public final class ThemeRuntime: Observable, Sendable {
     public static let defaultsKey = "appTheme"
 
     private let state: Mutex<ThemeInfo>
+    /// Serialises `set`, so its check and its mutation are one step; readers take only `state`, so
+    /// an observer's `onChange` can read `current` (it mustn't call `set`).
+    private let writer = Mutex(())
     private let registrar = ObservationRegistrar()
 
     public init(_ id: String = ThemeCatalog.defaultID) {
@@ -33,9 +36,11 @@ public final class ThemeRuntime: Observable, Sendable {
     /// Observers are notified only when the resolved theme changes.
     public func set(_ id: String) {
         let info = Self.resolve(id)
-        guard state.withLock({ $0.id != info.id }) else { return }
-        registrar.withMutation(of: self, keyPath: \.current) {
-            state.withLock { $0 = info }
+        writer.withLock { _ in
+            guard state.withLock({ $0.id != info.id }) else { return }
+            registrar.withMutation(of: self, keyPath: \.current) {
+                state.withLock { $0 = info }
+            }
         }
     }
 
