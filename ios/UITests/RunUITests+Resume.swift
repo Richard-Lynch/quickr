@@ -40,10 +40,11 @@ extension RunUITests {
 
         // The run is back: the card, Running, in the lap the stop closed.
         let card = find("tile.tiktok")
-        let running = card.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'run.status' AND label CONTAINS 'Running · Rest 1'")
+        let rest = card.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'tile.tiktok.lap' AND label CONTAINS 'Rest 1'")
         ).firstMatch
-        XCTAssertTrue(running.waitForExistence(timeout: 15), "reopened, Running in Rest 1")
+        XCTAssertTrue(rest.waitForExistence(timeout: 15), "reopened, in Rest 1")
+        XCTAssertTrue(find("tile.tiktok.pause").waitForExistence(timeout: 10), "Running: Pause")
         XCTAssertTrue(find("tile.tiktok.stop").waitForExistence(timeout: 10), "its controls are back")
         resumeCooldown()
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.2)).tap()

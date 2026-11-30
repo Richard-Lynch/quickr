@@ -216,17 +216,16 @@ final class HomeTests: XCTestCase {
             XCTAssertTrue(tile.exists, other)
             XCTAssertGreaterThan(tile.frame.minY, card.frame.maxY, "\(other) is below Active now")
         }
-        // The card (§3.2): the clocks, the headline, Next with Stop beside it, Pause.
+        // The card (§3.2): the clocks, the step's label, Next, Stop and Pause; no status pill.
         let next = card.descendants(matching: .any)["tile.morning.run"].firstMatch
         XCTAssertTrue(next.label.contains("Next: Dress"), next.label)
-        for id in ["tile.morning.segment", "tile.morning.total", "tile.morning.stop", "tile.morning.pause"] {
+        for id in [
+            "tile.morning.segment", "tile.morning.lap", "tile.morning.total", "tile.morning.stop",
+            "tile.morning.pause",
+        ] {
             XCTAssertTrue(card.descendants(matching: .any)[id].firstMatch.exists, id)
         }
-        // The headline badge's text (its icon carries the badge's id too, labelled "Timer").
-        let headline = card.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'run.status' AND label BEGINSWITH 'Running'")
-        ).firstMatch
-        XCTAssertTrue(headline.exists, "the headline reads Running")
+        XCTAssertFalse(card.descendants(matching: .any)["run.status"].exists, "no status pill")
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "home-active-now"
         shot.lifetime = .keepAlways

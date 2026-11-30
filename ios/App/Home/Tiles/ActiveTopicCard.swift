@@ -3,16 +3,19 @@ import QuickrData
 import QuickrUI
 import SwiftUI
 
-/// A timed topic with an open run, in home's "Active now" (active-surfaces.md §3.2): one card in
-/// the topic's tint with the title, Pause/Resume and the "…" of the topic's pages, the segment
-/// clock with the run's total, the headline, the alert line, and the primary (Next or Lap) beside
-/// Stop. Tapping anywhere else opens the run screen. The buttons are `RunControlsLayout.tile` over
-/// `RunActions.actions(for:)`: placed by role, titled by kind (§1.3).
+/// A timed topic with an open run, in home's "Active now" (active-surfaces.md §3.2), laid out top
+/// down: the header (the glyph and name; the "…" of the topic's pages); the time (the open
+/// segment's clock as big as fits, and beside it a smaller stack of the segment's label, the next
+/// alert and the run's total); then one row of the primary (Lap or Next), Stop and Pause/Resume
+/// whose widths say the state: running 3 : 1 : 1, paused 1 : 2 : 2, springing between the two.
+/// No status pill. Tapping anywhere else opens the run screen. The buttons are
+/// `RunControlsLayout.tile` over `RunActions.actions(for:)`: placed by role, titled by kind (§1.3).
 ///
 /// Accessibility identifiers: `tile.<slug>` on the card; inside it `tile.<slug>.segment`,
-/// `tile.<slug>.total`, `run.status` (the headline), `tile.<slug>.alert`, `tile.<slug>.run` (the
-/// primary), `tile.<slug>.stop`, `tile.<slug>.pause` / `tile.<slug>.resume`, and `tile.<slug>.menu`
-/// with its items `tile.<slug>.menu.<page>` (`TopicPage`).
+/// `tile.<slug>.lap` (the segment's label), `tile.<slug>.alert`, `tile.<slug>.total`,
+/// `tile.<slug>.run` (the primary), `tile.<slug>.stop`, `tile.<slug>.pause` /
+/// `tile.<slug>.resume`, `tile.<slug>.resuming`, and `tile.<slug>.menu` with its items
+/// `tile.<slug>.menu.<page>` (`TopicPage`).
 struct ActiveTopicCard: View {
     let topic: ViewTopic
     let run: LocalRun
@@ -23,42 +26,37 @@ struct ActiveTopicCard: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The topic's colours (appearance.md §4.1), set by `.topicTheme(for:)`; the accent by default.
     @Environment(\.topicTheme) private var theme
+    @QuickrReduceMotion private var reduceMotion
     /// The "…" circle: 44 pt at the default size, growing with the text beside it (`menuSide`).
     @ScaledMetric(relativeTo: .body) private var menuSize = QuickrMetrics.tapTarget
-    /// `menuSize` from 44 pt up to Pause's height at the largest sizes (56 pt).
+    /// `menuSize` from 44 pt up to a large button's height at the largest sizes (56 pt).
     private var menuSide: CGFloat { min(max(menuSize, QuickrMetrics.tapTarget), QuickrButtonSize.large.height) }
 
     var body: some View {
         let now = environment.runTicker.serverNow
         let paused = run.status == .paused
         let timer = run.timer
-        let resuming = run.resuming
         // M1's actions with rows 11 and 14 (`RunActions.actions(for:)`, as the run screen has
         // them): none while a queued reopen awaits its ack (§3.3), all off during the cooldown.
         let controls = RunControlsLayout.tile(
             actions: environment.runActions.actions(for: run, timer: timer, now: RunInstant.date(now)))
         let alert = RunPresentation.alertLine(run.state, timer: timer, now: RunInstant.date(now))
-        let stacked = typeSize.isAccessibilitySize
         let slug = topic.topic.slug
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                summary(now: now, paused: paused, resuming: resuming, slug: slug)
-                if !stacked { cornerButtons(controls.pauseResume, slug: slug) }
-            }
-            if stacked { cornerButtons(controls.pauseResume, slug: slug) }
-            if let alert {
-                Text(alert)
-                    .font(.qr(.footnote))
-                    .foregroundStyle(.qr.inkSoft)
-                    .accessibilityIdentifier("tile.\(slug).alert")
-            }
-            if controls.primary != nil || controls.stop != nil {
-                controlsRow(controls, slug: slug, stacked: stacked)
+            summary(now: now, paused: paused, alert: alert, slug: slug)
+            if controls.primary != nil || controls.stop != nil || controls.pauseResume != nil {
+                buttonRow(controls, paused: paused, slug: slug)
+            } else if run.resuming {
+                Text(RunHeaderText.state(resuming: true, paused: paused))
+                    .font(.qr(.sansSemiBold, size: 16, relativeTo: .body))
+                    .foregroundStyle(.qr.muted)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("tile.\(slug).resuming")
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, 12)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             Button(action: onOpen) { Color.clear.contentShape(Rectangle()) }
@@ -75,14 +73,12 @@ struct ActiveTopicCard: View {
         .accessibilityIdentifier("tile.\(slug)")
     }
 
-    // MARK: - Rows
+    // MARK: - Header and time
 
-    /// The title, the clocks and the headline: for VoiceOver one element that opens the run, read
-    /// first (§7).
-    private func summary(now: Int, paused: Bool, resuming: Bool, slug: String) -> some View {
-        let segment = RunPresentation.segmentMs(run.state, now: now)
-        let total = RunPresentation.activeMs(run.state, now: now)
-        return VStack(alignment: .leading, spacing: 6) {
+    /// The header and the time: for VoiceOver one element that opens the run, read first (§7),
+    /// with the "…" after the controls.
+    private func summary(now: Int, paused: Bool, alert: String?, slug: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 // The emoji when the topic has one; no initial, so an unthemed topic looks as before.
                 TopicGlyphView(theme: theme, size: 24, fallbackInitial: false)
@@ -91,26 +87,40 @@ struct ActiveTopicCard: View {
                     .tracking(-0.4)
                     .foregroundStyle(.qr.ink)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                pagesMenu(slug: slug)
             }
-            // The segment is the big clock: the lap is what the user is timing (D-7). The total
-            // beside it, or under it when the two don't fit (accessibility sizes, an hour-long run).
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    clocks(segment: segment, total: total, paused: paused, slug: slug)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    clocks(segment: segment, total: total, paused: paused, slug: slug)
-                }
-            }
-            QuickrBadge(
-                Self.headline(run, resuming: resuming), icon: paused ? .pause : .timer,
-                tone: paused ? .warn : .accent
-            )
-            .accessibilityIdentifier("run.status")
+            timeBlock(now: now, paused: paused, alert: alert, slug: slug)
+                .allowsHitTesting(false)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Text passes taps through to the open button behind it.
-        .allowsHitTesting(false)
+    }
+
+    /// The open segment's clock on the left, as big as the block's height allows; on the right a
+    /// smaller stack of what is being timed, the next alert and the run's total. Under the clock
+    /// when the two don't fit side by side (accessibility sizes, an hour-long run).
+    private func timeBlock(now: Int, paused: Bool, alert: String?, slug: String) -> some View {
+        let segment = RunPresentation.segmentMs(run.state, now: now)
+        let total = RunPresentation.activeMs(run.state, now: now)
+        let open = run.state.open != nil
+        let clock = RunDuration(
+            ms: open ? segment : total, font: RunClockFont.card, ticking: !paused
+        )
+        .runClockSize()
+        .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
+        .accessibilityIdentifier("tile.\(slug).segment")
+        let shown = open ? total : nil
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 12) {
+                clock.fixedSize()
+                Spacer(minLength: 0)
+                details(.trailing, total: shown, alert: alert, slug: slug)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                clock
+                details(.leading, total: shown, alert: alert, slug: slug)
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(paused ? [.isButton] : [.isButton, .updatesFrequently])
         .accessibilityHint("Opens the run")
@@ -118,47 +128,50 @@ struct ActiveTopicCard: View {
         .accessibilitySortPriority(3)
     }
 
-    @ViewBuilder
-    private func clocks(segment: Int, total: Int, paused: Bool, slug: String) -> some View {
-        RunDuration(
-            ms: run.state.open == nil ? total : segment,
-            font: .qr(.sansSemiBold, size: 40, relativeTo: .largeTitle), ticking: !paused
-        )
-        .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
-        .accessibilityIdentifier("tile.\(slug).segment")
-        Text("total \(DurationFormat.format(total))")
-            .font(.qr(.footnote))
-            .monospacedDigit()
-            .foregroundStyle(.qr.inkSoft)
-            .lineLimit(1)
-            .fixedSize()
-            .accessibilityLabel("total \(RunPresentation.spoken(total))")
-            .accessibilityIdentifier("tile.\(slug).total")
-    }
-
-    /// Pause/Resume and the topic's "…": in the title row, under the headline at accessibility
-    /// sizes (§3.2).
-    private func cornerButtons(_ pauseResume: RunAction?, slug: String) -> some View {
-        HStack(spacing: 6) {
-            if let pauseResume { pauseButton(pauseResume, slug: slug) }
-            pagesMenu(slug: slug)
+    /// The stack beside the clock, aligned to `edge`: the open segment's label ("Lap 7",
+    /// "Rest · lap 4", "Shower"), the alert line, and the run's total over its caption. With
+    /// nothing open the clock is the total, so the stack is empty.
+    private func details(_ edge: HorizontalAlignment, total: Int?, alert: String?, slug: String) -> some View {
+        let lap = RunHeadline.text(run)
+        let paused = run.status == .paused
+        return VStack(alignment: edge, spacing: 3) {
+            if let lap {
+                Text(lap)
+                    .font(.qr(.sansSemiBold, size: 17, relativeTo: .headline))
+                    .foregroundStyle(.qr.ink)
+                    .multilineTextAlignment(edge == .trailing ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Read as "Paused, Lap 7" while paused: the screen shows it as Resume.
+                    .accessibilityLabel(paused ? "Paused, \(lap)" : lap)
+                    .accessibilityIdentifier("tile.\(slug).lap")
+            }
+            if let alert {
+                Label(alert, systemImage: "bell")
+                    .font(.qr(.footnote))
+                    .foregroundStyle(.qr.inkSoft)
+                    .multilineTextAlignment(edge == .trailing ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("tile.\(slug).alert")
+            }
+            if let total {
+                VStack(alignment: edge, spacing: 0) {
+                    Text("total")
+                        .font(.qr(.sansSemiBold, size: 11, relativeTo: .caption2))
+                        .textCase(.uppercase)
+                        .tracking(0.6)
+                        .foregroundStyle(.qr.muted)
+                    Text(DurationFormat.format(total))
+                        .font(.qr(.sansSemiBold, size: 20, relativeTo: .title3))
+                        .monospacedDigit()
+                        .foregroundStyle(.qr.inkSoft)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("total \(RunPresentation.spoken(total))")
+                .accessibilityIdentifier("tile.\(slug).total")
+            }
         }
-    }
-
-    /// Pause/Resume: an outlined 44 pt capsule, Stop's style, so it reads as a button.
-    private func pauseButton(_ action: RunAction, slug: String) -> some View {
-        Button {
-            perform(action)
-        } label: {
-            Label(action.title, systemImage: action.systemImage)
-        }
-        .buttonStyle(.qr(.secondary, size: .medium))
-        .fixedSize()
-        .disabled(!action.enabled)
-        .accessibilityLabel(action.spokenTitle(topic: topic.topic.name))
-        .accessibilityIdentifier("tile.\(slug).\(action.id)")
-        // After the controls in the card's order (§7): summary 3, primary 2, Stop 1, then this.
-        .accessibilitySortPriority(0)
     }
 
     /// The topic's pages (`TopicPage`): the card stands in for the topic's tile, whose tap opens
@@ -181,43 +194,65 @@ struct ActiveTopicCard: View {
         .accessibilitySortPriority(-1)
     }
 
-    /// The primary filling the row, Stop beside it; stacked (both full width) at accessibility
+    // MARK: - Buttons
+
+    /// The primary, Stop and Pause/Resume in one row, in that order, their widths by state
+    /// (running 3 : 1 : 1, paused 1 : 2 : 2) and springing between them with a slight overshoot
+    /// (`QuickrMotion.jiggle`; at once under Reduce Motion). Stacked full width at accessibility
     /// sizes.
-    private func controlsRow(_ controls: RunControlsLayout.Tile, slug: String, stacked: Bool) -> some View {
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+    private func buttonRow(_ controls: RunControlsLayout.Tile, paused: Bool, slug: String) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(WeightedRow(spacing: 8))
         return layout {
             if let primary = controls.primary {
-                Button {
-                    perform(primary)
-                } label: {
-                    Label(primary.title, systemImage: primary.systemImage)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.qr(.primary, size: .large))
-                .disabled(!primary.enabled)
-                .accessibilityLabel(primary.spokenTitle(topic: topic.topic.name))
-                .accessibilityIdentifier("tile.\(slug).run")
-                .accessibilitySortPriority(2)
+                control(primary, id: "run", variant: .primary, stacked: stacked)
+                    .layoutValue(key: RowWeight.self, value: paused ? 1 : 3)
+                    .accessibilitySortPriority(2)
             }
             if let stop = controls.stop {
-                Button {
-                    perform(stop)
-                } label: {
-                    Label(stop.title, systemImage: stop.systemImage)
-                        .frame(maxWidth: stacked ? .infinity : nil)
-                        .frame(minWidth: stacked ? nil : QuickrMetrics.logBlockWidth)
-                }
-                .buttonStyle(.qr(.secondary, size: .large))
-                .fixedSize(horizontal: !stacked, vertical: false)
-                .disabled(!stop.enabled)
-                .accessibilityLabel(stop.spokenTitle(topic: topic.topic.name))
-                .accessibilityIdentifier("tile.\(slug).stop")
-                .accessibilitySortPriority(1)
+                // The brand accent; outlined on an untinted topic, whose primary is the accent already.
+                control(stop, id: "stop", variant: theme.isTinted ? .accent : .accentOutline, stacked: stacked)
+                    .layoutValue(key: RowWeight.self, value: paused ? 2 : 1)
+                    .accessibilitySortPriority(1)
+            }
+            if let pauseResume = controls.pauseResume {
+                control(pauseResume, id: pauseResume.id, variant: .secondary, stacked: stacked)
+                    .layoutValue(key: RowWeight.self, value: paused ? 2 : 1)
+                    .accessibilitySortPriority(0)
             }
         }
+        .animation(QuickrMotion.animation(QuickrMotion.jiggle, reduceMotion: reduceMotion), value: paused)
+    }
+
+    /// One 56 pt button: its icon and title, or the icon alone in a slot too narrow for both
+    /// (its spoken name is always the full one).
+    private func control(
+        _ action: RunAction, id: String, variant: QuickrButtonVariant, stacked: Bool
+    ) -> some View {
+        Button {
+            perform(action)
+        } label: {
+            Group {
+                if stacked {
+                    // Full width: the whole title, wrapping rather than clipped.
+                    Label(action.title, systemImage: action.systemImage)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        Label(action.title, systemImage: action.systemImage)
+                            .lineLimit(1)
+                            .fixedSize()
+                        Label(action.title, systemImage: action.systemImage)
+                            .labelStyle(.iconOnly)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.qr(variant, size: .large, horizontalPadding: stacked ? nil : 8))
+        .disabled(!action.enabled)
+        .accessibilityLabel(action.spokenTitle(topic: topic.topic.name))
+        .accessibilityIdentifier("tile.\(topic.topic.slug).\(id)")
     }
 
     // MARK: - Taps
@@ -246,14 +281,41 @@ struct ActiveTopicCard: View {
         }
         Task { await environment.runActions.tap(type, run: run, expect: expect) }
     }
+}
 
-    // MARK: - Text
+/// The card's button row: each subview as wide as its share (`RowWeight`) of the row's width after
+/// the gaps, all as tall as the tallest. A change of weights animates the frames.
+private struct WeightedRow: Layout {
+    var spacing: CGFloat
 
-    /// "Running · Rest 2 · lap 4" / "Paused · Shower" (`RunHeadline`); "Running" alone
-    /// when nothing is open; "Resuming…" while a reopen is queued.
-    static func headline(_ run: LocalRun, resuming: Bool) -> String {
-        let status = RunHeaderText.state(resuming: resuming, paused: run.status == .paused)
-        if resuming { return status }
-        return RunHeadline.text(run).map { "\(status) · \($0)" } ?? status
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let gaps = spacing * CGFloat(max(subviews.count - 1, 0))
+        let width = proposal.width ?? (subviews.map { $0.sizeThatFits(.unspecified).width }.reduce(0, +) + gaps)
+        let height =
+            zip(subviews, widths(width, subviews))
+            .map { $0.sizeThatFits(ProposedViewSize(width: $1, height: nil)).height }
+            .max() ?? 0
+        return CGSize(width: width, height: height)
     }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(bounds.width, subviews)) {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width, height: bounds.height))
+            x += width + spacing
+        }
+    }
+
+    private func widths(_ width: CGFloat, _ subviews: Subviews) -> [CGFloat] {
+        let weights = subviews.map { $0[RowWeight.self] }
+        let total = weights.reduce(0, +)
+        let room = max(width - spacing * CGFloat(max(subviews.count - 1, 0)), 0)
+        return weights.map { total > 0 ? room * $0 / total : 0 }
+    }
+}
+
+/// A button's share of `WeightedRow`.
+private struct RowWeight: LayoutValueKey {
+    static let defaultValue: CGFloat = 1
 }

@@ -13,10 +13,10 @@ extension TileUITests {
         return app
     }
 
-    private func headline(_ card: XCUIElement, _ text: String) -> XCUIElement {
-        card.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'run.status' AND label CONTAINS %@", text)
-        ).firstMatch
+    /// The card's state, which its buttons show (§3.2): Running has Pause, Resuming… its own line.
+    private func state(_ card: XCUIElement, _ text: String) -> XCUIElement {
+        let id = text == "Resuming…" ? "tile.tiktok.resuming" : "tile.tiktok.pause"
+        return card.descendants(matching: .any)[id].firstMatch
     }
 
     private func resumeWait(_ element: XCUIElement, prefix: String, timeout: TimeInterval = 10) -> Bool {
@@ -58,7 +58,7 @@ extension TileUITests {
         Thread.sleep(forTimeInterval: 0.6)
         reopen.tap()
         let card = find("tile.tiktok")
-        XCTAssertTrue(headline(card, "Running").waitForExistence(timeout: 15), "reopened: the card, Running")
+        XCTAssertTrue(state(card, "Running").waitForExistence(timeout: 15), "reopened: the card, Running")
         XCTAssertTrue(stop.waitForExistence(timeout: 10))
         XCTAssertFalse(reopen.exists, "an open run is never offered Resume")
 
@@ -103,14 +103,14 @@ extension TileUITests {
         XCTAssertTrue(resumeWait(app.buttons["sync.pill"], prefix: "Offline", timeout: 10), "offline first")
         reopen.tap()
         let card = find("tile.tiktok")
-        XCTAssertTrue(headline(card, "Resuming…").waitForExistence(timeout: 10), "Resuming… until the ack")
+        XCTAssertTrue(state(card, "Resuming…").waitForExistence(timeout: 10), "Resuming… until the ack")
         XCTAssertFalse(find("tile.tiktok.stop").exists, "no controls while resuming")
         XCTAssertFalse(find("tile.tiktok.run").exists)
         XCTAssertFalse(find("tile.tiktok.pause").exists)
         shot(app, "resume-resuming-card")
 
         find("debug.online").tap()
-        XCTAssertTrue(headline(card, "Running").waitForExistence(timeout: 20), "acked: Running")
+        XCTAssertTrue(state(card, "Running").waitForExistence(timeout: 20), "acked: Running")
         XCTAssertTrue(stop.waitForExistence(timeout: 10), "its controls are back")
     }
 }

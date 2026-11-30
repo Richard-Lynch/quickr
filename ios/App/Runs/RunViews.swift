@@ -58,6 +58,8 @@ struct RunDuration: View {
 enum RunClockFont {
     static let total = Font.qr(.sansSemiBold, size: 96, relativeTo: .largeTitle)
     static let segment = Font.qr(.sansSemiBold, size: 60, relativeTo: .largeTitle)
+    /// The home card's clock: as tall as the stack beside it (active-surfaces.md §3.2).
+    static let card = Font.qr(.sansSemiBold, size: 56, relativeTo: .largeTitle)
 }
 
 extension View {
