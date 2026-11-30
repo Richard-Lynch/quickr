@@ -20,6 +20,11 @@ private let pwaPaths: [(String, [Route])] = [
         [.record(water, fix: "7c9e6679-7425-40de-944b-e07fc1f90ae7")]
     ),
     ("/t/water/entries/6ba7b810-9dad-11d1-80b4-00c04fd430c8", [.entry(water, entryId: entryId)]),
+    // The entries list's "Edit times" and the stop toast's "Adjust times": Edit all times… open.
+    (
+        "/t/water/entries/6ba7b810-9dad-11d1-80b4-00c04fd430c8?times=1",
+        [.entry(water, entryId: entryId, editTimes: true)]
+    ),
     ("/t/water/edit", [.editQuestions(water)]),
     ("/t/water/settings", [.topicSettings(water)]),
     ("/t/3f2504e0-4f89-11d3-9a0c-0305e82c3301/record", [.record(TopicLinkRef(id: topicId))]),

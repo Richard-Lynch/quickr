@@ -13,7 +13,9 @@ import SwiftUI
 /// `onEdit`, when given, adds an "Edit all times…" button (`entry.timing.edit`); `editUnavailable`
 /// says why there's none. Both sit under the header, beside Resume run (`entry.resume`, with
 /// `showsResume`), so they are reachable without scrolling past the rows (lap-move.md §4.3).
-/// `showsStatus` adds the "edited" and "incomplete" badges (the edit screen).
+/// `showsStatus` adds the "edited" and "incomplete" badges (the edit screen). With `onEditEnd`, a
+/// segment row is a button that opens Edit times at that segment's end (its time shows in the
+/// accent, with a pencil), so a lap point is moved where the user looks for it.
 ///
 /// A typed lap shows its type in a neutral badge. With `actions` (the entry detail), lap and pause
 /// rows get a one-tap Remove beside them (`entry.timing.remove.<i>`,
@@ -31,6 +33,8 @@ struct EntryTimingSection: View {
     /// The run's version's lap types, for the typed laps' badges.
     var lapTypes: [TopicTimer.LapType] = []
     var onEdit: (() -> Void)?
+    /// Opens Edit times at segment `i`'s end (a tap on its row).
+    var onEditEnd: ((Int) -> Void)?
     var showsStatus = false
     var editUnavailable: String?
     var actions: EntryActionsModel?
@@ -65,14 +69,23 @@ struct EntryTimingSection: View {
                         case .segment(let index, let segment):
                             let badge = EntryTimingModel.lapTypeBadge(segment, lapTypes: lapTypes)
                             rowLayout {
-                                segmentLayout {
-                                    Text(segment.label).font(.qr(.body)).foregroundStyle(.qr.ink)
-                                    if let badge { QuickrBadge(badge) }
-                                    if !stacked { Spacer() }
-                                    RunDuration(ms: segment.activeMs).foregroundStyle(.qr.muted)
+                                segmentRow(index) {
+                                    segmentLayout {
+                                        Text(segment.label).font(.qr(.body)).foregroundStyle(.qr.ink)
+                                        if let badge { QuickrBadge(badge) }
+                                        if !stacked { Spacer() }
+                                        HStack(spacing: 4) {
+                                            RunDuration(ms: segment.activeMs)
+                                            if onEditEnd != nil { Image(systemName: "pencil").font(.qr(.caption)) }
+                                        }
+                                        .foregroundStyle(onEditEnd != nil ? Color.qr.accentStrong : Color.qr.muted)
+                                    }
+                                    .frame(
+                                        maxWidth: .infinity, minHeight: QuickrMetrics.tapTarget, alignment: .leading
+                                    )
+                                    .padding(.vertical, stacked ? 8 : 0)
+                                    .contentShape(Rectangle())
                                 }
-                                .frame(maxWidth: .infinity, minHeight: QuickrMetrics.tapTarget, alignment: .leading)
-                                .padding(.vertical, stacked ? 8 : 0)
                                 .accessibilityElement(children: .ignore)
                                 .accessibilityLabel(
                                     [
@@ -81,6 +94,9 @@ struct EntryTimingSection: View {
                                     ]
                                     .compactMap { $0 }.joined(separator: ", ")
                                 )
+                                .accessibilityAddTraits(onEditEnd != nil ? .isButton : [])
+                                .accessibilityHint(onEditEnd != nil ? "Opens Edit times at its end." : "")
+                                .accessibilityAction { onEditEnd?(index) }
                                 .accessibilityIdentifier("entry.timing.segment.\(index)")
                                 removeButton(row)
                             }
@@ -143,6 +159,20 @@ struct EntryTimingSection: View {
     /// A lap's label, badge and time: one line, or one under the other.
     private var segmentLayout: AnyLayout {
         stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+    }
+
+    /// A segment row's label and time: a button to its end in Edit times with `onEditEnd`.
+    @ViewBuilder private func segmentRow(_ index: Int, @ViewBuilder _ content: () -> some View) -> some View {
+        if let onEditEnd {
+            Button {
+                onEditEnd(index)
+            } label: {
+                content()
+            }
+            .buttonStyle(.plain)
+        } else {
+            content()
+        }
     }
 
     /// The row's Remove, when it has one (the detail only): its own accessibility element, beside

@@ -8,10 +8,13 @@ import {
   draftFromTiming,
   fromLocalInput,
   localTimeNote,
+  nudgeRange,
+  nudgeTarget,
   timingFieldOf,
   toLocalSeconds,
   withNewPause,
   withNewSegment,
+  withNudge,
   withSegmentStep,
   type TimingDraft,
 } from './timingEdit';
@@ -298,5 +301,88 @@ describe('timing edit model', () => {
     expect(timingFieldOf('timing.segments.1.ended_at')).toBe('segments.1.ended_at');
     expect(timingFieldOf('timing')).toBe('');
     expect(timingFieldOf('captured_at')).toBeNull();
+  });
+});
+
+/** The steppers (iOS: `TimingEditNudgeTests`, the same cases). */
+describe('withNudge', () => {
+  const ms = (hms: string) => Date.parse(`2026-10-23T${hms}Z`);
+  const nudge = (d: TimingDraft, path: string, ...steps: number[]) =>
+    steps.reduce((x, s) => withNudge(x, path, s, NOW), d);
+  const sent = (d: TimingDraft) => {
+    const edit = check(d).edit;
+    if (!edit) throw new Error(JSON.stringify(check(d).errors));
+    return edit.segments.map((x) => parseInstant(x.ended_at));
+  };
+
+  it('−10 s three times moves a lap point 30 s; the durations follow, its neighbour keeps its ms', () => {
+    const d = nudge(draftFromTiming(timing), 'segments.1.ended_at', -10, -10, -10);
+    expect(segAt(d, 1).ended_at).toBe(at('07:04:30'));
+    expect(check(d).segments.map((x) => x.active_ms)).toEqual([210_250, 29_750, 270_000]);
+    expect(sent(d)).toEqual([ms('07:04:00.250'), ms('07:04:30.000'), ms('07:09:00.000')]);
+  });
+
+  it('clamps onto the earlier neighbour’s exact instant, then stops', () => {
+    const d = nudge(draftFromTiming(timing), 'segments.1.ended_at', -60);
+    expect(sent(d)[1]).toBe(ms('07:04:00.250'));
+    expect(nudgeTarget(d, 'segments.1.ended_at', -1, NOW)).toBeNull();
+    expect(nudgeTarget(d, 'segments.1.ended_at', 1, NOW)).toBe(ms('07:04:01.250'));
+  });
+
+  it('clamps at the later neighbour', () => {
+    const d = nudge(draftFromTiming(timing), 'segments.1.ended_at', 60, 60, 60, 60);
+    expect(sent(d)[1]).toBe(ms('07:09:00.000'));
+    expect(nudgeTarget(d, 'segments.1.ended_at', 1, NOW)).toBeNull();
+  });
+
+  it('keeps the start before the first pause and a pause end after its start', () => {
+    const d = nudge(draftFromTiming(timing), 'started_at', 60);
+    expect(d.started_at).toBe(at('07:01:00'));
+    expect(nudgeTarget(d, 'started_at', 1, NOW)).toBeNull();
+    const p = nudge(draftFromTiming(timing), 'pauses.0.end', -60);
+    expect(p.pauses[0]?.end).toBe(at('07:01:00'));
+    expect(nudgeTarget(p, 'pauses.0.start', 1, NOW)).toBeNull();
+  });
+
+  it('skips a neighbour that doesn’t parse and bounds by the next one, as the check does', () => {
+    const base = draftFromTiming(timing);
+    const d: TimingDraft = {
+      ...base,
+      segments: base.segments.map((x, i) => (i === 1 ? { ...x, ended_at: '' } : x)),
+    };
+    // Dress's end can't pass Shower's (4:00.250), past the blank lap.
+    const moved = nudge(d, 'segments.2.ended_at', -60, -60, -60, -60, -60);
+    expect(nudgeTarget(moved, 'segments.2.ended_at', -1, NOW)).toBeNull();
+    const fixed = {
+      ...moved,
+      segments: moved.segments.map((x, i) => (i === 1 ? { ...x, ended_at: at('07:04:00') } : x)),
+    };
+    expect(check(fixed).errors['segments.2.ended_at']).toBeUndefined();
+    expect(nudgeTarget(d, 'segments.1.ended_at', 1, NOW)).toBeNull();
+    // A blank pause start: its end is bounded by the run's start, and bounds the start.
+    const q: TimingDraft = { ...base, pauses: base.pauses.map((x) => ({ ...x, start: '' })) };
+    expect(nudgeTarget(nudge(q, 'pauses.0.end', -60, -60), 'pauses.0.end', -1, NOW)).toBeNull();
+    expect(nudge(q, 'started_at', 60, 60).started_at).toBe(at('07:01:30'));
+  });
+
+  it('floors a pause start at the last pause end or the start, never a pause start', () => {
+    const base = draftFromTiming(timing);
+    const first = base.pauses[0];
+    if (!first) throw new Error('no pause');
+    const d: TimingDraft = {
+      ...base,
+      pauses: [
+        { ...first, uid: 'p0', start: at('06:59:00'), end: '' },
+        { ...first, uid: 'p1', start: at('07:01:00'), end: at('07:01:30') },
+      ],
+    };
+    expect(nudgeRange(d, 'pauses.1.start', NOW)?.lo).toBe(ms('07:00:00.000'));
+  });
+
+  it('keeps the run’s end within 24 hours of now', () => {
+    const d = nudge(draftFromTiming(timing), 'segments.2.ended_at', 60);
+    const near = ms('07:09:00.000');
+    const end = nudgeTarget(d, 'segments.2.ended_at', 60, near);
+    expect(end).toBeLessThanOrEqual(near + 24 * 3_600_000);
   });
 });

@@ -47,6 +47,9 @@ public final class TimingEditModel {
     public private(set) var conflict = false
     /// The newest revision of the entry seen since opening.
     public private(set) var latestRevision: Int
+    /// The time the sheet opened at (a lap row's tap in the entry's timing): scrolled to and
+    /// marked, its steppers focused for VoiceOver. Nil opens at the top.
+    public let focus: TimingDraft.Boundary?
     /// Fields edited since the server's errors came: theirs no longer show.
     @ObservationIgnored private var touched: Set<String> = []
     @ObservationIgnored private let writer: any EntryTimingWriting
@@ -55,10 +58,11 @@ public final class TimingEditModel {
 
     public init(
         entryId: UUID, timing: Timing, revision: Int, steps: [TopicTimer.Step], lapTypes: [TopicTimer.LapType] = [],
-        writer: any EntryTimingWriting, clock: TimingEditClock = .current,
+        writer: any EntryTimingWriting, clock: TimingEditClock = .current, focus: TimingDraft.Boundary? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.entryId = entryId
+        self.focus = focus
         self.steps = steps
         self.lapTypes = lapTypes
         self.revision = revision
@@ -80,6 +84,19 @@ public final class TimingEditModel {
 
     public var checked: TimingDraft.Checked {
         draft.check(timer: TopicTimer(steps: steps, laps: lapTypes), now: RunInstant.milliseconds(now()))
+    }
+
+    // MARK: Steppers
+
+    /// Whether a stepper of `seconds` can move `boundary` (it clamps at the neighbours; at a
+    /// bound it is disabled).
+    public func canNudge(_ boundary: TimingDraft.Boundary, by seconds: Int) -> Bool {
+        draft.nudgeTarget(boundary, by: seconds, now: RunInstant.milliseconds(now())) != nil
+    }
+
+    /// A stepper: moves `boundary` by `seconds`, clamped (`TimingDraft.nudge`).
+    public func nudge(_ boundary: TimingDraft.Boundary, by seconds: Int) {
+        draft.nudge(boundary, by: seconds, now: RunInstant.milliseconds(now()))
     }
 
     /// The segment picker's lap choice for segment `index`: "Lap", or with lap types the type the

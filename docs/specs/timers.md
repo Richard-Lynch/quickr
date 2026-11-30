@@ -1099,6 +1099,30 @@ a "Live Activities" switch, on by default.
 - **Entry details:** a timing section with the segments, skipped steps and
   pauses, and **Edit times**: each boundary is a time field with seconds, plus
   add and remove pause. It sends `entry.update` with `timing`.
+  - **Steppers:** under every time, −1 min, −10 s, −1 s, +1 s, +10 s and +1 min
+    move it without typing; durations and the total update as it moves. A step
+    is clamped by the server's own rules (T2 ends in order, T3 pauses in order
+    and inside the run, the 7-day limit, the `captured_at` bounds): it stops on
+    a neighbour's exact instant (equal is allowed), and a step that can't move
+    the time at all is disabled. Each stepper is a button named in full
+    ("Segment 2 ended: 10 seconds earlier"; ids `timing.segment<i>.end.step.-10`
+    on iOS, `timing-nudge-segments.<i>.ended_at--10` on the PWA), in a group
+    "Move Segment 2 ended"; on iOS the time field is also adjustable (VoiceOver
+    swipe up or down moves it a second). At accessibility sizes the six wrap to
+    two rows of three.
+  - **Where it opens:** "Edit all times…" on the timing section (above the rows,
+    lap-move.md §4.3); a **lap row's time**, which opens the editor scrolled to
+    that segment's end, marked, with focus on its steppers; the entries list's
+    **Edit times** (iOS: a leading swipe, the long-press menu and a VoiceOver
+    action, `entry.editTimes` / `entry.contextEditTimes`; PWA: a link on each
+    timed entry, `entry-edit-times`, named "Edit times, entry from <time>");
+    and the stop toast's **Adjust times** beside Resume
+    (`toast.secondaryAction` / `toast-secondary`). The last two open the entry
+    link with `?times=1`. Each arrival is one request to open the editor,
+    kept until it can: never over a queued remove, and for a run whose stop is
+    still queued, once it syncs (iOS keeps the screen and waits; the PWA shows
+    "Waiting for this run to sync…" and loads the entry after). The PWA drops
+    the parameter so Back and reload show the entry.
 - **Stats:** a Timing section on the Overview: best, median and runs; total over
   time (a line of `active_ms` by end time); per-step median bars with best
   marked; skipped counts.
