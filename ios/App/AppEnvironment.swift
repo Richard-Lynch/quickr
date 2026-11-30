@@ -38,8 +38,6 @@ final class AppEnvironment {
     let liveActivities: LiveActivities
     /// Their tokens' registration with the active server.
     let activityTokens: LiveActivityTokens
-    /// ActivityKit (or a test's), for re-posting the activities after a theme change (themes.md §3.4).
-    let activityCenter: any RunActivityCenter
     /// Reloads every widget timeline and Control after a theme change; tests count the calls.
     @ObservationIgnored var reloadWidgetsForTheme: () -> Void = {
         WidgetCenter.shared.reloadAllTimelines()
@@ -134,10 +132,8 @@ final class AppEnvironment {
                 loadOwed: { defaults.value.stringArray(forKey: owedKey) ?? [] },
                 saveOwed: { defaults.value.set($0, forKey: owedKey) }))
         activityTokens = tokens
-        let center = activityCenter ?? NoRunActivityCenter()
-        self.activityCenter = center
         let activities = LiveActivities(
-            center: center, tokens: tokens, enabled: settings.liveActivities,
+            center: activityCenter ?? NoRunActivityCenter(), tokens: tokens, enabled: settings.liveActivities,
             snapshot: { await box.activitySnapshot() }, hold: { await box.holdStore() })
         liveActivities = activities
         // The app's own taps update its activity at once; a start here requests one (§10.3).

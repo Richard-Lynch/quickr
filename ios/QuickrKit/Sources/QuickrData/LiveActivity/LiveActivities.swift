@@ -103,6 +103,20 @@ public final class LiveActivities {
         if on { await reconcile() }
     }
 
+    /// Posts each showing activity's current content again, unchanged but for a fresh stale date,
+    /// so the system renders it anew (a theme change, themes.md §3.4: the extension reads the theme
+    /// when it renders). In line with the other activity work, so it never posts content older than
+    /// an update the app made; a server push landing between the read and the post is the one
+    /// window left, and the next update repairs it.
+    public func repost() async {
+        await serially { [self] in
+            let stale = now().addingTimeInterval(RunActivityContent.staleSeconds)
+            for activity in await center.activities() where activity.phase.isLive {
+                await center.update(id: activity.id, activity.state, staleDate: stale)
+            }
+        }
+    }
+
     /// Waits for the token work asked for so far (tests).
     public func tokensSettled() async {
         while let task = tokenTail {

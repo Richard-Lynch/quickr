@@ -852,6 +852,29 @@ import Testing
     }
 }
 
+/// A theme change re-posts each showing activity (themes.md §3.4).
+@MainActor @Suite struct LiveActivityRepostTests {
+    @Test func repostUpdatesEachShowingActivityUnchanged() async throws {
+        let center = FakeActivityCenter()
+        let attributes = RunActivityAttributes(serverId: "s", topicId: "t", topicName: "Morning")
+        let state = RunActivityState(
+            runId: "00000000-0000-4000-8000-0000000000aa", revision: 3, status: "running", startedAt: 0, seg: 0,
+            segStartedAt: 0, label: "A", stepIndex: 0, stepCount: 2, nextLabel: "B", pausedAt: nil,
+            pausedMsBeforeSeg: 0, pausedMsInSeg: 0, endedAt: nil, activeMs: nil)
+        let live = await center.seed(attributes, state, staleDate: nil)
+        let ended = await center.seed(attributes, state, staleDate: nil)
+        await center.endNow(ended)
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let activities = LiveActivities(center: center, tokens: nil, enabled: true, snapshot: { nil }, now: { now })
+
+        await activities.repost()
+        #expect(await center.updates == 1, "the ended activity isn't posted")
+        let after = try #require(await center.all().first { $0.id == live })
+        #expect(after.state == state, "the content is unchanged")
+        #expect(after.staleDate == now.addingTimeInterval(RunActivityContent.staleSeconds))
+    }
+}
+
 // MARK: - Fakes
 
 /// ActivityKit's activities, in memory.

@@ -55,16 +55,29 @@ final class AppearanceUITests: XCTestCase {
         row.tap()
         XCTAssertTrue(element(app, "theme.\(themes.defaultID)").waitForExistence(timeout: 5))
         snap(app, "appearance-xxxl")
-        try assertAccessible(app, within: Self.wholeCards(app, themes))
         let width = app.windows.firstMatch.frame.width
+        // Every card is audited once while wholly on screen. The first screen gets the full audit
+        // (`.textClipped` there shows a name cut short; the card is one element, so its label
+        // can't). Further down, only what is tied to an element (`.midList`): the audit's own
+        // text-size stepping re-lays the grid out mid-audit and flags cards pushed past the edge
+        // (AccessibilitySupport). The names wrap (`fixedSize` vertically), never truncate.
+        var audited = Set<String>()
         for (id, name) in themes.all {
             let card = element(app, "theme.\(id)")
-            for _ in 0..<40 where !(card.exists && card.isHittable) { app.swipeUp() }
+            Self.bringIntoView(card, in: app)
             XCTAssertTrue(card.exists && card.isHittable, "\(id) is reachable")
+            if !audited.contains(id) {
+                let whole = Self.wholeCardIDs(app, themes)
+                try assertAccessible(
+                    app, types: audited.isEmpty ? .quickrDefault : .midList,
+                    within: whole.map { element(app, "theme.\($0)").frame })
+                audited.formUnion(whole)
+            }
             XCTAssertEqual(card.label, name, "\(id) reads its full name")
             XCTAssertGreaterThanOrEqual(card.frame.minX, 0, "\(id) starts on screen")
             XCTAssertLessThanOrEqual(card.frame.maxX, width, "\(id) fits the screen width")
         }
+        XCTAssertEqual(audited, Set(themes.all.map(\.id)), "every card was audited")
         snap(app, "appearance-xxxl-end")
     }
 
@@ -75,11 +88,38 @@ final class AppearanceUITests: XCTestCase {
     /// note). `.contrast` is out by default; the themes' contrast is the generator's (§2.4).
     @MainActor
     static func wholeCards(_ app: XCUIApplication, _ themes: Themes) -> [CGRect] {
+        wholeCardIDs(app, themes).map { app.descendants(matching: .any)["theme.\($0)"].firstMatch.frame }
+    }
+
+    /// Short drags (a swipe can carry a card past the top) until `card` is wholly below the bar.
+    @MainActor
+    static func bringIntoView(_ card: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<60 {
+            let area = visibleArea(app)
+            if card.exists && card.isHittable && area.contains(card.frame) { return }
+            let up = !card.exists || card.frame.maxY > area.maxY
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.7 : 0.4))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.45 : 0.65)))
+        }
+    }
+
+    /// The window below the navigation bar.
+    @MainActor
+    static func visibleArea(_ app: XCUIApplication) -> CGRect {
         let window = app.windows.firstMatch.frame
-        let frames = themes.all.map { app.descendants(matching: .any)["theme.\($0.id)"].firstMatch }
-            .filter(\.exists).map(\.frame).filter { window.contains($0) }
-        XCTAssertFalse(frames.isEmpty, "some cards are on screen")
-        return frames
+        let top = app.navigationBars.firstMatch.frame.maxY
+        return CGRect(x: window.minX, y: top, width: window.width, height: window.maxY - top)
+    }
+
+    @MainActor
+    static func wholeCardIDs(_ app: XCUIApplication, _ themes: Themes) -> [String] {
+        let area = visibleArea(app)
+        let ids = themes.all.map(\.id).filter { id in
+            let card = app.descendants(matching: .any)["theme.\(id)"].firstMatch
+            return card.exists && area.contains(card.frame)
+        }
+        XCTAssertFalse(ids.isEmpty, "some cards are on screen")
+        return ids
     }
 
     struct Themes {

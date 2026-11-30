@@ -1,5 +1,3 @@
-import Foundation
-import QuickrCore
 import QuickrData
 import QuickrUI
 
@@ -15,14 +13,6 @@ extension AppEnvironment {
         settings.appTheme = resolved
         ThemeRuntime.shared.set(resolved)
         reloadWidgetsForTheme()
-        await repostLiveActivities()
-    }
-
-    /// Every live activity's current content again, with a fresh stale date (as every local update).
-    func repostLiveActivities() async {
-        let stale = Date.now.addingTimeInterval(RunActivityContent.staleSeconds)
-        for record in await activityCenter.activities() where record.phase.isLive {
-            await activityCenter.update(id: record.id, record.state, staleDate: stale)
-        }
+        await liveActivities.repost()
     }
 }
