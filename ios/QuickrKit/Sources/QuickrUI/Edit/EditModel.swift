@@ -128,6 +128,10 @@ public final class EditModel: EntryDetailsEditing {
     @ObservationIgnored private var baseRevision: Int?
     @ObservationIgnored private let timingWriter: (any EntryTimingWriting)?
     @ObservationIgnored private let localOnly: Bool
+    /// The server has the entry's run: Edit times can save. Starts as `!localOnly` and turns on
+    /// when the screen sees the entry synced (``entrySynced()``), so a run that has just stopped
+    /// can be edited without leaving the screen.
+    public private(set) var runSynced: Bool
     @ObservationIgnored private let timingClock: TimingEditClock
     @ObservationIgnored private let limits: Limits
     @ObservationIgnored private let now: @Sendable () -> Date
@@ -156,6 +160,7 @@ public final class EditModel: EntryDetailsEditing {
         self.timingWriter = timingWriter
         self.timingClock = timingClock
         self.localOnly = localOnly
+        runSynced = !localOnly
         fixBase = fix == nil ? nil : entry
         let entry = fix.map { entry.applying($0.patch) } ?? entry
         self.entry = entry
@@ -303,7 +308,7 @@ public final class EditModel: EntryDetailsEditing {
     /// online, and a queued remove must have synced first (an edit voids it).
     public var timingEditUnavailable: String? {
         guard let timing = entry.timing else { return nil }
-        if localOnly || timingWriter == nil { return "Edit times once this run has synced." }
+        if !runSynced || timingWriter == nil { return "Edit times once this run has synced." }
         if removeQueued { return "Edit times once the removal has synced." }
         // Its steps' labels and choices come from its version's row.
         if timerSteps.isEmpty && timing.segments.contains(where: { $0.kind == .step }) {
@@ -312,12 +317,19 @@ public final class EditModel: EntryDetailsEditing {
         return nil
     }
 
-    /// "Edit times": the sheet over the times as they are now, at the entry's revision.
-    public func openTimingEditor() {
+    /// The store shows the entry synced (its create acked): Edit times can save from now on. The
+    /// answers form keeps its own base (a local-only form still coalesces into the create).
+    public func entrySynced() {
+        if !runSynced { runSynced = true }
+    }
+
+    /// "Edit times": the sheet over the times as they are now, at the entry's revision; `focus`
+    /// opens it at one time (a lap row's tap opens it at that lap's end).
+    public func openTimingEditor(focus: TimingDraft.Boundary? = nil) {
         guard let timing = entry.timing, timingEditUnavailable == nil, let timingWriter else { return }
         let editor = TimingEditModel(
             entryId: entry.id, timing: timing, revision: entry.revision, steps: timerSteps, lapTypes: timerLapTypes,
-            writer: timingWriter, clock: timingClock, now: now)
+            writer: timingWriter, clock: timingClock, focus: focus, now: now)
         // A change seen elsewhere and not reloaded yet: these times may be behind it.
         if let changedElsewhere { editor.entryChanged(revision: changedElsewhere.revision) }
         timingEditor = editor

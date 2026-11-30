@@ -21,8 +21,8 @@ struct RouteDestination: View {
             RunScreen(ref: ref)
         case .runDetails(let ref, let runId, let fix):
             RunDetailsScreen(ref: ref, runId: runId, fix: fix)
-        case .entry(let ref, let entryId):
-            EditScreen(ref: ref, entryId: entryId)
+        case .entry(let ref, let entryId, let editTimes):
+            EditScreen(ref: ref, entryId: entryId, editTimes: editTimes)
         case .editQuestions(let ref):
             EditQuestionsScreen(ref: ref)
         case .topicSettings(let ref):

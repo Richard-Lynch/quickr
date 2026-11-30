@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { mapApiError } from '../../api/errors';
@@ -38,6 +38,14 @@ interface Props {
   ctx?: RunContext | null;
   /** Device time, epoch ms (Resume's window). */
   now?: () => number;
+  /**
+   * Requests to open "Edit all times…" (the entry link's `?times=1`: the entries list's "Edit
+   * times" and the stop toast's "Adjust times"), counted: each new one opens it once. It waits
+   * while a removal is queued.
+   */
+  openRequest?: number;
+  /** A request opened the editor (its number): the page clears it. */
+  onOpenRequestHandled?: (n: number) => void;
 }
 
 /** What a Remove asks before it is sent (content-display.md §3.2). */
@@ -62,8 +70,16 @@ interface RemoveAsk {
  * form is open), saving stops until the user reloads the times: a draft is never re-based
  * silently, nor saved against a revision it wasn't made from.
  */
-export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.now }: Props) {
-  const { items } = useOutbox();
+export function TimingSection({
+  entry,
+  steps,
+  laps = [],
+  ctx = null,
+  now = Date.now,
+  openRequest = 0,
+  onOpenRequestHandled,
+}: Props) {
+  const { items, loaded: outboxLoaded } = useOutbox();
   const { runs, deps, loaded: runsLoaded } = useRuns();
   const navigate = useNavigate();
   // A14: this device's queued removes of the run, applied to the entry's timing until the
@@ -89,9 +105,13 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   const qc = useQueryClient();
   const { toast } = useToast();
   /** What the open form edits: the times and the revision they came from. */
-  const [opened, setOpened] = useState<{ revision: number; timing: Timing; at: number } | null>(
-    null,
-  );
+  const [opened, setOpened] = useState<{
+    revision: number;
+    timing: Timing;
+    at: number;
+    /** The time a lap row's tap opened the form at (`segments.1.ended_at`). */
+    focus?: string;
+  } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reloading, setReloading] = useState(false);
   const editing = opened !== null;
@@ -102,12 +122,28 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   });
   const label = (key: string) => steps.find((s) => s.key === key)?.label ?? key;
 
-  const open = (revision: number, times: Timing) => {
+  const open = (revision: number, times: Timing, focus?: string) => {
     setServer({ errors: {}, message: null });
     setConflict(false);
     // `at` remounts the form (a fresh draft) on every open and reload.
-    setOpened((o) => ({ revision, timing: times, at: (o?.at ?? 0) + 1 }));
+    setOpened((o) => ({
+      revision,
+      timing: times,
+      at: (o?.at ?? 0) + 1,
+      ...(focus ? { focus } : {}),
+    }));
   };
+
+  // `?times=1`: each request opens the editor once, as "Edit all times…" would: not over a
+  // queued removal, so not before the outbox has loaded and said whether there is one.
+  const [handled, setHandled] = useState(0);
+  if (openRequest > handled && outboxLoaded && !pending) {
+    setHandled(openRequest);
+    open(entry.revision, entry.timing);
+  }
+  useEffect(() => {
+    if (handled > 0) onOpenRequestHandled?.(handled);
+  }, [handled, onOpenRequestHandled]);
 
   const reload = async () => {
     setReloading(true);
@@ -341,9 +377,25 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
                   {fmtDuration(row.segment.paused_ms)} paused
                 </span>
               ) : null}
-              <span className="font-mono text-sm font-semibold tabular">
-                {fmtDuration(row.segment.active_ms)}
-              </span>
+              {/* The lap's time opens Edit times at its end, where the lap point is moved. */}
+              {pending ? (
+                <span className="font-mono text-sm font-semibold tabular">
+                  {fmtDuration(row.segment.active_ms)}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  data-testid={`entry.timing.segment.edit.${String(row.index)}`}
+                  aria-label={`${row.segment.label}, ${spokenDuration(row.segment.active_ms)}: edit its end time`}
+                  onClick={() =>
+                    open(entry.revision, entry.timing, `segments.${String(row.index)}.ended_at`)
+                  }
+                  className="-my-2 inline-flex h-11 items-center gap-1 rounded-full px-2 font-mono text-sm font-semibold text-accent-strong tabular hover:bg-sunken"
+                >
+                  {fmtDuration(row.segment.active_ms)}
+                  <Icon name="edit" className="size-3.5" />
+                </button>
+              )}
               {removeButton(row, row.segment.label)}
             </li>
           ),
@@ -382,6 +434,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
           <TimingEditor
             key={opened.at}
             timing={opened.timing}
+            focus={opened.focus}
             steps={steps}
             laps={laps}
             serverErrors={server.errors}

@@ -9,6 +9,8 @@ import SwiftUI
 struct EditScreen: View {
     let ref: TopicLinkRef
     let entryId: UUID
+    /// `?times=1`: open "Edit all times…" as soon as it is offered.
+    var editTimes = false
     @Environment(AppEnvironment.self) private var environment
     @State private var load = Load.loading
 
@@ -35,7 +37,7 @@ struct EditScreen: View {
                 .qrPaperBackground()
                 .navigationTitle("Edit entry")
         case .ready(let model, let row, let store, let actions):
-            EditView(model: model, row: row, actions: actions)
+            EditView(model: model, row: row, actions: actions, opensTimes: editTimes)
                 // The topic's local runs: Resume run's A15 rule, and OQ-14 (content-display.md
                 // §3.2): an entry whose run is open or finishing here isn't shown as an entry, so
                 // the route goes to the run (a Resume tapped here lands there too, "Resuming…").
@@ -58,6 +60,7 @@ struct EditScreen: View {
                             if let latest = entries.first(where: { $0.entry.id == entryId }) {
                                 model.entryChanged(latest.entry)
                                 actions.entryChanged(latest)
+                                if !latest.isLocalOnly { model.entrySynced() }
                             }
                         }
                     } catch {}
@@ -178,9 +181,12 @@ struct EditView: View {
     @Bindable var model: EditModel
     let row: EntriesModel.Row
     let actions: EntryActionsModel
+    /// Opens "Edit all times…" once, when it is first offered (the run may still be syncing).
+    var opensTimes = false
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingLeave = false
+    @State private var openedTimes = false
 
     var body: some View {
         FormView(model: model.form) {
@@ -190,9 +196,21 @@ struct EditView: View {
             EntryTimingSection(
                 timing: actions.timing(over: model.entry), stepLabels: stepLabels, lapTypes: model.timerLapTypes,
                 onEdit: editTimes,
+                onEditEnd: editTimes.map { _ in { (i: Int) in model.openTimingEditor(focus: .segmentEnd(i)) } },
                 showsStatus: true, editUnavailable: model.timingEditUnavailable, actions: actions, showsResume: true)
             EntryDetailsSection(model: model, idPrefix: "edit")
             deleteSection
+        }
+        // `?times=1` (the entries list's "Edit times", the stop toast's "Adjust times"): the sheet
+        // opens once Edit all times… is offered, which for a run that has just stopped is when it
+        // syncs; never over a queued remove, whichever of this and the screen's hold is seen first.
+        .onChange(
+            of: model.entry.timing != nil && model.timingEditUnavailable == nil && !actions.holdsEditTimes,
+            initial: true
+        ) { _, offered in
+            guard opensTimes, offered, !openedTimes else { return }
+            openedTimes = true
+            model.openTimingEditor()
         }
         .sheet(
             isPresented: Binding(
