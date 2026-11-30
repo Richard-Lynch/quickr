@@ -30,6 +30,7 @@ result.
 | `entry-summary-vectors.json`   | `backend/tests/test_entry_summary_vectors.py` (`services/summary.py`)                             | pytest drift check; vitest `entrySummary.vectors.test.ts` (F4-SUMMARYLINE); Swift `EntrySummaryVectorTests` (I4-SUMMARYLINE)                  |
 | `timer-expr-vectors.json`      | `backend/tests/test_timer_expr_vectors.py` (`services/timer_expr.py`)                             | pytest drift check; vitest `timerExpr.vectors.test.ts` (F1-BUILDER); Swift `TimerExprVectorTests` (I1-CORE)                                   |
 | `appearance-vectors.json`      | `backend/tests/test_appearance_vectors.py` (`services/appearance.py`)                             | pytest drift check; vitest `appearance.test.ts`; Swift `TopicThemeTests` (palette, icons, tags)                                               |
+| `theme-vectors.json`           | `scripts/gen-themes.py` from `shared/themes.json` (`make themes`, not `make vectors`)             | `gen-themes.py --check` (CI `frontend` job); vitest `themes.test.ts`; Swift `ThemeCatalogTests`                                               |
 | `api/*.json`                   | `backend/tests/test_api_fixtures.py` (the app, via ASGI)                                          | pytest drift check; Swift `QuickrData` decoding tests (M1)                                                                                    |
 
 ## Drift checks
@@ -699,6 +700,14 @@ against. Generator version 3.
   `unicodeScalars` in Swift and code points in TypeScript). The list holds every case of
   §2.5 plus the edges §2 leaves open (error precedence, the bound on a negative duration,
   sub-ms checks, which whitespace and letters count).
+
+## `theme-vectors.json`
+
+- `meta`: `default` (the default theme's id), `retired` (a removed id → its replacement) and
+  `tokens` (the 12 theme tokens, in `index.css` order).
+- `themes[]`: in picker order, `id`, `name`, `blurb`, and `light` and `dark` maps of all 12
+  tokens, with the derived ones (`sunken`, `ink-soft`, `line-strong`) resolved
+  (docs/specs/themes.md §2.2). Edit `shared/themes.json`, never this file.
 
 ## `appearance-vectors.json`
 

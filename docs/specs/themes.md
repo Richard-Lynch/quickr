@@ -1,6 +1,6 @@
 # Spec: app themes and app icons (trackR, #339)
 
-**Status:** draft (revision 2, 2026-11-30, after a Codex review). **Issue:** #339 (rename to trackR, new palette, new icon), with the #294 addendum ("bigger, chunkier UX": bolder colours that still pass WCAG AA). **Applies to:** the iOS app (app, widgets, Live Activity), the PWA, and the shared build tooling. **No server, API, MCP or `api_level` change.** **Companion specs:** [appearance.md](appearance.md) (the per-topic colours, which this spec leaves unchanged), [client-versions.md](client-versions.md) (the `shared/` file pattern this spec follows).
+**Status:** accepted (revision 3, 2026-11-30: the user's decisions in §8). **Issue:** #339 (rename to trackR, new palette, new icon), with the #294 addendum ("bigger, chunkier UX": bolder colours that still pass WCAG AA). **Applies to:** the iOS app (app, widgets, Live Activity), the PWA, and the shared build tooling. **No server, API, MCP or `api_level` change.** **Companion specs:** [appearance.md](appearance.md) (the per-topic colours, which this spec leaves unchanged), [client-versions.md](client-versions.md) (the `shared/` file pattern this spec follows).
 
 **Normative language.** **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow RFC 2119. **[ios]**, **[pwa]** and **[tools]** mark who implements a rule.
 
@@ -194,7 +194,8 @@ The **test** is `frontend/src/lib/themes.test.ts` (vitest, runs in `make check` 
 
 ### 2.5 Freshness in CI
 
-- `ci.yml`, `frontend` job: a step `python3 scripts/gen-themes.py --check` before `pnpm test`. `make check-frontend` runs the same command.
+- `ci.yml`, `frontend` job: a step running `python3 scripts/gen-themes.py --check` and the generator's own tests (`python3 -m unittest discover -s scripts -p 'test_*.py'`) before `pnpm format:check`. `make check-themes` runs the same two commands, and `make check-frontend` runs it. `--check` exits 1 for stale outputs and 2 for an invalid source, so the two failures read differently.
+- The generated TS and CSS are in `frontend/.prettierignore` (kept byte for byte, like `src/client`), and the generated Swift starts with `// swift-format-ignore-file`, so neither formatter fights the generator.
 - `ios.yml:58`: the path regex's `shared/fixtures/` widens to `shared/` and gains `scripts/`, so a theme or icon edit runs the iOS gate.
 - iOS: `ThemeCatalogTests` (host, `QuickrDesignTests`) checks `ThemeColors.xcassets` against `theme-vectors.json` (every theme, token and mode, and no extra folders or sets), reusing `TokenDriftTests.colorSet(_:in:)`. `TokenDriftTests` changes **in T0** to compare only the 14 shared tokens (a fixed list in the test): for each of them the catalogue matches `index.css`, light and dark, and the test ignores theme tokens in either file. So it passes before TI and TW, after either, and after both. TI then tightens it: `Colors.xcassets` holds exactly the 14.
 
@@ -449,7 +450,7 @@ Arrows inside a lane are lane order: IA has no data dependency on TW, only on th
 **T0 themes-data** (tools lane; no simulator)
 
 - Accept: `shared/themes.json` holds the user's list (or all 20 candidates until the list arrives; then a follow-up edit). `make themes` writes every §2.3 output and **replaces** `ThemeColors.xcassets` wholesale (removing a theme removes its folder). `--check` passes on a clean tree; it fails naming the file after a hand edit to a **generated** file, and after a valid edit to `themes.json` that isn't regenerated (a changed hex); an **invalid** edit fails validation instead, with its own message. Each of the three cases is a test (`scripts/test_gen_themes.py`, stdlib `unittest`, run by `make check-frontend` and the CI step). The generator refuses a source that breaks a §2.1 rule or a §2.4 pair, naming theme, mode, pair and ratio. A self-check in the generator (run by `make themes` and `--check`) feeds it today's nine `index.css` values and asserts the derived `sunken`, `ink-soft` and `line-strong` land within 6/255 per channel of today's.
-- Tests: `themes.test.ts` (fixture ↔ `THEMES`, every §2.4 pair, default present, ids valid); `ThemeCatalogTests` (catalogue ↔ fixture) via `swift test --filter ThemeCatalogTests`. T0 deepens `ok` and `warn` (OQ-6) in the same PR, so every §2.4 row, shared colours included, is real from the start. If the user declines OQ-6, those two rows use 3.0 (UI-component contrast) with a comment pointing at OQ-6.
+- Tests: `themes.test.ts` (fixture ↔ `THEMES`, every §2.4 pair, default present, ids valid); `ThemeCatalogTests` (catalogue ↔ fixture) via `swift test --filter ThemeCatalogTests`. T0 deepens `ok` and `warn` (OQ-6) in the same PR, so every §2.4 row, shared colours included, is real from the start.
 - Done: generated files committed; nothing consumes them yet, so the apps look the same apart from the deepened `ok` and `warn`.
 - Evidence: `make themes` and `--check` output; the test counts.
 
@@ -485,19 +486,21 @@ Arrows inside a lane are lane order: IA has no data dependency on TW, only on th
 
 ---
 
-## 8. Open questions (each with a recommendation)
+## 8. Decided (2026-11-30)
 
-1. **Which themes ship?** Pending the user's pick of at least 12 more besides Cobalt. _Recommendation:_ the spec doesn't depend on the count; T0 lands whatever list the user gives, in the user's order, with Cobalt first.
-2. **Which icons ship?** Pending (at least 10, Tally default). _Recommendation:_ as with themes; drop any candidate that can't be outlined cleanly or loses its shape at 60 px.
-3. **Should the icon colour follow the theme?** _Recommendation:_ no. Every theme × icon pairing would need its own pre-rendered set (13 × 10 × 3 PNGs), and iOS can't recolour an icon at runtime. Each icon has fixed colours (Cobalt by default); a few colour variants of Tally can be listed as separate icons if the user wants them.
-4. **Sync the theme across devices?** _Recommendation:_ no, per device. It needs a server field, an API change and a merge rule, for a cosmetic setting; the iPhone and the PWA may well want different looks.
-5. **Icon picker on the PWA?** _Recommendation:_ none. The installed icon can't change (§5.2) and a favicon-only picker would mislead. The PWA ships Tally in Cobalt.
-6. **Deepen the shared light `ok` (`#2f7d4f` → `#2e794d`) and `warn` (`#a86a12` → `#965e10`)?** `warn` fails AA today (3.86:1), and `ok` drops just under 4.5 on most new papers. _Recommendation:_ yes, in T0 (both `index.css` and `Colors.xcassets`, one commit). Topic green and amber don't change.
-7. **Accents close to a state colour** (Signal, Crimson and Terracotta near `danger`; Ochre, Signal and Desert near `warn`; Pine near `ok`): Stop (danger) sits next to the primary (accent) in the run controls. _Recommendation:_ allow them. Semantic buttons keep their labels and icons, so colour isn't the only cue. If the user dislikes a pairing, drop that theme rather than add per-theme state colours (the schema's `overrides` covers only derived tokens).
-8. **Live Activity on a theme change.** _Recommendation:_ re-post the current content locally so it repaints at once (§3.4); otherwise it waits for the next update.
-9. **Existing users' default.** Everyone on the update sees Cobalt instead of orange. _Recommendation:_ yes; Cobalt is the new brand, and Signal (the orange deepened to pass AA) is one tap away. No migration code.
-10. **Controls and Siri snippets.** _Recommendation:_ leave them system-tinted in this pass; theming them is a separate small WP if wanted.
-11. **Icon Composer (`.icon`, iOS 26 layered icons).** _Recommendation:_ stay with PNG app icon sets for now: they're scriptable from SVG, support alternates, and iOS 26 applies its own treatment to them.
+The user's decisions on the open questions of revision 2 (earlier sections cite them as OQ-1 to OQ-11). The recommendations stand as the defaults; the user may still override any of them.
+
+1. **Themes:** 19 ship: every candidate except Ochre, in the candidates' order, Cobalt first and the default (`shared/themes.json`). Signal's blurb became "The original orange, deepened to pass AA." (the candidate's "Today's orange" would be wrong once Cobalt is the default).
+2. **Icons:** not final. Kept so far: Tally (default), Lap ring, Tally slanted, t with speed lines, Habit grid, tR monogram, Target and Progress rings. The final list comes before IA starts.
+3. **Icon colour doesn't follow the theme.** Each icon has fixed colours (Cobalt by default); colour variants, if wanted, are separate icons.
+4. **The theme is per device.** No server sync.
+5. **No icon picker on the PWA.** It ships Tally in Cobalt.
+6. **Shared light `ok` and `warn` are deepened** to `#2e794d` and `#965e10` (from `#2f7d4f` and `#a86a12`), in T0, in `index.css` and `Colors.xcassets` together. Topic green and amber don't change.
+7. **All 19 themes stay, including those near a state colour** (Signal, Crimson and Terracotta near `danger`; Signal and Desert near `warn`; Pine near `ok`). Semantic buttons keep their labels and icons.
+8. **The Live Activity is re-posted locally on a theme change** (§3.4); otherwise it repaints at the next update.
+9. **Existing users get Cobalt on update**, with no migration code.
+10. **Controls and Siri snippets stay system-tinted** in this pass.
+11. **App icons stay PNG app icon sets**, not Icon Composer `.icon` files.
 
 ## 9. Not in scope
 
