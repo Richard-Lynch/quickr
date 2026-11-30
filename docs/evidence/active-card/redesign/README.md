@@ -39,3 +39,17 @@ All three are 56 px tall. At large text they stack at 276 px wide each.
 | iOS targeted UI (`ActiveCardUITests`, `HomeTests`, `TileUITests`, `RunUITests`), own clone | `../xcresults/redesign-targeted-ui.*.json`      | 38 / 38 passed          | 48.67 / 14.89       |
 | iOS mutation: running Lap weight 3 → 2, `testTheButtonRowFollowsTheRunState`               | `../xcresults/redesign-mutation-weights.*.json` | 1 failed (caught)       | 8.13 / 26.62        |
 | PWA mutation: running `grow-3` → `grow-2`                                                  | vitest `ActiveTopicCard.test.tsx`               | 1 of 25 failed (caught) | n/a                 |
+
+### After the Codex fixes and the rebase on main c22dbc6b
+
+All runs on my own clone, `xcresults/redesign-<run>.*.json`:
+
+- `after-targeted-5`, before the rebase (`ActiveCardUITests`, `HomeTests`, `TileUITests`,
+  `RunUITests`): 37 / 38. The one failure was the VoiceOver-order assertion matching the wrong
+  element. It was fixed in the assertion: the order was already summary, Lap, Stop, Pause, "…".
+- `rebased-targeted` (`ActiveCardUITests`, `TileUITests`, `RunUITests`): 27 / 29.
+  `ActiveCardUITests` passed 6 / 6. The two failures:
+  - `TileUITests.testResumingCardHasNoControlsUntilTheAck` fails at the debug pull, before it
+    reaches the card. It fails on main's code too (`main-baseline`): issue #355.
+  - `RunUITests.testLapEarlierSheetAppearances` fails on a context-menu tap in the run screen.
+    It passed 3 / 3 iterations on this branch (`lapearlier-x3`), and on main.
