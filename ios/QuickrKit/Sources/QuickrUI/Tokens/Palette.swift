@@ -1,12 +1,20 @@
 #if os(iOS)
 import SwiftUI
 
-/// The "field notebook" colour tokens from `frontend/src/index.css`, as asset-catalog colours
-/// (`Resources/Colors.xcassets`) with light and dark appearances.
+/// The colour tokens: the 12 theme tokens of the current app theme (`ThemeColors.xcassets`,
+/// themes.md §3) and the 14 shared ones (`Colors.xcassets`), each with light and dark appearances.
 ///
 /// Use them anywhere a `Color` or `ShapeStyle` goes: `.foregroundStyle(.qr.ink)`,
 /// `.background(Color.qr.paper)`.
 public struct QuickrPalette: Sendable {
+    /// The theme to draw; nil follows ``ThemeRuntime/shared`` (and re-renders on a change).
+    public let theme: ThemeInfo?
+
+    /// `theme` draws a theme that isn't current (the theme picker's previews); `.qr` follows the runtime.
+    public init(theme: ThemeInfo? = nil) {
+        self.theme = theme
+    }
+
     public var paper: Color { token("paper") }
     public var surface: Color { token("surface") }
     public var sunken: Color { token("sunken") }
@@ -43,7 +51,7 @@ public struct QuickrPalette: Sendable {
 
     /// A token by its CSS name (without `--color-`).
     public func token(_ name: String) -> Color {
-        Color(name, bundle: .module)
+        ThemeTokens.color(name, theme: theme ?? ThemeRuntime.shared.current)
     }
 }
 

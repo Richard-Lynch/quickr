@@ -27,7 +27,7 @@ public struct TopicChrome: Sendable, Hashable {
     /// accent-strong when pressed on the default theme; a palette colour has no strong shade, so
     /// pressed dims its `tint`.
     public func primaryFill(pressed: Bool = false) -> Color {
-        guard theme.isTinted else { return Self.token(pressed ? "accent-strong" : "accent") }
+        guard theme.isTinted else { return token(pressed ? "accent-strong" : "accent") }
         return pressed ? theme.tint.opacity(0.85) : theme.tint
     }
 
@@ -39,11 +39,11 @@ public struct TopicChrome: Sendable, Hashable {
 
     /// Text and icons on ``softFill``: the accent-strong as before themes; `ink` on a palette
     /// colour's wash (§4.3: text on `tintSoft` is `ink`/`inkSoft`).
-    public var onSoft: Color { Self.token(theme.isTinted ? "ink" : "accent-strong") }
+    public var onSoft: Color { token(theme.isTinted ? "ink" : "accent-strong") }
 
     /// The glyph before a topic's name: its emoji, or its initial when it has a colour (§4.3).
     public var glyph: TopicGlyph? { theme.glyph(fallbackInitial: theme.isTinted) }
 
-    /// A `Colors.xcassets` token (`QuickrPalette`'s, which is iOS-only).
-    static func token(_ name: String) -> Color { Color(name, bundle: .module) }
+    /// A token of the theme's app theme (`QuickrPalette`'s, which is iOS-only).
+    func token(_ name: String) -> Color { ThemeTokens.color(name, theme: theme.appTheme) }
 }

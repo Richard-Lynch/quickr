@@ -1,3 +1,4 @@
+import QuickrUI
 import SwiftUI
 
 @main
@@ -16,6 +17,11 @@ struct QuickRApp: App {
     init() {
         #if DEBUG || QUICKR_PERF
         PerfProbe.mark("App.init")
+        #endif
+        // The app theme, before the first scene renders (themes.md §3.3).
+        ThemeRuntime.shared.load(from: AppGroup.defaults)
+        #if DEBUG
+        ThemeLaunch.apply()
         #endif
         #if DEBUG
         let environment =

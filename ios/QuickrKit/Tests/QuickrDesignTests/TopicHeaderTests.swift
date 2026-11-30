@@ -56,7 +56,7 @@ import Testing
         #expect(header.glyph == .emoji("💧"))
         #expect(header.tags == ["Health", "daily", "Gym"])
         #expect(header.showsRule)
-        #expect(header.theme == TopicTheme(appearance: appearance, name: "Water"))
+        #expect(header.theme == TopicTheme(appearance: appearance, name: "Water", appTheme: header.theme.appTheme))
         #expect(header.theme.tint != TopicTheme.default.tint)
     }
 
@@ -74,9 +74,11 @@ import Testing
         let emoji = try #require(TopicHeaderContent.make(appearance: .init(icon: .emoji("🚬")), name: "Smoking"))
         #expect(emoji.glyph == .emoji("🚬"))
         #expect(!emoji.showsRule)
-        #expect(emoji.theme.tint == TopicTheme.default.tint)
-        #expect(emoji.theme.tintSoft == TopicTheme.default.tintSoft)
-        #expect(emoji.theme.onTint == TopicTheme.default.onTint)
+        // The accent tokens of the app theme it was built with (a host test may switch the runtime's).
+        let accent = TopicTheme(appearance: nil, name: "", appTheme: emoji.theme.appTheme)
+        #expect(emoji.theme.tint == accent.tint)
+        #expect(emoji.theme.tintSoft == accent.tintSoft)
+        #expect(emoji.theme.onTint == accent.onTint)
 
         let tags = try #require(TopicHeaderContent.make(appearance: .init(tags: ["Gym"]), name: "Lifting"))
         #expect(tags.glyph == nil)
