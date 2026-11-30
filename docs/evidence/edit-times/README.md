@@ -109,3 +109,7 @@ api_level change.
   - **P2** (acting before the outbox loaded): **fixed.** The page keeps its spinner while the
     entry failed and the outbox hasn't loaded, and refetches when this run's queued events clear.
     `TimingSection`'s auto-open waits for `loaded`.
+- Round 3: `reviews/codex-r3.md`. One finding: if this run's queued stop cleared while the first
+  entry fetch was still in flight, a pre-sync 404 could stand. **Fixed:** the page refetches
+  whenever this run's queued events clear, whatever the query state (`refetch` replaces an
+  in-flight fetch).

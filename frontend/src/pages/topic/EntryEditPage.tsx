@@ -68,12 +68,14 @@ export function EntryEditPage() {
   const runSyncing = items.some(
     (i) => isRunEvent(i) && i.status === 'pending' && i.payload.run_id === entryId.toLowerCase(),
   );
-  const { refetch, isError: entryFailed } = entry;
+  // When they clear, the entry is fetched again, whatever the first fetch is doing: one still
+  // in flight may answer from before the sync (`refetch` replaces it).
+  const { refetch } = entry;
   const wasSyncing = useRef(false);
   useEffect(() => {
-    if (wasSyncing.current && !runSyncing && entryFailed) void refetch();
+    if (wasSyncing.current && !runSyncing) void refetch();
     wasSyncing.current = runSyncing;
-  }, [runSyncing, entryFailed, refetch]);
+  }, [runSyncing, refetch]);
 
   const version = useMemo(
     () => versions.data?.find((v) => v.version === entry.data?.version),
