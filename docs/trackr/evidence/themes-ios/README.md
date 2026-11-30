@@ -16,4 +16,7 @@ Simulator: a clone of `quickR iOS-26-0` (iPhone 17, iOS 26.0), Debug build of th
 - `run-{cobalt,pine,signal}-{light,dark}.png`
 - `widgets-home-pine-{light,dark}.png`, `widgets-la-pine-{light,dark}.png`: the in-app widget and Live Activity gallery in Pine.
 
-Real widgets and a real Live Activity under a stored theme are TU's evidence (§7.3 TU).
+## The widget extension
+
+- `widget-extension-home.png`: a **real** Home Screen widget, rendered by the widget extension (`MediaCaptureUITests.testLogFromAWidget`, which passed). It's drawn in Cobalt: the ✓ chip is blue (sampled at about `#3759e1`, after the system's widget treatment) and the background is cool paper. The extension's `Colors.xcassets` no longer has `accent` or `paper`, so these colours could only come from the namespaced `cobalt/…` sets. That proves the namespaced names resolve out of process.
+- Nothing stores a theme yet (the picker is TU's), so the extension renders the default. A non-default stored theme in a real widget and a real Live Activity are TU's evidence (§7.3 TU).

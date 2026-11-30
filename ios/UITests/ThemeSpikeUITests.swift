@@ -6,7 +6,10 @@ import XCTest
 /// `shared/fixtures/theme-vectors.json`, ±3 per channel. Light and dark.
 final class ThemeSpikeUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
-    override func tearDown() { XCUIDevice.shared.appearance = .light }
+    // Light again once the class is done. Not after each test: flipping the appearance while the
+    // previous app instance was still up made the next launch drop a tap (the light run after the
+    // dark one failed with "Count 1"; alone it passed).
+    override class func tearDown() { XCUIDevice.shared.appearance = .light }
 
     @MainActor func testThemeChangeRepaintsInPlaceLight() throws { try run(.light, mode: "light") }
     @MainActor func testThemeChangeRepaintsInPlaceDark() throws { try run(.dark, mode: "dark") }
