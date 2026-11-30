@@ -73,9 +73,9 @@ final class IntentSpikeTests: XCTestCase {
         if shortcuts.buttons["BackButton"].exists { shortcuts.buttons["BackButton"].tap() }
         sleep(2)
         attachTree(shortcuts, "library")
-        let app = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'quickR'")).firstMatch
+        let app = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'trackR'")).firstMatch
         guard app.waitForExistence(timeout: 10) else {
-            note("no quickR entry in the library")
+            note("no trackR entry in the library")
             return
         }
         app.tap()
@@ -145,8 +145,8 @@ final class IntentSpikeTests: XCTestCase {
         shortcuts.launch()
         sleep(3)
         if shortcuts.buttons["BackButton"].exists { shortcuts.buttons["BackButton"].tap() }
-        let quickr = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'quickR'")).firstMatch
-        guard quickr.waitForExistence(timeout: 10) else { throw XCTSkip("inconclusive: no quickR in the library (nothing was logged, so nothing is claimed)") }
+        let quickr = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'trackR'")).firstMatch
+        guard quickr.waitForExistence(timeout: 10) else { throw XCTSkip("inconclusive: no trackR in the library (nothing was logged, so nothing is claimed)") }
         quickr.tap()
         // Shortcuts expands "Log <topic>" into one tile per topic; the Log group comes first.
         let tile = shortcuts.descendants(matching: .any).matching(NSPredicate(format: "label == 'Workout'")).firstMatch

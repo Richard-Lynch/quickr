@@ -5,7 +5,7 @@ import Foundation
 public enum SyncPillState: Sendable, Hashable {
     /// All is well: no pill (as in the PWA).
     case hidden
-    /// "This address now points to a different quickR server" (sync-protocol.md §8.3).
+    /// "This address now points to a different trackR server" (sync-protocol.md §8.3).
     case differentServer
     /// Items failed and need the user (Retry, Fix or Discard).
     case failed(count: Int)

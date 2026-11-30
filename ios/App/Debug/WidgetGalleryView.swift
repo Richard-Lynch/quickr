@@ -11,7 +11,7 @@ import WidgetKit
 /// and an emoji (appearance.md §6.5, §6.6); the others the default theme. "tinted" approximates the system's one-colour modes (Home Screen
 /// tinted, Lock Screen): the accented style on a dark tinted plate, desaturated; the system's own
 /// rendering is checked on a device (M4-DEV). "outdated" shows them while this build is too old for
-/// the server ("Update quickR", client-versions.md §4.1).
+/// the server ("Update trackR", client-versions.md §4.1).
 struct WidgetGalleryView: View {
     enum Page: String { case home, lock, la }
 

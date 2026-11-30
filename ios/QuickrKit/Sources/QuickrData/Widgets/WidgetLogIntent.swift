@@ -61,7 +61,7 @@ enum WidgetLogging {
 
         var description: String {
             switch self {
-            case .stale: "This widget was for another quickR server. It's refreshing: try again in a moment."
+            case .stale: "This widget was for another trackR server. It's refreshing: try again in a moment."
             }
         }
 
@@ -109,16 +109,16 @@ enum WidgetLogging {
         switch QuickLog(questions: current.questions) {
         case .chips(let question, _)?:
             guard let option, let value = option.value else {
-                return "\(current.name) has no answer to repeat yet: log it in quickR first."
+                return "\(current.name) has no answer to repeat yet: log it in trackR first."
             }
             answers = [question.key: .string(value)]
         case .number(let question)?:
-            guard let number else { return "Log \(current.name) in quickR first." }
+            guard let number else { return "Log \(current.name) in trackR first." }
             answers = [question.key: IntentText.answer(number, for: question)]
         case .single?:
             answers = [:]
         case nil:
-            return "\(current.name) has more than one question: log it in quickR."
+            return "\(current.name) has more than one question: log it in trackR."
         }
         let logged = try await IntentLogging.log(topicId: current.id, answers: answers, in: pinned)
         return logged.saying("Logged \(IntentText.summary(logged.answers, topic: logged.topic)).")

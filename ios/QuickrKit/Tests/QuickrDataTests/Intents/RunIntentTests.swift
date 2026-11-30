@@ -187,7 +187,7 @@ import Testing
         let result = try await writes.perform(RunIntentRequest(action: .stop, topicId: h.topic.id, origin: .siri))
         let expected11: RunIntentOutcome = .savedNeedsDetails(topic: "Mood", ms: 462_000)
         #expect(result.outcome == expected11)
-        #expect(result.outcome.shownText == "Saved 7:42. Open quickR to add details.")
+        #expect(result.outcome.shownText == "Saved 7:42. Open trackR to add details.")
     }
 
     /// The app's rule (`RunActions.stop`): optional questions still open the answers form, so the
@@ -216,7 +216,7 @@ import Testing
         let stop = try await writes.perform(RunIntentRequest(action: .stop, topicId: h.topic.id, origin: .siri))
         let expected12: RunIntentOutcome = .notRunning(topic: "Mood", finishing: true)
         #expect(stop.outcome == expected12)
-        #expect(stop.outcome.shownText == "Mood is already stopped. Open quickR to add details.")
+        #expect(stop.outcome.shownText == "Mood is already stopped. Open trackR to add details.")
 
         let again = try await writes.perform(Self.auto(h.topic.id))
         let expected13: RunIntentOutcome = .started(topic: "Mood", first: "Shower", waitingDetails: true)
@@ -334,7 +334,7 @@ import Testing
 
     @Test func aLockedPhoneGetsTheFriendlyMessage() {
         let message = RunIntents.message(for: RunActivityTaps.Failure.locked)
-        #expect(message == "Unlock your iPhone to use quickR.")
+        #expect(message == "Unlock your iPhone to use trackR.")
         #expect(RunIntents.message(for: CancellationError()) == nil)
     }
 }

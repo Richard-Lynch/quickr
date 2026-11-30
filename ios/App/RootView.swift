@@ -170,7 +170,7 @@ struct RootView: View {
         .alert(
             "Can’t open that link", isPresented: unopenedLink,
             actions: { Button("OK", role: .cancel) {} },
-            message: { Text("It isn’t a quickR page.") }
+            message: { Text("It isn’t a trackR page.") }
         )
         .alert(
             "Can’t open that here", isPresented: refusedLink,
@@ -216,7 +216,7 @@ struct RootView: View {
         } else {
             // The session couldn't be created (the store's files); `start()` tries again.
             VStack(spacing: 8) {
-                Text("quickR")
+                Text("trackR")
                     .font(.qr(.largeTitle))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("root.title")

@@ -14,7 +14,7 @@ import QuickrCore
 ///   transaction (§5.5); if the fence fails (a swap or reset meanwhile) nothing local is written
 ///   and the pull brings the result. A pull is requested either way (`afterOnlineOnly`).
 /// - **Mismatch.** A 409 `server_mismatch`/`epoch_mismatch`, or headers from another server or
-///   epoch: "quickR is resyncing" and a coordinator run (§5.6).
+///   epoch: "trackR is resyncing" and a coordinator run (§5.6).
 public struct TopicWrites: Sendable {
     /// What a write needs from the bound store, captured before it is sent.
     public struct Scope: Sendable, Hashable {
@@ -38,7 +38,7 @@ public struct TopicWrites: Sendable {
         /// No identity for the bound store yet (it hasn't synced), or it couldn't be read: nothing
         /// was sent.
         case notReady
-        /// Another server or epoch answered, or refused the preconditions: "quickR is resyncing".
+        /// Another server or epoch answered, or refused the preconditions: "trackR is resyncing".
         case resyncing
         /// The server refused it (422 validation, 409 slug taken or not archived, 400…), with its
         /// Problem when it sent one from the expected server.

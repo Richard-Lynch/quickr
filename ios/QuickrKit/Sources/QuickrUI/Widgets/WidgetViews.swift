@@ -52,7 +52,7 @@ public struct WidgetStyle: Sendable, Hashable {
 // MARK: - One topic
 
 /// The per-topic quick-log widget: name, due pill, the "Last …" line, "queued" while this device's
-/// logs wait to sync, "Update quickR" while this build is too old for the server
+/// logs wait to sync, "Update trackR" while this build is too old for the server
 /// (client-versions.md §4.1), and the quick-log (chips, or "✓ last" for a number). Chips and ✓ open
 /// the record screen for now; INTENTS makes them log in place.
 public struct TopicWidgetView: View {
@@ -86,7 +86,7 @@ public struct TopicWidgetView: View {
                 default: home(topic)
                 }
             } else {
-                Text(style.family == .accessoryInline ? "quickR: choose a topic" : "Choose a topic")
+                Text(style.family == .accessoryInline ? "trackR: choose a topic" : "Choose a topic")
                     .font(.qr(.callout))
                     .foregroundStyle(.qr.muted)
             }
@@ -662,13 +662,13 @@ public struct RunAlertLine: View {
     }
 }
 
-/// "Update quickR": this build is too old for the server (client-versions.md §4.1). Taps are
+/// "Update trackR": this build is too old for the server (client-versions.md §4.1). Taps are
 /// still kept on the iPhone; they sync once quickR is updated. Shown by the Home Screen families
 /// and, as a plain line, the topic widget's Lock Screen rectangle. The circular and inline
 /// families and the due list's rectangle have no line to spare: they show their usual content,
 /// and a tap still saves (the result text says to update).
 struct UpdateMark: View {
-    static let text = "Update quickR"
+    static let text = "Update trackR"
 
     var body: some View {
         Label {
@@ -680,7 +680,7 @@ struct UpdateMark: View {
         .foregroundStyle(.qr.warn)
         .labelStyle(.titleAndIcon)
         .lineLimit(1)
-        .accessibilityLabel("Update quickR to sync")
+        .accessibilityLabel("Update trackR to sync")
     }
 }
 
