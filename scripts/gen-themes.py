@@ -183,7 +183,7 @@ def validate(doc: object) -> dict:
         where = f"{SOURCE}: themes[{i}]"
         keys(where, theme, {"id", "name", "blurb", "light", "dark"})
         tid = theme["id"]
-        if not isinstance(tid, str) or not ID.match(tid):
+        if not isinstance(tid, str) or not ID.fullmatch(tid):
             raise SourceError(f"{where}: id {tid!r} must match {ID.pattern}")
         if tid in ids:
             raise SourceError(f"{where}: duplicate id {tid!r}")
@@ -191,8 +191,8 @@ def validate(doc: object) -> dict:
         where = f"{SOURCE}: {tid}"
         for field, limit in (("name", MAX_NAME), ("blurb", MAX_BLURB)):
             value = theme[field]
-            if not isinstance(value, str) or not value.strip() or len(value) > limit:
-                raise SourceError(f"{where}: {field} must be 1 to {limit} characters")
+            if not isinstance(value, str) or not value.strip() or len(value) > limit or not value.isprintable():
+                raise SourceError(f"{where}: {field} must be 1 to {limit} printable characters")
         for mode in MODES:
             roles = keys(
                 f"{where}.{mode}", theme[mode], set(ROLES), frozenset({"overrides"})
@@ -207,7 +207,7 @@ def validate(doc: object) -> dict:
                 )
                 values += list(overrides.items())
             for role, value in values:
-                if not isinstance(value, str) or not HEX.match(value):
+                if not isinstance(value, str) or not HEX.fullmatch(value):
                     raise SourceError(
                         f"{where}.{mode}.{role}: {value!r} is not a lowercase #rrggbb colour"
                     )
@@ -217,7 +217,7 @@ def validate(doc: object) -> dict:
     if not isinstance(retired, dict):
         raise SourceError(f"{SOURCE}: retired must be an object")
     for old, new in retired.items():
-        if not ID.match(old):
+        if not isinstance(old, str) or not ID.fullmatch(old):
             raise SourceError(f"{SOURCE}: retired id {old!r} must match {ID.pattern}")
         if old in ids:
             raise SourceError(f"{SOURCE}: retired id {old!r} is still a theme")

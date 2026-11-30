@@ -121,8 +121,8 @@ class GenThemesTests(unittest.TestCase):
         case("default 'nope' is not a theme", lambda d: d.update(default="nope"))
         case("duplicate id 'cobalt'", lambda d: d["themes"][1].update(id="cobalt"))
         case("must match", lambda d: d["themes"][0].update(id="Cobalt"))
-        case("name must be 1 to 16", lambda d: d["themes"][0].update(name="x" * 17))
-        case("blurb must be 1 to 60", lambda d: d["themes"][0].update(blurb=""))
+        case("name must be 1 to 16 printable", lambda d: d["themes"][0].update(name="x" * 17))
+        case("blurb must be 1 to 60 printable", lambda d: d["themes"][0].update(blurb=""))
         case("missing soft", lambda d: d["themes"][0]["dark"].pop("soft"))
         case(
             "unknown key accent",
@@ -134,6 +134,11 @@ class GenThemesTests(unittest.TestCase):
         )
         case("points at 'gone'", lambda d: d.update(retired={"old": "gone"}))
         case("themes must be a non-empty list", lambda d: d.update(themes=[]))
+        case("must match", lambda d: d["themes"][0].update(id="pine\n"))
+        case("is not a lowercase #rrggbb colour", lambda d: d["themes"][0]["light"].update(paper="#eef0f3\n"))
+        case("name must be 1 to 16 printable", lambda d: d["themes"][0].update(name="Co\nbalt"))
+        case("blurb must be 1 to 60 printable", lambda d: d["themes"][0].update(blurb="Blue\u0007"))
+        case("retired id 'old\\n' must match", lambda d: d.update(retired={"old\n": "cobalt"}))
         for text, message in cases:
             with self.subTest(message):
                 self.assert_refused(json.loads(text), message)
