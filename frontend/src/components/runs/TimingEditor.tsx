@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { StepInput as Step, Timing, TimingEdit } from '../../client';
 import { lapLabel } from '../../lib/runs/fold';
@@ -8,12 +8,17 @@ import { Button, IconButton } from '../ui/Button';
 import { Banner } from '../ui/Card';
 import { Checkbox, Field, Input, Select } from '../ui/Field';
 import { Icon } from '../ui/Icon';
+import { cn } from '../ui/cn';
+import { stepLabel } from './AdjustTimeSheet';
 import {
   checkTimingDraft,
   draftFromTiming,
   localTimeNote,
+  NUDGE_STEPS,
+  nudgeTarget,
   withNewPause,
   withNewSegment,
+  withNudge,
   withSegmentStep,
   type FieldErrors,
   type TimingDraft,
@@ -41,13 +46,19 @@ interface Props {
   stale: { onReload: () => void; reloading: boolean } | null;
   onSave: (edit: TimingEdit) => void;
   onCancel: () => void;
+  /**
+   * The time to open at (a lap row's tap, `segments.1.ended_at`): scrolled into view, marked,
+   * and its steppers focused.
+   */
+  focus?: string | undefined;
 }
 
 /**
  * The Edit times form (timers.md §3.8): the start, each segment's step (or lap) and end, the
- * skipped steps and the pauses. Durations update as you type; a save sends the whole
- * `TimingEdit`, checked first with the server's rules. The server's own 422 messages show on
- * the field they name.
+ * skipped steps and the pauses. Every time has steppers under it (−1 min … +1 min) that move it
+ * without typing, clamped so it never crosses its neighbours (`withNudge`). Durations update as
+ * you type or step; a save sends the whole `TimingEdit`, checked first with the server's rules.
+ * The server's own 422 messages show on the field they name.
  */
 export function TimingEditor({
   timing,
@@ -59,6 +70,7 @@ export function TimingEditor({
   stale: staleEntry,
   onSave,
   onCancel,
+  focus,
 }: Props) {
   const [draft, setDraft] = useState<TimingDraft>(() => draftFromTiming(timing));
   const [submitted, setSubmitted] = useState(false);
@@ -80,6 +92,30 @@ export function TimingEditor({
     touch(path);
     setDraft(next);
   };
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    // A frame on: the sheet's showModal (its parent's effect, after this one) takes the focus.
+    const frame = requestAnimationFrame(() => {
+      const group = formRef.current?.querySelector<HTMLElement>(
+        `[data-testid="timing-nudge-${focus}"]`,
+      );
+      if (!group) return;
+      // jsdom has no scrollIntoView.
+      if ('scrollIntoView' in group) group.scrollIntoView({ block: 'center' });
+      group.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
+  const nudger = (path: string, label: string) => (
+    <Nudger
+      path={path}
+      label={label}
+      focused={path === focus}
+      can={(seconds) => nudgeTarget(draft, path, seconds) !== null}
+      onStep={(seconds) => update(path, withNudge(draft, path, seconds))}
+    />
+  );
 
   // Each lap row's label after the save: laps numbered in order through the lap types.
   const rowLabels = draft.segments.map((seg, i) =>
@@ -94,6 +130,7 @@ export function TimingEditor({
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-5"
       aria-label="Edit times"
@@ -141,6 +178,7 @@ export function TimingEditor({
           />
         )}
       </Field>
+      {nudger('started_at', 'Started')}
 
       <section aria-label="Segments" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold text-ink-soft">Segments</h3>
@@ -213,6 +251,7 @@ export function TimingEditor({
                     />
                   )}
                 </Field>
+                {nudger(`segments.${String(i)}.ended_at`, `Segment ${n} ended`)}
                 <IconButton
                   label={`Remove segment ${n}`}
                   size="sm"
@@ -307,6 +346,7 @@ export function TimingEditor({
                     />
                   )}
                 </Field>
+                {nudger(`pauses.${String(i)}.start`, `Pause ${n} started`)}
                 <Field
                   label={`Pause ${n} ended`}
                   error={errorAt(`pauses.${String(i)}.end`)}
@@ -325,6 +365,7 @@ export function TimingEditor({
                     />
                   )}
                 </Field>
+                {nudger(`pauses.${String(i)}.end`, `Pause ${n} ended`)}
                 <IconButton
                   label={`Remove pause ${n}`}
                   size="sm"
@@ -374,5 +415,62 @@ export function TimingEditor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** "−1 min", "−10 s", "+1 s": a stepper's text. */
+const nudgeText = (seconds: number): string => {
+  const n = Math.abs(seconds);
+  return `${seconds < 0 ? '−' : '+'}${n % 60 === 0 ? `${String(n / 60)} min` : `${String(n)} s`}`;
+};
+
+/**
+ * A boundary's steppers: −1 min, −10 s, −1 s, +1 s, +10 s, +1 min, each a button named in full
+ * ("10 seconds earlier") in a group named after the time it moves. A step clamps at the
+ * neighbours; one that can't move the time at all is disabled. `focused` marks the time a lap
+ * row's tap opened the form at.
+ */
+function Nudger({
+  path,
+  label,
+  can,
+  onStep,
+  focused,
+}: {
+  path: string;
+  label: string;
+  focused: boolean;
+  can: (seconds: number) => boolean;
+  onStep: (seconds: number) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={`Move ${label}`}
+      tabIndex={focused ? -1 : undefined}
+      data-focused={focused || undefined}
+      className={cn(
+        '@container col-span-full -mt-1 outline-none',
+        focused && 'rounded-2xl bg-accent-soft p-1.5',
+      )}
+      data-testid={`timing-nudge-${path}`}
+    >
+      {/* One row of six, or two of three where they'd be cut (large text). */}
+      <div className="grid grid-cols-3 gap-1 @min-[19rem]:grid-cols-6">
+        {NUDGE_STEPS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-label={`${label}: ${stepLabel(s)}`}
+            data-testid={`timing-nudge-${path}-${s < 0 ? '-' : '+'}${String(Math.abs(s))}`}
+            disabled={!can(s)}
+            onClick={() => onStep(s)}
+            className="h-11 min-w-0 rounded-full border border-line bg-surface px-1 font-mono text-xs font-semibold whitespace-nowrap text-ink tabular hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {nudgeText(s)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

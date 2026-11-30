@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { errorMessage } from '../../api/errors';
 import { useDeleteEntryWithUndo, useUpdateEntry } from '../../api/mutations';
@@ -26,6 +26,20 @@ export function EntryEditPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const base = `/t/${topic.slug}`;
+  // `?times=1` (the list's "Edit times", the stop toast's "Adjust times") opens the timing
+  // editor once; the parameter is dropped so Back and a reload show the entry.
+  const [params, setParams] = useSearchParams();
+  const [openTimes] = useState(() => params.get('times') === '1');
+  useEffect(() => {
+    if (params.has('times'))
+      setParams(
+        (p) => {
+          p.delete('times');
+          return p;
+        },
+        { replace: true },
+      );
+  }, [params, setParams]);
 
   const entry = useQuery(getEntryOptions({ path: { entry_id: entryId } }));
   const versions = useQuery(listTopicVersionsOptions({ path: { ref: topic.slug } }));
@@ -137,6 +151,7 @@ export function EntryEditPage() {
               versions.data,
               s.version,
             )}
+            openEditor={openTimes}
           />
         ) : null}
 

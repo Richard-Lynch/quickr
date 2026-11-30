@@ -304,3 +304,131 @@ export function timingFieldOf(path: string): FieldPath | null {
   if (path === 'timing') return '';
   return path.startsWith('timing.') ? path.slice('timing.'.length) : null;
 }
+
+/** The steppers under each boundary, in signed seconds (−1 min … +1 min). */
+export const NUDGE_STEPS = [-60, -10, -1, 1, 10, 60] as const;
+
+/** A boundary's field: its originals id and text, by its path (`segments.1.ended_at`). */
+function boundaryField(draft: TimingDraft, path: FieldPath): { id: string; text: string } | null {
+  if (path === 'started_at') return { id: 'started_at', text: draft.started_at };
+  const seg = /^segments\.(\d+)\.ended_at$/.exec(path);
+  if (seg) {
+    const s = draft.segments[Number(seg[1])];
+    return s ? { id: `${s.uid}.ended_at`, text: s.ended_at } : null;
+  }
+  const pause = /^pauses\.(\d+)\.(start|end)$/.exec(path);
+  if (pause) {
+    const p = draft.pauses[Number(pause[1])];
+    const edge = pause[2] === 'start' ? 'start' : 'end';
+    return p ? { id: `${p.uid}.${edge}`, text: p[edge] } : null;
+  }
+  return null;
+}
+
+/**
+ * Where the steppers may move a boundary: its instant now, and the instants it can't cross,
+ * from the same rules `checkTimingDraft` applies (T2: segment ends in order; T3: pauses in
+ * order, inside the run; the 7-day limit; the captured_at bounds). Equal to a neighbour is
+ * allowed, as the server allows it. A neighbour that doesn't parse bounds nothing. Null when the
+ * boundary itself doesn't parse, or nothing is left between its neighbours.
+ */
+export function nudgeRange(
+  draft: TimingDraft,
+  path: FieldPath,
+  now: number = Date.now(),
+): { value: number; lo: number; hi: number } | null {
+  const own = boundaryField(draft, path);
+  if (!own) return null;
+  const value = instantOf(draft, own.id, own.text);
+  if (value === null) return null;
+  const at = (p: FieldPath): number | null => {
+    const f = boundaryField(draft, p);
+    return f ? instantOf(draft, f.id, f.text) : null;
+  };
+  const lows: (number | null)[] = [MIN_INSTANT];
+  const highs: (number | null)[] = [now + MAX_AHEAD_MS];
+  const last = draft.segments.length - 1;
+  const start = at('started_at');
+  const runEnd = last >= 0 ? at(`segments.${String(last)}.ended_at`) : null;
+  const n = draft.pauses.length;
+  const seg = /^segments\.(\d+)\.ended_at$/.exec(path);
+  const pause = /^pauses\.(\d+)\.(start|end)$/.exec(path);
+  if (path === 'started_at') {
+    highs.push(last >= 0 ? at('segments.0.ended_at') : null);
+    if (n > 0) highs.push(at('pauses.0.start'));
+    if (runEnd !== null) lows.push(runEnd - MAX_RUN_MS);
+  } else if (seg) {
+    const i = Number(seg[1]);
+    lows.push(i === 0 ? start : at(`segments.${String(i - 1)}.ended_at`));
+    if (i < last) highs.push(at(`segments.${String(i + 1)}.ended_at`));
+    else {
+      // The run's end: after every pause, and within 7 days of the start.
+      if (n > 0) lows.push(at(`pauses.${String(n - 1)}.end`));
+      if (start !== null) highs.push(start + MAX_RUN_MS);
+    }
+  } else if (pause) {
+    const j = Number(pause[1]);
+    if (pause[2] === 'start') {
+      lows.push(j === 0 ? start : at(`pauses.${String(j - 1)}.end`));
+      highs.push(at(`pauses.${String(j)}.end`));
+    } else {
+      lows.push(at(`pauses.${String(j)}.start`));
+      highs.push(j + 1 < n ? at(`pauses.${String(j + 1)}.start`) : runEnd);
+    }
+  }
+  const lo = Math.max(...lows.filter((x) => x !== null));
+  const hi = Math.min(...highs.filter((x) => x !== null));
+  return lo <= hi ? { value, lo, hi } : null;
+}
+
+/**
+ * The instant a step of `seconds` leads to, clamped between the neighbours; null when the
+ * boundary can't move that way (it is at its bound already, or can't move at all).
+ */
+export function nudgeTarget(
+  draft: TimingDraft,
+  path: FieldPath,
+  seconds: number,
+  now: number = Date.now(),
+): number | null {
+  const range = nudgeRange(draft, path, now);
+  if (!range) return null;
+  const to = Math.min(range.hi, Math.max(range.lo, range.value + seconds * 1000));
+  return (seconds < 0 ? to < range.value : to > range.value) ? to : null;
+}
+
+/**
+ * The draft with a boundary moved by `seconds`, clamped so it never crosses a neighbour. The
+ * field remembers the exact instant it moved to (as an original), so a boundary clamped onto a
+ * neighbour's millisecond is equal to it, never a fraction of a second before it.
+ */
+export function withNudge(
+  draft: TimingDraft,
+  path: FieldPath,
+  seconds: number,
+  now: number = Date.now(),
+): TimingDraft {
+  const own = boundaryField(draft, path);
+  const to = nudgeTarget(draft, path, seconds, now);
+  if (!own || to === null) return draft;
+  const text = toLocalSeconds(to);
+  const originals = { ...draft.originals, [own.id]: { text, ms: to } };
+  if (path === 'started_at') return { ...draft, started_at: text, originals };
+  const seg = /^segments\.(\d+)\.ended_at$/.exec(path);
+  if (seg) {
+    const i = Number(seg[1]);
+    return {
+      ...draft,
+      originals,
+      segments: draft.segments.map((s, j) => (j === i ? { ...s, ended_at: text } : s)),
+    };
+  }
+  const pause = /^pauses\.(\d+)\.(start|end)$/.exec(path);
+  const i = Number(pause?.[1]);
+  const edge = pause?.[2] === 'start' ? 'start' : 'end';
+  return {
+    ...draft,
+    originals,
+    pauses: draft.pauses.map((p, j) => (j === i ? { ...p, [edge]: text } : p)),
+  };
+}

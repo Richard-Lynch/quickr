@@ -38,6 +38,11 @@ interface Props {
   ctx?: RunContext | null;
   /** Device time, epoch ms (Resume's window). */
   now?: () => number;
+  /**
+   * Open "Edit all times…" straight away (the entry link's `?times=1`: the entries list's
+   * "Edit times" and the stop toast's "Adjust times"); it waits while a removal is queued.
+   */
+  openEditor?: boolean;
 }
 
 /** What a Remove asks before it is sent (content-display.md §3.2). */
@@ -62,7 +67,14 @@ interface RemoveAsk {
  * form is open), saving stops until the user reloads the times: a draft is never re-based
  * silently, nor saved against a revision it wasn't made from.
  */
-export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.now }: Props) {
+export function TimingSection({
+  entry,
+  steps,
+  laps = [],
+  ctx = null,
+  now = Date.now,
+  openEditor = false,
+}: Props) {
   const { items } = useOutbox();
   const { runs, deps, loaded: runsLoaded } = useRuns();
   const navigate = useNavigate();
@@ -89,9 +101,13 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   const qc = useQueryClient();
   const { toast } = useToast();
   /** What the open form edits: the times and the revision they came from. */
-  const [opened, setOpened] = useState<{ revision: number; timing: Timing; at: number } | null>(
-    null,
-  );
+  const [opened, setOpened] = useState<{
+    revision: number;
+    timing: Timing;
+    at: number;
+    /** The time a lap row's tap opened the form at (`segments.1.ended_at`). */
+    focus?: string;
+  } | null>(null);
   const [conflict, setConflict] = useState(false);
   const [reloading, setReloading] = useState(false);
   const editing = opened !== null;
@@ -102,12 +118,24 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
   });
   const label = (key: string) => steps.find((s) => s.key === key)?.label ?? key;
 
-  const open = (revision: number, times: Timing) => {
+  const open = (revision: number, times: Timing, focus?: string) => {
     setServer({ errors: {}, message: null });
     setConflict(false);
     // `at` remounts the form (a fresh draft) on every open and reload.
-    setOpened((o) => ({ revision, timing: times, at: (o?.at ?? 0) + 1 }));
+    setOpened((o) => ({
+      revision,
+      timing: times,
+      at: (o?.at ?? 0) + 1,
+      ...(focus ? { focus } : {}),
+    }));
   };
+
+  // `?times=1`: open the editor once, as "Edit all times…" would (not over a queued removal).
+  const [autoOpen, setAutoOpen] = useState(openEditor);
+  if (autoOpen && !pending) {
+    setAutoOpen(false);
+    open(entry.revision, entry.timing);
+  }
 
   const reload = async () => {
     setReloading(true);
@@ -341,9 +369,25 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
                   {fmtDuration(row.segment.paused_ms)} paused
                 </span>
               ) : null}
-              <span className="font-mono text-sm font-semibold tabular">
-                {fmtDuration(row.segment.active_ms)}
-              </span>
+              {/* The lap's time opens Edit times at its end, where the lap point is moved. */}
+              {pending ? (
+                <span className="font-mono text-sm font-semibold tabular">
+                  {fmtDuration(row.segment.active_ms)}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  data-testid={`entry.timing.segment.edit.${String(row.index)}`}
+                  aria-label={`${row.segment.label}, ${spokenDuration(row.segment.active_ms)}: edit its end time`}
+                  onClick={() =>
+                    open(entry.revision, entry.timing, `segments.${String(row.index)}.ended_at`)
+                  }
+                  className="-my-2 inline-flex h-11 items-center gap-1 rounded-full px-2 font-mono text-sm font-semibold text-accent-strong tabular hover:bg-sunken"
+                >
+                  {fmtDuration(row.segment.active_ms)}
+                  <Icon name="edit" className="size-3.5" />
+                </button>
+              )}
               {removeButton(row, row.segment.label)}
             </li>
           ),
@@ -382,6 +426,7 @@ export function TimingSection({ entry, steps, laps = [], ctx = null, now = Date.
           <TimingEditor
             key={opened.at}
             timing={opened.timing}
+            focus={opened.focus}
             steps={steps}
             laps={laps}
             serverErrors={server.errors}

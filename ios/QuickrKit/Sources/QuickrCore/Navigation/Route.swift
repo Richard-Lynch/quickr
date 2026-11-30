@@ -18,8 +18,10 @@ public enum Route: Hashable, Sendable {
     /// `/t/:ref/record?finish=<run id>[&fix=<outbox item id>]`: the answers form of a run that
     /// Stop ended (it sends `finish`, §3.6), or of a refused finish to fix.
     case runDetails(TopicLinkRef, runId: UUID, fix: String? = nil)
-    /// `/t/:ref/entries/:entryId`: edit one entry.
-    case entry(TopicLinkRef, entryId: UUID)
+    /// `/t/:ref/entries/:entryId`, optionally `?times=1`: edit one entry; `editTimes` opens its
+    /// "Edit all times…" sheet straight away (the entries list's "Edit times", the stop toast's
+    /// "Adjust times").
+    case entry(TopicLinkRef, entryId: UUID, editTimes: Bool = false)
     /// `/t/:ref/edit`: the question builder.
     case editQuestions(TopicLinkRef)
     /// `/t/:ref/settings`: the topic's details, schedule, archive and delete.
@@ -33,7 +35,7 @@ public enum Route: Hashable, Sendable {
         case .record(_, let fix): .record(ref, fix: fix)
         case .run: .run(ref)
         case .runDetails(_, let runId, let fix): .runDetails(ref, runId: runId, fix: fix)
-        case .entry(_, let entryId): .entry(ref, entryId: entryId)
+        case .entry(_, let entryId, let editTimes): .entry(ref, entryId: entryId, editTimes: editTimes)
         case .editQuestions: .editQuestions(ref)
         case .topicSettings: .topicSettings(ref)
         }
@@ -43,7 +45,7 @@ public enum Route: Hashable, Sendable {
     public var topic: TopicLinkRef? {
         switch self {
         case .settings, .newTopic: nil
-        case .topic(let ref, _), .record(let ref, _), .entry(let ref, _), .editQuestions(let ref),
+        case .topic(let ref, _), .record(let ref, _), .entry(let ref, _, _), .editQuestions(let ref),
             .topicSettings(let ref), .run(let ref), .runDetails(let ref, _, _):
             ref
         }

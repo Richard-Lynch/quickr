@@ -507,6 +507,7 @@ export function EntriesPage() {
                     <Badge>{s.source}</Badge>
                     <ChannelBadge channel={s.channel} showUi={false} />
                     <span>{formatRelative(s.captured_at)}</span>
+                    {s.timing && !pending ? <EditTimesLink to={`${base}/entries/${s.id}`} /> : null}
                   </div>
                 </Card>
               </li>
@@ -594,14 +595,19 @@ export function EntriesPage() {
                     </td>
                     <td className="px-3 py-3 font-mono text-muted">{s.version}</td>
                     <td className="pr-3">
-                      <Link
-                        to={`${base}/entries/${s.id}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink"
-                        aria-label={`Edit entry from ${formatDateTime(s.captured_at)}`}
-                      >
-                        <Icon name="edit" className="size-4" />
-                      </Link>
+                      <span className="flex items-center justify-end gap-1">
+                        {s.timing && !pending ? (
+                          <EditTimesLink to={`${base}/entries/${s.id}`} compact />
+                        ) : null}
+                        <Link
+                          to={`${base}/entries/${s.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink"
+                          aria-label={`Edit entry from ${formatDateTime(s.captured_at)}`}
+                        >
+                          <Icon name="edit" className="size-4" />
+                        </Link>
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -622,5 +628,28 @@ export function EntriesPage() {
         </>
       )}
     </>
+  );
+}
+
+/**
+ * A timed entry's "Edit times": its page with "Edit all times…" already open (`?times=1`), above
+ * the card's own link. `compact` is the table's icon-only form.
+ */
+function EditTimesLink({ to, compact = false }: { to: string; compact?: boolean }) {
+  return (
+    <Link
+      to={`${to}?times=1`}
+      onClick={(e) => e.stopPropagation()}
+      data-testid="entry-edit-times"
+      aria-label={compact ? 'Edit times' : undefined}
+      className={
+        compact
+          ? 'grid size-8 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink'
+          : 'relative z-10 -my-2 ml-auto inline-flex h-11 items-center gap-1.5 rounded-full px-3 font-semibold text-ink-soft hover:bg-sunken hover:text-ink'
+      }
+    >
+      <Icon name="clock" className="size-4" />
+      {compact ? null : 'Edit times'}
+    </Link>
   );
 }

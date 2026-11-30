@@ -220,7 +220,8 @@ struct RunAlertLine: View {
 /// once, and only while it stays so: `watchResume` dismisses the toast once the store stops
 /// offering this run (a later start, an edit of the entry, another device's stop) or its window
 /// closes. The tap re-checks the store too (`LocalStore.resumable`), so a tap racing either does
-/// nothing.
+/// nothing. **Adjust times** beside it opens the new entry with "Edit all times…" open, once the
+/// entry has synced.
 @MainActor
 func showStopOutcome(
     _ outcome: RunActions.StopOutcome, run: LocalRun, ref: TopicLinkRef, in environment: AppEnvironment
@@ -240,8 +241,14 @@ func showStopOutcome(
                 await actions.reopen(runId: runId, topicId: topicId)
             }
         }
+        // The run just recorded, its times straight away (`?times=1`): the entry is the run's id.
+        let router = environment.router
+        let adjust = UUID(uuidString: runId).map { entryId in
+            Toast.Action("Adjust times") { router.open(.entry(ref, entryId: entryId, editTimes: true)) }
+        }
         let toasts = environment.toasts
-        let id = toasts.show(Toast("Saved \(name): \(DurationFormat.format(total))", action: resume))
+        let id = toasts.show(
+            Toast("Saved \(name): \(DurationFormat.format(total))", action: resume, secondaryAction: adjust))
         if let store { watchResume(toast: id, runId: runId, topicId: topicId, store: store, in: environment) }
     }
 }
