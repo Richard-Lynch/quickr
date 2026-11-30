@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- t with speed lines (shared/icons.json). The bg and fg placeholders are filled in by scripts/gen-icons.py. -->
+  <rect id="bg" width="512" height="512" rx="116" fill="{{bg}}"/>
+  <g fill="none" stroke="{{fg}}" stroke-linecap="round">
+  <path d="M282 132v210c0 34 22 52 56 52h22" stroke-width="56"/>
+  <path d="M220 204h150" stroke-width="52"/>
+  <path d="M98 244h52M80 290h70M98 336h52" stroke-width="24" stroke-opacity="0.85"/>
+  </g>
+</svg>

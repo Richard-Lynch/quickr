@@ -78,10 +78,11 @@ jobs:
         run: |
           pnpm gen:api
           git diff --exit-code -- src/client || (echo "::error::src/client is stale - run 'make client'" && exit 1)
-      - name: Theme files are up to date
+      - name: Theme and icon files are up to date
         working-directory: .
         run: |
           python3 scripts/gen-themes.py --check || { echo "::error title=themes::run 'make themes' and commit"; exit 1; }
+          python3 scripts/gen-icons.py --check || { echo "::error title=icons::run 'make icons' and commit"; exit 1; }
           python3 -m unittest discover -s scripts -p 'test_*.py'
       - run: pnpm format:check
       - run: pnpm lint

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Tally, slanted (shared/icons.json). The bg and fg placeholders are filled in by scripts/gen-icons.py. -->
+  <rect id="bg" width="512" height="512" rx="116" fill="{{bg}}"/>
+  <g stroke="{{fg}}" stroke-width="40" stroke-linecap="round">
+  <path d="M190 150l-36 212M254 150l-36 212M318 150l-36 212M382 150l-36 212"/>
+  </g>
+  <path d="M112 300l292-110" stroke="{{fg}}" stroke-width="40" stroke-linecap="round" opacity="0.75"/>
+</svg>

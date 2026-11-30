@@ -78,9 +78,15 @@ api-level: ## Copy shared/api-level.json into each component that reads it (docs
 themes: ## Generate the app-theme files (CSS, TS, iOS colour catalogue, fixture) from shared/themes.json (docs/specs/themes.md §2)
 	python3 scripts/gen-themes.py
 
+.PHONY: icons
+icons: ## Render the app icons (iOS sets and previews, PWA favicon and PNGs) from shared/icons.json (docs/specs/themes.md §4.3; needs rsvg-convert and magick)
+	$(IOS_SCRIPTS)/icons.sh
+	$(FRONTEND) pnpm gen:icons
+
 .PHONY: check-themes
-check-themes: ## The generated theme files are fresh, and the generator's own tests pass
+check-themes: ## The generated theme and icon text files are fresh, and the generators' own tests pass
 	python3 scripts/gen-themes.py --check
+	python3 scripts/gen-icons.py --check
 	python3 -m unittest discover -s scripts -p 'test_*.py'
 
 .PHONY: vectors

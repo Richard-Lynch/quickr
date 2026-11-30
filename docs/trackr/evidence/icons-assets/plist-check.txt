@@ -1,0 +1,18 @@
+$ plutil (built QuickR.app) CFBundleAlternateIcons vs AppIcons.generated.swift
+plist:  AppIcon-grid
+AppIcon-ring
+AppIcon-rings
+AppIcon-t-speed
+AppIcon-tally-slant
+AppIcon-target
+AppIcon-tr
+swift:  AppIcon-grid
+AppIcon-ring
+AppIcon-rings
+AppIcon-t-speed
+AppIcon-tally-slant
+AppIcon-target
+AppIcon-tr
+MATCH
+primary: AppIcon
+Assets.car: 500 KB

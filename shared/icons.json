@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "default": "tally",
+  "icons": [
+    {
+      "id": "tally",
+      "name": "Tally",
+      "blurb": "Four strokes and a slash: counting.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "ring",
+      "name": "Lap ring",
+      "blurb": "A stopwatch ring, almost closed, with a crown.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "tally-slant",
+      "name": "Tally, slanted",
+      "blurb": "Tally strokes leaning forward, as if moving.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "t-speed",
+      "name": "t with speed lines",
+      "blurb": "A lowercase t with three speed lines.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "grid",
+      "name": "Habit grid",
+      "blurb": "A 3×3 grid of days, partly filled.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "tr",
+      "name": "tR monogram",
+      "blurb": "The name’s two letters, with the R as the accent.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "target",
+      "name": "Target",
+      "blurb": "Concentric rings with a hit in the centre.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    },
+    {
+      "id": "rings",
+      "name": "Progress rings",
+      "blurb": "Three nested arcs: several topics at once.",
+      "light": { "bg": "#294ee0", "fg": "#ffffff" },
+      "dark": { "bg": "#0f1115", "fg": "#8b9fee" }
+    }
+  ]
+}
