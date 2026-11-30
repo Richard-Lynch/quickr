@@ -43,7 +43,8 @@ export function ThemePicker() {
               <span
                 className={cn(
                   'flex min-h-14 flex-col gap-2 rounded-card border border-line bg-surface p-2 transition-colors',
-                  'peer-focus-visible:ring-3 peer-focus-visible:ring-accent/40 hover:border-line-strong',
+                  // Focus: an opaque ink ring (≥ 7:1 on surface in every theme), apart from the selected outline.
+                  'peer-focus-visible:ring-3 peer-focus-visible:ring-ink peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface hover:border-line-strong',
                   checked && 'border-accent-strong outline-2 outline-accent-strong',
                 )}
               >

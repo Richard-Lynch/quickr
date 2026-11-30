@@ -79,6 +79,9 @@ for (const scheme of ['light', 'dark']) {
     if (hex(got.bg) !== want.paper) fail(`${tag}: bg-paper ${hex(got.bg)}, want ${want.paper}`);
     if (hex(got.fg) !== want.ink) fail(`${tag}: text-ink ${hex(got.fg)}, want ${want.ink}`);
     console.log(`${tag}: attr=${got.attr} paper=${got.rootPaper} bg=${hex(got.bg)} ink=${hex(got.fg)}`);
+    // First paint: with the app's JS blocked, only the boot script and the CSS have run, so this is
+    // what shows before React renders (no flash of the default theme).
+    if (label === 'non-default id') await page.screenshot({ path: `${out}/first-paint-before-app-js-pine-${scheme}.png` });
     await ctx.close();
   }
 }

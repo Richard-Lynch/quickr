@@ -11,12 +11,19 @@ import { DEFAULT_THEME, RETIRED_THEMES, THEMES, type ThemeId } from './themes.ge
  */
 export const THEME_KEY = `${STORAGE_PREFIX}theme`;
 
-/** `id` as a shipped theme: a retired id becomes its replacement, anything else the default. */
-export function resolveTheme(id: string | null | undefined): ThemeId {
+/**
+ * `id` as a shipped theme: a retired id becomes its replacement, anything else the default.
+ * `retired` is a parameter for the tests (the shipped map may be empty).
+ */
+export function resolveTheme(
+  id: string | null | undefined,
+  retired: Readonly<Record<string, ThemeId>> = RETIRED_THEMES,
+): ThemeId {
   if (!id) return DEFAULT_THEME;
   const shipped = THEMES.find((t) => t.id === id);
   if (shipped) return shipped.id;
-  return RETIRED_THEMES[id] ?? DEFAULT_THEME;
+  // Own keys only: a stored "constructor" must not find Object.prototype's.
+  return Object.hasOwn(retired, id) ? (retired[id] ?? DEFAULT_THEME) : DEFAULT_THEME;
 }
 
 /** The stored theme, resolved (§5.1). */

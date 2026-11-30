@@ -59,6 +59,16 @@ describe('resolveTheme and storedTheme', () => {
     }
   });
 
+  it('maps a retired id to its replacement, and ignores inherited property names', () => {
+    expect(resolveTheme('lagoon-old', { 'lagoon-old': 'pine' })).toBe('pine');
+    for (const id of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+      expect(resolveTheme(id)).toBe(DEFAULT_THEME);
+      expect(resolveTheme(id, { 'lagoon-old': 'pine' })).toBe(DEFAULT_THEME);
+    }
+    localStorage.setItem(THEME_KEY, 'constructor');
+    expect(storedTheme()).toBe(DEFAULT_THEME);
+  });
+
   it('reads the stored id', () => {
     expect(storedTheme()).toBe(DEFAULT_THEME);
     localStorage.setItem(THEME_KEY, 'signal');
