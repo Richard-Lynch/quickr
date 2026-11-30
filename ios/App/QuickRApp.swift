@@ -18,11 +18,6 @@ struct QuickRApp: App {
         #if DEBUG || QUICKR_PERF
         PerfProbe.mark("App.init")
         #endif
-        // The app theme, before the first scene renders (themes.md §3.3).
-        ThemeRuntime.shared.load(from: AppGroup.defaults)
-        #if DEBUG
-        ThemeLaunch.apply()
-        #endif
         #if DEBUG
         let environment =
             DemoStore.isRequested
@@ -33,6 +28,12 @@ struct QuickRApp: App {
         let environment = AppEnvironment.bootstrap()
         #endif
         _environment = State(initialValue: environment)
+        // The app theme, before the first scene renders (themes.md §3.3): the stored one, or a
+        // DEBUG launch argument's (not stored).
+        ThemeRuntime.shared.set(environment.settings.appTheme)
+        #if DEBUG
+        ThemeLaunch.apply()
+        #endif
         // The VoiceOver magic tap runs a toast's Undo (AppDelegate).
         AppDelegate.toasts = environment.toasts
         // Before the app delegate's `didFinishLaunching` makes the responder the center's delegate.

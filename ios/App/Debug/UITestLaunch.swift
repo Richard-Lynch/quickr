@@ -70,9 +70,13 @@ enum UITestLaunch {
         let suite = "quickr.uitest.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         let environment = AppEnvironment.live(
-            location: StoreLocation(root: root), defaults: defaults, keychain: InMemoryKeychain(),
+            location: StoreLocation(root: root), defaults: defaults, themeDefaults: ThemeLaunch.uiTestDefaults(),
+            keychain: InMemoryKeychain(),
             transport: FakeServerTransport(fallback: URLSessionTransport(), state: server), network: network,
-            categoryCenter: categoryCenter, notificationCenter: notificationCenter)
+            categoryCenter: categoryCenter, notificationCenter: notificationCenter,
+            // `-QuickrLiveActivities`: real ActivityKit, for Lock Screen evidence (themes.md §7.3 TU).
+            activityCenter: ProcessInfo.processInfo.arguments.contains("-QuickrLiveActivities")
+                ? SystemRunActivityCenter() : nil)
         environment.settings.serverURL = value(after: "-QuickrServer").flatMap(URL.init(string:))
         if ProcessInfo.processInfo.arguments.contains("-QuickrStalePublish") { server.publishElsewhereFirst() }
         if ProcessInfo.processInfo.arguments.contains("-QuickrServerBehind") { server.levels = .behind }

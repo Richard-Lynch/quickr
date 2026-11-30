@@ -5,6 +5,7 @@ import QuickrData
 import QuickrUI
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// The app's services, built once in `QuickRApp.init` and injected with `.environment(_:)`. The
 /// composition root is `session` (QuickrData's `AppSession`): store, sync, outbox and the write
@@ -37,6 +38,13 @@ final class AppEnvironment {
     let liveActivities: LiveActivities
     /// Their tokens' registration with the active server.
     let activityTokens: LiveActivityTokens
+    /// ActivityKit (or a test's), for re-posting the activities after a theme change (themes.md §3.4).
+    let activityCenter: any RunActivityCenter
+    /// Reloads every widget timeline and Control after a theme change; tests count the calls.
+    @ObservationIgnored var reloadWidgetsForTheme: () -> Void = {
+        WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
+    }
     // T2-M1 (timers2.md §9.1): run alerts. The scheduler keeps the pending alerts in line with
     // the local view (`observeRunsForAlerts`, App/Runs/RunAlertPresence.swift); a foreground
     // alert's haptic and 10 s inline label are `runAlerts`'.
@@ -126,8 +134,10 @@ final class AppEnvironment {
                 loadOwed: { defaults.value.stringArray(forKey: owedKey) ?? [] },
                 saveOwed: { defaults.value.set($0, forKey: owedKey) }))
         activityTokens = tokens
+        let center = activityCenter ?? NoRunActivityCenter()
+        self.activityCenter = center
         let activities = LiveActivities(
-            center: activityCenter ?? NoRunActivityCenter(), tokens: tokens, enabled: settings.liveActivities,
+            center: center, tokens: tokens, enabled: settings.liveActivities,
             snapshot: { await box.activitySnapshot() }, hold: { await box.holdStore() })
         liveActivities = activities
         // The app's own taps update its activity at once; a start here requests one (§10.3).
@@ -173,6 +183,7 @@ final class AppEnvironment {
     /// passes its own, or it would suspend every other suite's database in the process.
     static func live(
         location: StoreLocation = .shared(appGroup: AppGroup.identifier), defaults: UserDefaults = AppGroup.defaults,
+        themeDefaults: UserDefaults = AppGroup.defaults,
         keychain: any KeychainStore = SystemKeychain(), transport: any Transport = URLSessionTransport(),
         network: any NetworkMonitoring = NWNetworkMonitor(),
         categoryCenter: (any NotificationCenterProtocol)?,
@@ -197,7 +208,8 @@ final class AppEnvironment {
             return session
         }
         return AppEnvironment(
-            settings: AppSettings(defaults: defaults), credentials: credentials, network: network, makePush: makePush,
+            settings: AppSettings(defaults: defaults, themeDefaults: themeDefaults), credentials: credentials,
+            network: network, makePush: makePush,
             activityCenter: activityCenter, runClock: runClock, makeSession: makeSession)
     }
 

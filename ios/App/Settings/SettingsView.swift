@@ -18,6 +18,7 @@ struct SettingsView: View {
         List {
             serverSection
             accessSection
+            AppAppearanceSection()
             Section {
                 NotificationExplainer(permission: permission)
                     .padding(.vertical, 4)
