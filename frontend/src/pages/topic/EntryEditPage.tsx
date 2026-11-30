@@ -1,10 +1,14 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { errorMessage } from '../../api/errors';
 import { useDeleteEntryWithUndo, useUpdateEntry } from '../../api/mutations';
-import { getEntryOptions, listTopicVersionsOptions } from '../../client/@tanstack/react-query.gen';
+import {
+  getEntryOptions,
+  getEntryQueryKey,
+  listTopicVersionsOptions,
+} from '../../client/@tanstack/react-query.gen';
 import { Page, TopBar } from '../../components/AppShell';
 import { EntryForm, type EntryFormValues } from '../../components/answers/EntryForm';
 import { contextFor } from '../../components/runs/context';
@@ -68,14 +72,17 @@ export function EntryEditPage() {
   const runSyncing = items.some(
     (i) => isRunEvent(i) && i.status === 'pending' && i.payload.run_id === entryId.toLowerCase(),
   );
-  // When they clear, the entry is fetched again, whatever the first fetch is doing: one still
-  // in flight may answer from before the sync (`refetch` replaces it).
-  const { refetch } = entry;
+  // When they clear, the entry is fetched afresh: a fetch in flight started before the sync and
+  // may answer from before it (and `refetch` would join it), so it is cancelled first.
+  const qc = useQueryClient();
   const wasSyncing = useRef(false);
   useEffect(() => {
-    if (wasSyncing.current && !runSyncing) void refetch();
+    if (wasSyncing.current && !runSyncing) {
+      const queryKey = getEntryQueryKey({ path: { entry_id: entryId } });
+      void qc.cancelQueries({ queryKey }).then(() => qc.refetchQueries({ queryKey }));
+    }
     wasSyncing.current = runSyncing;
-  }, [runSyncing, refetch]);
+  }, [runSyncing, qc, entryId]);
 
   const version = useMemo(
     () => versions.data?.find((v) => v.version === entry.data?.version),

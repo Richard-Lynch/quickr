@@ -1240,4 +1240,41 @@ describe('EntryEditPage ?times=1 requests', () => {
     await refreshOutboxSnapshot();
     expect(await screen.findByRole('form', { name: 'Edit times' })).toBeInTheDocument();
   });
+
+  it('a fetch in flight when the stop syncs, answering from before it, is not the last word', async () => {
+    const base = entry(steppedTiming);
+    let release: (r: Response) => void = () => undefined;
+    const first = new Promise<Response>((r) => (release = r));
+    let calls = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path.endsWith(`/entries/${ENTRY_ID}`)) {
+          calls += 1;
+          return calls === 1 ? first : Promise.resolve(json(200, base));
+        }
+        if (path.endsWith('/versions')) return Promise.resolve(json(200, [stepped]));
+        return Promise.resolve(json(404, { code: 'not_found', detail: 'x', errors: [] }));
+      }),
+    );
+    const stop = await outbox.enqueue('run.event', {
+      topic: { id: topic.id, slug: 'routine', name: 'Routine' },
+      run_id: ENTRY_ID,
+      version: 2,
+      steps: [],
+      requires_answers: false,
+      makes_entry: true,
+      event: { type: 'stop', at: formatInstant(Date.now()) },
+    } as never);
+    await refreshOutboxSnapshot();
+    renderPage(`/t/routine/entries/${ENTRY_ID}?times=1`);
+    await waitFor(() => expect(calls).toBe(1));
+    // The stop syncs while the first fetch is out; that fetch then answers from before it.
+    await outbox.discard(stop.id);
+    await refreshOutboxSnapshot();
+    release(json(404, { code: 'not_found', detail: 'x', errors: [] }));
+    expect(await screen.findByRole('form', { name: 'Edit times' })).toBeInTheDocument();
+    expect(screen.queryByText('Could not load this entry')).toBeNull();
+  });
 });

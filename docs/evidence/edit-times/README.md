@@ -59,7 +59,7 @@ api_level change.
     total, because the taller rows put them below the fold.
 - **QuickrKit host** `swift test --filter "TimingEditNudgeTests|DeepLinkTests|TimingEditTests|TimingEditModelTests|ToastTests"`:
   79 tests in 7 suites passed (after the Codex round 2 fixes).
-- **PWA** `heavy.sh make check-frontend` (after the Codex round 2 fixes): 93 files, 2413 tests passed,
+- **PWA** `heavy.sh make check-frontend` (after the Codex round 4 fix): 93 files, 2414 tests passed,
   plus format, lint, types and build. The new tests are in `EntryEditPage.test.tsx` ("Edit times steppers": `?times=1`
   and −10 s ×3 then save, the clamp at the neighbours, the lap row's focus), in
   `EntriesPage.test.tsx` (the Edit times link, hidden while a remove is queued) and in
@@ -110,6 +110,8 @@ api_level change.
     entry failed and the outbox hasn't loaded, and refetches when this run's queued events clear.
     `TimingSection`'s auto-open waits for `loaded`.
 - Round 3: `reviews/codex-r3.md`. One finding: if this run's queued stop cleared while the first
-  entry fetch was still in flight, a pre-sync 404 could stand. **Fixed:** the page refetches
-  whenever this run's queued events clear, whatever the query state (`refetch` replaces an
-  in-flight fetch).
+  entry fetch was still in flight, a pre-sync 404 could stand.
+- Round 4: `reviews/codex-r4.md`. The first fix (a plain `refetch()`) didn't hold: with no cached
+  data, TanStack joins the in-flight fetch. **Fixed:** when this run's queued events clear, the
+  page cancels any in-flight entry fetch, then refetches. Test: "a fetch in flight when the stop
+  syncs…" (mutation: without the cancel it fails).
