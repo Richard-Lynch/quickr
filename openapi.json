@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "quickR API",
+    "title": "trackR API",
     "description": "Config-driven topics, questions and answer entries.",
     "version": "1.0.0"
   },

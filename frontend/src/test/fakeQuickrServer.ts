@@ -112,7 +112,7 @@ function handle(server: FakeQuickrServer, input: RequestInfo | URL, init?: Reque
   const level = /level=(\d+)/.exec(headers['x-quickr-client'] ?? '')?.[1];
   if (level !== undefined && Number(level) < server.minWebLevel) {
     return respond(server, 426, {
-      ...problem('client_outdated', 'This version of quickR is too old for the server.'),
+      ...problem('client_outdated', 'This version of trackR is too old for the server.'),
       min_client_level: server.minWebLevel,
       client_level: Number(level),
     });

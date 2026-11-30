@@ -29,7 +29,7 @@ def create_app() -> FastAPI:
     client_versions.current()
     mcp_app = mcp.http_app(path="/")
     app = FastAPI(
-        title="quickR API",
+        title="trackR API",
         version="1.0.0",
         description="Config-driven topics, questions and answer entries.",
         # Entered in order, exited in reverse: the scheduler stops before APNs closes.

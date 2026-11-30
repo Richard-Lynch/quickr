@@ -416,7 +416,7 @@ describe('handleReminderAction', () => {
     expect(feedback).toEqual({
       kind: 'notify',
       title: 'Couldn’t log Mood',
-      body: 'This reminder came from another quickR server, so nothing was logged.',
+      body: 'This reminder came from another trackR server, so nothing was logged.',
     });
     expect(server.entries.size).toBe(0);
     expect(await outbox.list()).toEqual([]); // it can never succeed: dropped
@@ -428,7 +428,7 @@ describe('handleReminderAction', () => {
     expect(await archived.click('log|o|ok')).toEqual({
       kind: 'notify',
       title: 'Couldn’t log Mood',
-      body: 'The topic is archived. Open quickR to log.',
+      body: 'The topic is archived. Open trackR to log.',
     });
     expect((await archived.outbox.list()).map((i) => i.status)).toEqual(['failed']);
 
@@ -447,7 +447,7 @@ describe('handleReminderAction', () => {
     });
     expect(feedback).toMatchObject({
       kind: 'notify',
-      body: 'The topic is archived. Open quickR to log.',
+      body: 'The topic is archived. Open trackR to log.',
     });
     expect(server.requests).toEqual([]);
     expect(await outbox.list()).toEqual([]);
@@ -458,7 +458,7 @@ describe('handleReminderAction', () => {
     server.deleted.add(await actionEntryId(SERVER, TOPIC, SLOT));
     expect(await click('log|o|ok')).toMatchObject({
       kind: 'notify',
-      body: 'This reminder’s entry was deleted. Open quickR to log again.',
+      body: 'This reminder’s entry was deleted. Open trackR to log again.',
     });
   });
 
@@ -477,7 +477,7 @@ describe('handleReminderAction', () => {
     expect(await sent.click('log|o|bad')).toEqual({
       kind: 'notify',
       title: 'Already logged',
-      body: 'This reminder was already logged as OK. Open quickR to change it.',
+      body: 'This reminder was already logged as OK. Open trackR to change it.',
     });
     expect(await sent.click('log|o|ok')).toEqual({ kind: 'none' });
     expect([...sent.server.entries.values()].map((e) => e.answers)).toEqual([
@@ -490,7 +490,7 @@ describe('handleReminderAction', () => {
     await queued.click('log|o|ok');
     expect(await queued.click('log|o|bad')).toMatchObject({
       kind: 'notify',
-      body: 'This reminder was already logged as OK. Open quickR to change it.',
+      body: 'This reminder was already logged as OK. Open trackR to change it.',
     });
     expect(await queued.click('log|o|ok')).toEqual({ kind: 'none' });
     expect(await queued.outbox.list()).toHaveLength(1);
@@ -831,7 +831,7 @@ describe('a timed topic (timers.md §10.1, §10.2)', () => {
     expect(await mismatch.click()).toEqual({
       kind: 'notify',
       title: 'Couldn’t start Mood',
-      body: 'This reminder came from another quickR server, so nothing was started.',
+      body: 'This reminder came from another trackR server, so nothing was started.',
     });
     expect(await mismatch.outbox.list()).toEqual([]);
 
@@ -855,7 +855,7 @@ describe('a timed topic (timers.md §10.1, §10.2)', () => {
     expect(await untimed.click()).toEqual({
       kind: 'notify',
       title: 'Couldn’t start Mood',
-      body: 'This version of the topic isn’t timed. Open quickR to log it.',
+      body: 'This version of the topic isn’t timed. Open trackR to log it.',
     });
 
     const deleted = rig();

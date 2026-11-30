@@ -161,10 +161,10 @@ describe('push payload', () => {
       topic_slug: 'sleep',
     });
     expect(parsePushPayload({ topic_slug: 'water' })).toMatchObject({
-      title: 'quickR',
+      title: 'trackR',
       url: '/t/water/record',
     });
-    expect(parsePushPayload('not json')).toMatchObject({ title: 'quickR', body: 'not json' });
+    expect(parsePushPayload('not json')).toMatchObject({ title: 'trackR', body: 'not json' });
     expect(parsePushPayload(undefined)).toMatchObject({ url: '/' });
   });
 

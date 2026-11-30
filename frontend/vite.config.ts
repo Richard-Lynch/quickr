@@ -59,8 +59,8 @@ export default defineConfig({
       },
       manifest: {
         id: '/',
-        name: 'quickR',
-        short_name: 'quickR',
+        name: 'trackR',
+        short_name: 'trackR',
         description: 'Log anything, fast — config-driven data capture.',
         lang: 'en',
         dir: 'ltr',

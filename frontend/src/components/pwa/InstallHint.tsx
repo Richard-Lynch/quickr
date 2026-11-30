@@ -23,7 +23,7 @@ export function IosInstallSteps({ platform }: { platform: Platform }) {
             Choose <strong>Add to Home Screen</strong> (scroll down if needed).
           </>,
           <>
-            Tap <strong>Add</strong>, then open quickR from your Home Screen.
+            Tap <strong>Add</strong>, then open trackR from your Home Screen.
           </>,
         ]
       : browser === 'safari'
@@ -33,7 +33,7 @@ export function IosInstallSteps({ platform }: { platform: Platform }) {
               Choose <strong>Add to Home Screen</strong>.
             </>,
             <>
-              Tap <strong>Add</strong>, then open quickR from your Home Screen.
+              Tap <strong>Add</strong>, then open trackR from your Home Screen.
             </>,
           ]
         : [
@@ -77,7 +77,7 @@ export function InstallHint() {
           <Icon name="phone" className="size-5" />
         </span>
         <div>
-          <p className="font-semibold">Install quickR</p>
+          <p className="font-semibold">Install trackR</p>
           <p className="text-sm text-muted">
             Full screen, one tap from your Home Screen
             {ios ? ', with notifications.' : ', works offline.'}
