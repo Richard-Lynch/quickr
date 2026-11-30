@@ -1,9 +1,12 @@
-# quickR
+# trackR
+
+> trackR was called quickR until v0.4.x; code identifiers, the repo, the domain and
+> machine ids keep the `quickr` name on purpose (#339).
 
 Config-driven data capture. Create **topics**, give each an ordered set of typed
 **questions**, and record **entries** (one entry = one set of answers for a
 topic) from your phone, the API, or an MCP client. Then browse, edit, aggregate
-and export the results. Topics can have a **schedule**; quickR tells you (and,
+and export the results. Topics can have a **schedule**; trackR tells you (and,
 with Web Push, your phone) when an entry is due.
 
 - **Question types:** `int` (min/max, unit), `double` (min/max, decimals, unit),

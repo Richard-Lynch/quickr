@@ -1,6 +1,6 @@
-# Hosting quickR for the iOS app
+# Hosting trackR for the iOS app
 
-quickR is one backend (FastAPI and Postgres) behind one web origin (nginx, which
+trackR is one backend (FastAPI and Postgres) behind one web origin (nginx, which
 serves the PWA and proxies `/api/` and `/mcp/` to the backend). The iOS app, the
 PWA and MCP clients all talk to that origin. The app needs nothing the PWA
 doesn't, apart from two optional things: APNs for push, and a Cloudflare Access
@@ -10,7 +10,7 @@ service token when the origin is behind Cloudflare Access.
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | [backend.md](backend.md)                     | Running the stack, and the address the app connects to: on the LAN, or through a Cloudflare tunnel                                  |
 | [apns.md](apns.md)                           | Push to the app: the `.p8` key, mounted through the gitignored compose override                                                     |
-| [cloudflare-access.md](cloudflare-access.md) | Access in front of quickR: the app's service token (kept in the Keychain), `/mcp`, the AASA bypass for Password AutoFill (required) |
+| [cloudflare-access.md](cloudflare-access.md) | Access in front of trackR: the app's service token (kept in the Keychain), `/mcp`, the AASA bypass for Password AutoFill (required) |
 
 Secrets never go in the repo. Every id, key and secret in these pages is a
 placeholder, such as `ABCDE12345` or `<client-id>.access`.

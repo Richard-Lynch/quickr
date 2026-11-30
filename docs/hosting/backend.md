@@ -1,6 +1,6 @@
 # Running the backend for the iOS app
 
-The app connects to the same address you open quickR at in a browser: the web
+The app connects to the same address you open trackR at in a browser: the web
 origin. nginx there serves the PWA and passes `/api/` and `/mcp/` to the
 backend. There's nothing to set up on the server side for the app. It sends
 `X-QuickR-Channel: ios`, and the backend accepts that channel already.
@@ -55,7 +55,7 @@ This is the setup for development and for the device checkpoint.
      (`NSAllowsLocalNetworking`).
    - The first connection prompts for **Local Network** access. If it was
      declined, turn it back on in **Settings ▸ Privacy & Security ▸ Local
-     Network ▸ quickR**.
+     Network ▸ trackR**.
 3. If the app says it **couldn't reach the server**:
    - check that the iPhone is on the same Wi-Fi;
    - check that the Mac's firewall allows incoming connections for Docker;
@@ -75,7 +75,7 @@ app and MCP then each sign in their own way.
 
 | Need                                                | Where                                                                                              |
 | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| The API under `/api/v1` with the identity headers   | Any quickR backend since the iOS app merged to `main` (#6, 2026-10-22), so every `v0.3.x` image    |
+| The API under `/api/v1` with the identity headers   | Any trackR backend since the iOS app merged to `main` (#6, 2026-10-22), so every `v0.3.x` image    |
 | `GET /api/v1/changes` (the feed the app syncs from) | Same                                                                                               |
 | Push                                                | Optional: [apns.md](apns.md). Without it, the app works, but the server can't send reminders to it |
 | A service token                                     | Only behind Cloudflare Access: [cloudflare-access.md](cloudflare-access.md)                        |
