@@ -41,10 +41,8 @@ public struct QuickrPalette: Sendable {
         token("series-\((max(n, 1) - 1) % 6 + 1)")
     }
 
-    /// Every token by its CSS name, in `index.css` order (for the catalogue).
-    public static let tokenNames = [
-        "paper", "surface", "sunken", "ink", "ink-soft", "muted", "line", "line-strong",
-        "accent", "accent-strong", "accent-soft", "on-accent",
+    /// The 14 shared tokens (`Colors.xcassets`), which no theme changes (themes.md §2.2).
+    public static let sharedTokenNames = [
         "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft", "info", "info-soft",
         "series-1", "series-2", "series-3", "series-4", "series-5", "series-6",
     ]

@@ -2,14 +2,15 @@ import Foundation
 import Testing
 
 /// The shared colour tokens (themes.md §2.2: the state colours and the chart series, which no theme
-/// changes) must match the PWA's in `frontend/src/index.css`, light and dark. The 12 theme tokens are
-/// generated from `shared/themes.json` and checked by `ThemeCatalogTests`; this test ignores any still
-/// in either file, so it passes whichever of the iOS and PWA theme WPs merges first.
+/// changes) must match the PWA's in `frontend/src/index.css`, light and dark, and are all
+/// `Colors.xcassets` holds. The 12 theme tokens are generated from `shared/themes.json` into
+/// `ThemeColors.xcassets` and checked by `ThemeCatalogTests`; this test ignores any still in
+/// `index.css`, so it passes before and after the PWA's theme WP.
 @Suite(.timeLimit(.minutes(2))) struct TokenDriftTests {
     static let repo = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardized
     static let catalog = repo.appending(path: "ios/QuickrKit/Sources/QuickrUI/Resources/Colors.xcassets")
 
-    /// The 14 shared tokens, by their CSS names.
+    /// The 14 shared tokens, by their CSS names (`QuickrPalette.sharedTokenNames` on iOS).
     static let shared = [
         "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft", "info", "info-soft",
         "series-1", "series-2", "series-3", "series-4", "series-5", "series-6",
@@ -24,7 +25,8 @@ import Testing
         let sets = try FileManager.default.contentsOfDirectory(atPath: Self.catalog.path())
             .filter { $0.hasSuffix(".colorset") }
             .map { String($0.dropLast(".colorset".count)) }
-        #expect(Set(Self.shared).isSubset(of: Set(sets)))
+        #expect(Set(sets) == Set(Self.shared), "Colors.xcassets holds exactly the 14 shared tokens")
+        #expect(sets.count == 14)
 
         for name in Self.shared {
             let (any, darkHex) = try Self.colorSet(name)

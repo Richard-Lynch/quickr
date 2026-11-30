@@ -11,6 +11,31 @@ final class ThemeSpikeUITests: XCTestCase {
     @MainActor func testThemeChangeRepaintsInPlaceLight() throws { try run(.light, mode: "light") }
     @MainActor func testThemeChangeRepaintsInPlaceDark() throws { try run(.dark, mode: "dark") }
 
+    /// The widget and Live Activity views (in the app's gallery) draw the launch theme's paper.
+    @MainActor func testWidgetGalleryDrawsTheThemeLight() throws { try gallery(.light, mode: "light") }
+    @MainActor func testWidgetGalleryDrawsTheThemeDark() throws { try gallery(.dark, mode: "dark") }
+
+    @MainActor
+    private func gallery(_ appearance: XCUIDevice.Appearance, mode: String) throws {
+        XCUIDevice.shared.appearance = appearance
+        let vectors = try ThemeVectors.load()
+        let theme = try XCTUnwrap(vectors.ids.first { $0 != vectors.defaultID })
+        let paper = try vectors.token("paper", of: theme, mode: mode)
+        for (page, id) in [("home", "widget.small.headache"), ("la", "activity.step")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-QuickrWidgetGallery", page, "-QuickrTheme", theme]
+            app.launch()
+            let view = app.descendants(matching: .any)[id]
+            XCTAssertTrue(view.waitForExistence(timeout: 15), "\(id) shows")
+            let shot = app.screenshot()
+            attach(shot, "gallery-\(page)-\(theme)-\(mode)")
+            // The padding inside the right edge, halfway down: the background, not the content.
+            let got = try XCTUnwrap(RGB.sample(shot, at: CGPoint(x: view.frame.maxX - 5, y: view.frame.midY)))
+            XCTAssertTrue(got.near(paper, by: 3), "\(id) background is \(got), expected \(theme)'s paper \(paper)")
+            app.terminate()
+        }
+    }
+
     @MainActor
     private func run(_ appearance: XCUIDevice.Appearance, mode: String) throws {
         XCUIDevice.shared.appearance = appearance
@@ -24,8 +49,12 @@ final class ThemeSpikeUITests: XCTestCase {
         XCTAssertEqual(theme.label, vectors.defaultID, "starts on the launch argument's theme")
         try assertAccent(app, vectors.accent(of: theme.label, mode: mode), "before")
 
-        app.buttons["spike.count"].tap()
-        app.buttons["spike.count"].tap()
+        // Each tap lands before the next (a quick second tap can be dropped right after launch).
+        let count = app.buttons["spike.count"]
+        count.tap()
+        XCTAssertTrue(app.buttons["Count 1"].waitForExistence(timeout: 5), "the counter counts")
+        count.tap()
+        XCTAssertTrue(app.buttons["Count 2"].waitForExistence(timeout: 5), "the counter counts")
         app.buttons["spike.push"].tap()
         XCTAssertTrue(app.staticTexts["Level 1"].waitForExistence(timeout: 5))
 
@@ -66,7 +95,7 @@ final class ThemeSpikeUITests: XCTestCase {
 private struct ThemeVectors {
     let defaultID: String
     let ids: [String]
-    private let accents: [String: [String: String]]  // id → mode → "#rrggbb"
+    private let tokens: [String: [String: [String: String]]]  // id → mode → token → "#rrggbb"
 
     static func load(file: String = #filePath) throws -> ThemeVectors {
         let url = URL(fileURLWithPath: file).deletingLastPathComponent()  // ios/UITests
@@ -74,21 +103,22 @@ private struct ThemeVectors {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let meta = try XCTUnwrap(json["meta"] as? [String: Any])
         let themes = try XCTUnwrap(json["themes"] as? [[String: Any]])
-        var accents: [String: [String: String]] = [:]
+        var tokens: [String: [String: [String: String]]] = [:]
         for theme in themes {
             let id = try XCTUnwrap(theme["id"] as? String)
             for mode in ["light", "dark"] {
-                let tokens = try XCTUnwrap(theme[mode] as? [String: String])
-                accents[id, default: [:]][mode] = try XCTUnwrap(tokens["accent"])
+                tokens[id, default: [:]][mode] = try XCTUnwrap(theme[mode] as? [String: String])
             }
         }
         return ThemeVectors(
             defaultID: try XCTUnwrap(meta["default"] as? String), ids: themes.compactMap { $0["id"] as? String },
-            accents: accents)
+            tokens: tokens)
     }
 
-    func accent(of id: String, mode: String) throws -> RGB {
-        try XCTUnwrap(RGB(hex: try XCTUnwrap(accents[id]?[mode], "no theme \(id)")))
+    func accent(of id: String, mode: String) throws -> RGB { try token("accent", of: id, mode: mode) }
+
+    func token(_ token: String, of id: String, mode: String) throws -> RGB {
+        try XCTUnwrap(RGB(hex: try XCTUnwrap(tokens[id]?[mode]?[token], "no \(token) in \(id) \(mode)")))
     }
 }
 
