@@ -43,7 +43,7 @@ export function Logo({ className }: { className?: string | undefined }) {
     >
       <AppMark className="size-7 transition-transform group-active:scale-90" />
       <span>
-        quick<span className="text-accent">R</span>
+        track<span className="text-accent">R</span>
       </span>
     </Link>
   );
