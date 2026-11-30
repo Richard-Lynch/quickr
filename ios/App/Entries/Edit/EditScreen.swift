@@ -203,8 +203,11 @@ struct EditView: View {
         }
         // `?times=1` (the entries list's "Edit times", the stop toast's "Adjust times"): the sheet
         // opens once Edit all times… is offered, which for a run that has just stopped is when it
-        // syncs.
-        .onChange(of: model.entry.timing != nil && model.timingEditUnavailable == nil, initial: true) { _, offered in
+        // syncs; never over a queued remove, whichever of this and the screen's hold is seen first.
+        .onChange(
+            of: model.entry.timing != nil && model.timingEditUnavailable == nil && !actions.holdsEditTimes,
+            initial: true
+        ) { _, offered in
             guard opensTimes, offered, !openedTimes else { return }
             openedTimes = true
             model.openTimingEditor()

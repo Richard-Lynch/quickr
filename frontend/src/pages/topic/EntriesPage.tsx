@@ -507,7 +507,9 @@ export function EntriesPage() {
                     <Badge>{s.source}</Badge>
                     <ChannelBadge channel={s.channel} showUi={false} />
                     <span>{formatRelative(s.captured_at)}</span>
-                    {s.timing && !pending ? <EditTimesLink to={`${base}/entries/${s.id}`} /> : null}
+                    {s.timing && !pending ? (
+                      <EditTimesLink to={`${base}/entries/${s.id}`} at={s.captured_at} />
+                    ) : null}
                   </div>
                 </Card>
               </li>
@@ -597,7 +599,11 @@ export function EntriesPage() {
                     <td className="pr-3">
                       <span className="flex items-center justify-end gap-1">
                         {s.timing && !pending ? (
-                          <EditTimesLink to={`${base}/entries/${s.id}`} compact />
+                          <EditTimesLink
+                            to={`${base}/entries/${s.id}`}
+                            at={s.captured_at}
+                            compact
+                          />
                         ) : null}
                         <Link
                           to={`${base}/entries/${s.id}`}
@@ -633,15 +639,16 @@ export function EntriesPage() {
 
 /**
  * A timed entry's "Edit times": its page with "Edit all times…" already open (`?times=1`), above
- * the card's own link. `compact` is the table's icon-only form.
+ * the card's own link. `compact` is the table's icon-only form. Named with the entry's time, so
+ * each row's link is told apart ("Edit times, entry from …").
  */
-function EditTimesLink({ to, compact = false }: { to: string; compact?: boolean }) {
+function EditTimesLink({ to, at, compact = false }: { to: string; at: string; compact?: boolean }) {
   return (
     <Link
       to={`${to}?times=1`}
       onClick={(e) => e.stopPropagation()}
       data-testid="entry-edit-times"
-      aria-label={compact ? 'Edit times' : undefined}
+      aria-label={`Edit times, entry from ${formatDateTime(at)}`}
       className={
         compact
           ? 'grid size-8 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink'

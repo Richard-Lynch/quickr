@@ -49,40 +49,33 @@ extension TimingDraft {
         field(boundary).flatMap { instant($0.id, $0.text) }
     }
 
-    /// Where the steppers may move `boundary`: its instant now and the instants it can't cross. A
-    /// neighbour that doesn't parse bounds nothing. Nil when the boundary itself doesn't parse, or
-    /// nothing is left between its neighbours.
+    /// Where the steppers may move `boundary`: its instant now and the instants it can't cross.
+    /// The times sit in two orders the checks keep: the start, then each segment's end; and the
+    /// start, each pause's start and end, then the run's end (the last segment's). In each, the
+    /// bound is the nearest neighbour that parses, past any that don't (as `check` carries the
+    /// last parsed time forward); then the 7-day limit and the `captured_at` bounds. Nil when the
+    /// boundary itself doesn't parse, or nothing is left between its neighbours.
     public func nudgeRange(_ boundary: Boundary, now: Int) -> (value: Int, range: ClosedRange<Int>)? {
         guard let value = instant(of: boundary) else { return nil }
-        var lows: [Int?] = [Self.minInstant]
-        var highs: [Int?] = [now + Self.maxAheadMs]
-        let last = segments.count - 1
-        let n = pauses.count
-        let start = instant(of: .start)
-        let runEnd = last >= 0 ? instant(of: .segmentEnd(last)) : nil
-        switch boundary {
-        case .start:
-            if last >= 0 { highs.append(instant(of: .segmentEnd(0))) }
-            if n > 0 { highs.append(instant(of: .pauseStart(0))) }
-            if let runEnd { lows.append(runEnd - RunFold.maxRunMs) }
-        case .segmentEnd(let i):
-            lows.append(i == 0 ? start : instant(of: .segmentEnd(i - 1)))
-            if i < last {
-                highs.append(instant(of: .segmentEnd(i + 1)))
-            } else {
-                // The run's end: after every pause, and within 7 days of the start.
-                if n > 0 { lows.append(instant(of: .pauseEnd(n - 1))) }
-                if let start { highs.append(start + RunFold.maxRunMs) }
+        var lo = Self.minInstant
+        var hi = now + Self.maxAheadMs
+        let runEnd: Boundary? = segments.isEmpty ? nil : .segmentEnd(segments.count - 1)
+        let orders: [[Boundary]] = [
+            [.start] + segments.indices.map { .segmentEnd($0) },
+            [.start] + pauses.indices.flatMap { [.pauseStart($0), .pauseEnd($0)] } + (runEnd.map { [$0] } ?? []),
+        ]
+        for order in orders {
+            guard let k = order.firstIndex(of: boundary) else { continue }
+            if let below = order[..<k].reversed().lazy.compactMap({ instant(of: $0) }).first {
+                lo = Swift.max(lo, below)
             }
-        case .pauseStart(let j):
-            lows.append(j == 0 ? start : instant(of: .pauseEnd(j - 1)))
-            highs.append(instant(of: .pauseEnd(j)))
-        case .pauseEnd(let j):
-            lows.append(instant(of: .pauseStart(j)))
-            highs.append(j + 1 < n ? instant(of: .pauseStart(j + 1)) : runEnd)
+            if let above = order[(k + 1)...].lazy.compactMap({ instant(of: $0) }).first {
+                hi = Swift.min(hi, above)
+            }
         }
-        let lo = lows.compactMap { $0 }.max() ?? Self.minInstant
-        let hi = highs.compactMap { $0 }.min() ?? now + Self.maxAheadMs
+        // The run's end within 7 days of the start.
+        if boundary == .start, let runEnd, let end = instant(of: runEnd) { lo = Swift.max(lo, end - RunFold.maxRunMs) }
+        if boundary == runEnd, let start = instant(of: .start) { hi = Swift.min(hi, start + RunFold.maxRunMs) }
         return lo <= hi ? (value, lo...hi) : nil
     }
 

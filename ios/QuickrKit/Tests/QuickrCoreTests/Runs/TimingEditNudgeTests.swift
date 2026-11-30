@@ -117,4 +117,29 @@ import Testing
             #expect(!moved, "out of range")
         }
     }
+
+    @Test func skipsANeighbourThatDoesntParseAndBoundsByTheNextOne() {
+        var d = T.draft()
+        d.segments[1].endedAt = ""
+        // Dress's end can't pass Shower's (4:00.250), past the blank lap.
+        for _ in 0..<5 {
+            let moved = d.nudge(.segmentEnd(2), by: -60, now: Self.now)
+            #expect(moved)
+        }
+        #expect(d.instant(of: .segmentEnd(2)) == T.ms("07:04:00.250"))
+        #expect(d.nudgeTarget(.segmentEnd(2), by: -1, now: Self.now) == nil)
+        // A blank pause start: its end is bounded by the run's start, and bounds the start.
+        var p = T.draft()
+        p.pauses[0].start = ""
+        #expect(p.nudgeRange(.pauseEnd(0), now: Self.now)?.range.lowerBound == T.ms("07:00:00.000"))
+        #expect(p.nudgeRange(.start, now: Self.now)?.range.upperBound == T.ms("07:01:30.000"))
+    }
+
+    @Test func theStartStaysWithinSevenDaysOfTheRunsEnd() {
+        let d = T.draft()
+        #expect(d.nudgeRange(.start, now: Self.now)?.range.lowerBound == T.ms("07:09:00.000") - RunFold.maxRunMs)
+        #expect(
+            d.nudgeRange(.segmentEnd(2), now: Self.now)?.range.upperBound
+                == Swift.min(T.ms("07:00:00.000") + RunFold.maxRunMs, Self.now + TimingDraft.maxAheadMs))
+    }
 }

@@ -58,9 +58,9 @@ api_level change.
   - `TimingUITests.testEditTimesThenTheStatsShowTheNewMedian` now scrolls to Teeth's end and the
     total, because the taller rows put them below the fold.
 - **QuickrKit host** `swift test --filter "TimingEditNudgeTests|DeepLinkTests|TimingEditTests|TimingEditModelTests|ToastTests"`:
-  76 tests in 7 suites passed.
-- **PWA** `heavy.sh make check-frontend`: 92 files, 2400 tests passed, plus format, lint, types
-  and build. The new tests are in `EntryEditPage.test.tsx` ("Edit times steppers": `?times=1`
+  78 tests in 7 suites passed (after the Codex fixes).
+- **PWA** `heavy.sh make check-frontend` (after the Codex fixes): 93 files, 2411 tests passed,
+  plus format, lint, types and build. The new tests are in `EntryEditPage.test.tsx` ("Edit times steppers": `?times=1`
   and −10 s ×3 then save, the clamp at the neighbours, the lap row's focus), in
   `EntriesPage.test.tsx` (the Edit times link, hidden while a remove is queued) and in
   `Toast.test.tsx`.
@@ -68,3 +68,26 @@ api_level change.
   verified with `cmp`):
   - PWA: "clamps at the neighbours…" failed (1 failed, 2 passed).
   - Swift: `TimingEditNudgeTests` failed 2 of 6.
+
+## Codex review
+
+- Round 1: `reviews/codex-r1.md`. Every finding was fixed:
+  - **P1** (PWA Adjust times raced the stop's sync): the entry page now keeps the `?times=1`
+    request in state. While this run's events are still queued it shows "Waiting for this run to
+    sync…", then loads the entry and opens the editor. Test: "Adjust times on a run still
+    syncing…".
+  - **P2** (clamps skipped past an unparseable neighbour): on both clients the bounds now walk
+    each order the check keeps, to the nearest neighbour that parses. Tests:
+    `skipsANeighbourThatDoesntParseAndBoundsByTheNextOne` (Swift), and on the PWA the
+    `withNudge` suite in `timingEdit.test.ts` (6 tests).
+  - **P2** (the PWA read `times` only on mount): each arrival, by location key, is now one
+    request, counted by `TimingSection`. Test: "opens the editor on each arrival, also on the
+    same page".
+  - **P2** (iOS could auto-open before a queued remove was seen): the auto-open now also waits
+    on `!actions.holdsEditTimes`. `readQueuedRemove()` already ran before the screen showed, and
+    `removeQueued` closes an open sheet anyway; the gate makes it independent of modifier order.
+  - **P3** (row hit areas and link names): the spec now states the deliberate difference (iOS:
+    the whole row is the button; PWA: the time). The PWA list links are named "Edit times, entry
+    from <time>".
+- The iOS UI rerun after the fixes (`EditTimesUITests`, `TimingUITests`, `EditTests`): **17/17
+  passed** (`xcresults/ui-codex-r1-fixes.*.json`; uptime 11:42 load 3.90, 11:48 load 5.01).

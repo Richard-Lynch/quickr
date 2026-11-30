@@ -134,6 +134,9 @@ function stubServer(e: EntryOut, patchReply?: (body: unknown) => Response, v = v
 /** The page's query client, to refetch as if the server's state moved on. */
 let queryClient = new QueryClient();
 
+/** The last `renderPage`'s router, to navigate as a link would. */
+let pageRouter: ReturnType<typeof createMemoryRouter> | null = null;
+
 function renderPage(at = `/t/routine/entries/${ENTRY_ID}`) {
   const router = createMemoryRouter(
     [
@@ -148,6 +151,7 @@ function renderPage(at = `/t/routine/entries/${ENTRY_ID}`) {
     ],
     { initialEntries: [at] },
   );
+  pageRouter = router;
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -1165,5 +1169,60 @@ describe('EntryEditPage Edit times steppers', () => {
     expect(button('Segment 1 ended: 1 second earlier')).toBeEnabled();
     // Saving would be valid: no client error on the field.
     expect(within(form).queryByText('Before the segment’s start')).toBeNull();
+  });
+});
+
+describe('EntryEditPage ?times=1 requests', () => {
+  afterEach(async () => {
+    await outbox.clear();
+    await refreshOutboxSnapshot();
+  });
+
+  it('opens the editor on each arrival, also on the same page; Back shows the entry', async () => {
+    stubServer(entry(steppedTiming), undefined, stepped);
+    const user = renderPage(`/t/routine/entries/${ENTRY_ID}?times=1`);
+    const form = await screen.findByRole('form', { name: 'Edit times' });
+    await waitFor(() => expect(pageRouter?.state.location.search).toBe(''));
+    await user.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: 'Edit times' })).toBeNull();
+    // The list's Edit times again, while this page is up: the parameter isn't lost.
+    await act(() => pageRouter?.navigate(`/t/routine/entries/${ENTRY_ID}?times=1`));
+    expect(await screen.findByRole('form', { name: 'Edit times' })).toBeInTheDocument();
+  });
+
+  it('Adjust times on a run still syncing: waits for its stop, then opens the editor', async () => {
+    let synced = false;
+    const base = entry(steppedTiming);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path.endsWith(`/entries/${ENTRY_ID}`))
+          return Promise.resolve(
+            synced ? json(200, base) : json(404, { code: 'not_found', detail: 'x', errors: [] }),
+          );
+        if (path.endsWith('/versions')) return Promise.resolve(json(200, [stepped]));
+        return Promise.resolve(json(404, { code: 'not_found', detail: 'x', errors: [] }));
+      }),
+    );
+    // The run's stop, queued here and not sent yet.
+    const stop = await outbox.enqueue('run.event', {
+      topic: { id: topic.id, slug: 'routine', name: 'Routine' },
+      run_id: ENTRY_ID,
+      version: 2,
+      steps: [],
+      requires_answers: false,
+      makes_entry: true,
+      event: { type: 'stop', at: formatInstant(Date.now()) },
+    } as never);
+    await refreshOutboxSnapshot();
+    renderPage(`/t/routine/entries/${ENTRY_ID}?times=1`);
+    expect(await screen.findByText('Waiting for this run to sync…')).toBeInTheDocument();
+    expect(screen.queryByText('Could not load this entry')).toBeNull();
+    // It syncs: the entry loads and the request, kept meanwhile, opens the editor.
+    synced = true;
+    await outbox.discard(stop.id);
+    await refreshOutboxSnapshot();
+    expect(await screen.findByRole('form', { name: 'Edit times' })).toBeInTheDocument();
   });
 });

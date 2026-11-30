@@ -253,13 +253,15 @@ chip. Untimed entries of a timed topic have no chip (timers.md §11.1).
   section until the ack, when the server's entry (revision bumped, `edited`
   still false, timers2.md §3.4) replaces the projection. `Edit times` (the
   whole-timing editor) remains for everything else.
-- **A lap row's time opens Edit times there:** with Edit times offered, each
-  segment row's time is a button (accent, with a pencil; the iOS row is one
-  button, `entry.timing.segment.<i>`; the PWA's is
-  `entry.timing.segment.edit.<i>`, "Dress, 5 minutes: edit its end time") that
+- **A lap row opens Edit times there:** with Edit times offered, a segment row
   opens the editor at that segment's end: scrolled to it, marked, and its
-  steppers focused (timers.md §11.2). While a remove is queued, or the run
-  hasn't synced, the times are plain text.
+  steppers focused (timers.md §11.2). Its time shows in the accent with a
+  pencil. The hit area differs on purpose: on iOS the whole row (label and
+  time) is one button, `entry.timing.segment.<i>` ("Dress, 5 minutes", hint
+  "Opens Edit times at its end."), as a list row is; on the PWA the time is the
+  button, `entry.timing.segment.edit.<i>` ("Dress, 5 minutes: edit its end
+  time"), since the row also holds Remove and isn't a link. While a remove is
+  queued, or the run hasn't synced, the times are plain text.
 - **Resume run** (`entry.resume` / `entry-resume`): shown when
   `resumable(entry, now)` from the detail (within 7 days of `timing.started_at`,
   OQ-1 detail rule); sends `reopen(target: timing.terminal_id)` — from the

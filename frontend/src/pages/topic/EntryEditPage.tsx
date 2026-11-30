@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 
 import { errorMessage } from '../../api/errors';
 import { useDeleteEntryWithUndo, useUpdateEntry } from '../../api/mutations';
@@ -17,6 +17,8 @@ import { PageSpinner } from '../../components/ui/Spinner';
 import { useToast } from '../../components/ui/Toast';
 import { answerValuesFromEntry, archivedValuesInEntry } from '../../lib/answerSchema';
 import { formatDateTime, toLocalInputValue } from '../../lib/dates';
+import { isRunEvent } from '../../lib/outbox/kinds';
+import { useOutbox } from '../../lib/outbox/useOutbox';
 import { useRuns } from '../../lib/runs/useRuns';
 import { useTopic } from './TopicLayout';
 
@@ -26,10 +28,17 @@ export function EntryEditPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const base = `/t/${topic.slug}`;
-  // `?times=1` (the list's "Edit times", the stop toast's "Adjust times") opens the timing
-  // editor once; the parameter is dropped so Back and a reload show the entry.
+  // `?times=1` (the list's "Edit times", the stop toast's "Adjust times"): each arrival is one
+  // request to open this entry's timing editor, kept until the editor can open (the run may
+  // still be syncing). The parameter is dropped so Back and a reload show the entry.
   const [params, setParams] = useSearchParams();
-  const [openTimes] = useState(() => params.get('times') === '1');
+  const location = useLocation();
+  const [seen, setSeen] = useState<string | null>(null);
+  const [timesRequest, setTimesRequest] = useState<{ entryId: string; n: number } | null>(null);
+  if (params.get('times') === '1' && seen !== location.key) {
+    setSeen(location.key);
+    setTimesRequest({ entryId, n: (timesRequest?.n ?? 0) + 1 });
+  }
   useEffect(() => {
     if (params.has('times'))
       setParams(
@@ -46,6 +55,16 @@ export function EntryEditPage() {
   const update = useUpdateEntry();
   const deleteWithUndo = useDeleteEntryWithUndo();
   const { hiddenEntries } = useRuns();
+  // This run's events still queued here (a Stop not yet synced): the entry isn't on the server
+  // yet, so the page waits for them and loads it after.
+  const { items } = useOutbox();
+  const runSyncing = items.some(
+    (i) => isRunEvent(i) && i.status === 'pending' && i.payload.run_id === entryId.toLowerCase(),
+  );
+  const { refetch, isError: entryFailed } = entry;
+  useEffect(() => {
+    if (!runSyncing && entryFailed) void refetch();
+  }, [runSyncing, entryFailed, refetch]);
 
   const version = useMemo(
     () => versions.data?.find((v) => v.version === entry.data?.version),
@@ -98,11 +117,11 @@ export function EntryEditPage() {
   // represented by the run, not shown as an entry.
   if (hiddenEntries.has(entryId.toLowerCase())) return <Navigate to={`${base}/record`} replace />;
 
-  if (entry.isPending || versions.isPending) {
+  if (entry.isPending || versions.isPending || (entry.isError && runSyncing)) {
     return (
       <>
         <TopBar back={back} title="Edit entry" />
-        <PageSpinner />
+        {runSyncing ? <PageSpinner label="Waiting for this run to sync" /> : <PageSpinner />}
       </>
     );
   }
@@ -151,7 +170,7 @@ export function EntryEditPage() {
               versions.data,
               s.version,
             )}
-            openEditor={openTimes}
+            openRequest={timesRequest?.entryId === entryId ? timesRequest.n : 0}
           />
         ) : null}
 

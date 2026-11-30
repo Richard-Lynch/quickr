@@ -326,58 +326,57 @@ function boundaryField(draft: TimingDraft, path: FieldPath): { id: string; text:
 }
 
 /**
- * Where the steppers may move a boundary: its instant now, and the instants it can't cross,
- * from the same rules `checkTimingDraft` applies (T2: segment ends in order; T3: pauses in
- * order, inside the run; the 7-day limit; the captured_at bounds). Equal to a neighbour is
- * allowed, as the server allows it. A neighbour that doesn't parse bounds nothing. Null when the
- * boundary itself doesn't parse, or nothing is left between its neighbours.
+ * Where the steppers may move a boundary: its instant now, and the instants it can't cross. The
+ * times sit in two orders the checks keep: the start, then each segment's end; and the start,
+ * each pause's start and end, then the run's end (the last segment's). In each, the bound is the
+ * nearest neighbour that parses, past any that don't (as `checkTimingDraft` carries the last
+ * parsed time forward); then the 7-day limit and the captured_at bounds. Equal to a neighbour is
+ * allowed, as the server allows it. Null when the boundary itself doesn't parse, or nothing is
+ * left between its neighbours.
  */
 export function nudgeRange(
   draft: TimingDraft,
   path: FieldPath,
   now: number = Date.now(),
 ): { value: number; lo: number; hi: number } | null {
-  const own = boundaryField(draft, path);
-  if (!own) return null;
-  const value = instantOf(draft, own.id, own.text);
-  if (value === null) return null;
   const at = (p: FieldPath): number | null => {
     const f = boundaryField(draft, p);
     return f ? instantOf(draft, f.id, f.text) : null;
   };
-  const lows: (number | null)[] = [MIN_INSTANT];
-  const highs: (number | null)[] = [now + MAX_AHEAD_MS];
-  const last = draft.segments.length - 1;
-  const start = at('started_at');
-  const runEnd = last >= 0 ? at(`segments.${String(last)}.ended_at`) : null;
-  const n = draft.pauses.length;
-  const seg = /^segments\.(\d+)\.ended_at$/.exec(path);
-  const pause = /^pauses\.(\d+)\.(start|end)$/.exec(path);
-  if (path === 'started_at') {
-    highs.push(last >= 0 ? at('segments.0.ended_at') : null);
-    if (n > 0) highs.push(at('pauses.0.start'));
-    if (runEnd !== null) lows.push(runEnd - MAX_RUN_MS);
-  } else if (seg) {
-    const i = Number(seg[1]);
-    lows.push(i === 0 ? start : at(`segments.${String(i - 1)}.ended_at`));
-    if (i < last) highs.push(at(`segments.${String(i + 1)}.ended_at`));
-    else {
-      // The run's end: after every pause, and within 7 days of the start.
-      if (n > 0) lows.push(at(`pauses.${String(n - 1)}.end`));
-      if (start !== null) highs.push(start + MAX_RUN_MS);
-    }
-  } else if (pause) {
-    const j = Number(pause[1]);
-    if (pause[2] === 'start') {
-      lows.push(j === 0 ? start : at(`pauses.${String(j - 1)}.end`));
-      highs.push(at(`pauses.${String(j)}.end`));
-    } else {
-      lows.push(at(`pauses.${String(j)}.start`));
-      highs.push(j + 1 < n ? at(`pauses.${String(j + 1)}.start`) : runEnd);
-    }
+  const value = at(path);
+  if (value === null) return null;
+  let lo = MIN_INSTANT;
+  let hi = now + MAX_AHEAD_MS;
+  const runEnd =
+    draft.segments.length > 0 ? `segments.${String(draft.segments.length - 1)}.ended_at` : null;
+  const orders: string[][] = [
+    ['started_at', ...draft.segments.map((_, i) => `segments.${String(i)}.ended_at`)],
+    [
+      'started_at',
+      ...draft.pauses.flatMap((_, j) => [`pauses.${String(j)}.start`, `pauses.${String(j)}.end`]),
+      ...(runEnd ? [runEnd] : []),
+    ],
+  ];
+  for (const order of orders) {
+    const k = order.indexOf(path);
+    if (k < 0) continue;
+    const below = order
+      .slice(0, k)
+      .reverse()
+      .map(at)
+      .find((x) => x !== null);
+    const above = order
+      .slice(k + 1)
+      .map(at)
+      .find((x) => x !== null);
+    if (below != null) lo = Math.max(lo, below);
+    if (above != null) hi = Math.min(hi, above);
   }
-  const lo = Math.max(...lows.filter((x) => x !== null));
-  const hi = Math.min(...highs.filter((x) => x !== null));
+  // The run's end within 7 days of the start.
+  const end = runEnd ? at(runEnd) : null;
+  const start = at('started_at');
+  if (path === 'started_at' && end !== null) lo = Math.max(lo, end - MAX_RUN_MS);
+  if (path === runEnd && start !== null) hi = Math.min(hi, start + MAX_RUN_MS);
   return lo <= hi ? { value, lo, hi } : null;
 }
 

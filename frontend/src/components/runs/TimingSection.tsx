@@ -39,10 +39,11 @@ interface Props {
   /** Device time, epoch ms (Resume's window). */
   now?: () => number;
   /**
-   * Open "Edit all times…" straight away (the entry link's `?times=1`: the entries list's
-   * "Edit times" and the stop toast's "Adjust times"); it waits while a removal is queued.
+   * Requests to open "Edit all times…" (the entry link's `?times=1`: the entries list's "Edit
+   * times" and the stop toast's "Adjust times"), counted: each new one opens it once. It waits
+   * while a removal is queued.
    */
-  openEditor?: boolean;
+  openRequest?: number;
 }
 
 /** What a Remove asks before it is sent (content-display.md §3.2). */
@@ -73,7 +74,7 @@ export function TimingSection({
   laps = [],
   ctx = null,
   now = Date.now,
-  openEditor = false,
+  openRequest = 0,
 }: Props) {
   const { items } = useOutbox();
   const { runs, deps, loaded: runsLoaded } = useRuns();
@@ -130,10 +131,11 @@ export function TimingSection({
     }));
   };
 
-  // `?times=1`: open the editor once, as "Edit all times…" would (not over a queued removal).
-  const [autoOpen, setAutoOpen] = useState(openEditor);
-  if (autoOpen && !pending) {
-    setAutoOpen(false);
+  // `?times=1`: each request opens the editor once, as "Edit all times…" would (not over a
+  // queued removal).
+  const [handled, setHandled] = useState(0);
+  if (openRequest > handled && !pending) {
+    setHandled(openRequest);
     open(entry.revision, entry.timing);
   }
 

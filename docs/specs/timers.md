@@ -1115,11 +1115,14 @@ a "Live Activities" switch, on by default.
     that segment's end, marked, with focus on its steppers; the entries list's
     **Edit times** (iOS: a leading swipe, the long-press menu and a VoiceOver
     action, `entry.editTimes` / `entry.contextEditTimes`; PWA: a link on each
-    timed entry, `entry-edit-times`); and the stop toast's **Adjust times**
-    beside Resume (`toast.secondaryAction` / `toast-secondary`). The last two
-    open the entry link with `?times=1`, which opens the editor once (on iOS,
-    once the run has synced; the PWA drops the parameter so Back and reload
-    show the entry).
+    timed entry, `entry-edit-times`, named "Edit times, entry from <time>");
+    and the stop toast's **Adjust times** beside Resume
+    (`toast.secondaryAction` / `toast-secondary`). The last two open the entry
+    link with `?times=1`. Each arrival is one request to open the editor,
+    kept until it can: never over a queued remove, and for a run whose stop is
+    still queued, once it syncs (iOS keeps the screen and waits; the PWA shows
+    "Waiting for this run to sync…" and loads the entry after). The PWA drops
+    the parameter so Back and reload show the entry.
 - **Stats:** a Timing section on the Overview: best, median and runs; total over
   time (a line of `active_ms` by end time); per-step median bars with best
   marked; skipped counts.
