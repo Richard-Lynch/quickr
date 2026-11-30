@@ -17,11 +17,13 @@ struct TopicProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: SelectTopicIntent, in context: Context) async -> TopicEntry {
-        await Self.snapshotEntry(for: configuration)
+        WidgetBootstrap.loadTheme()
+        return await Self.snapshotEntry(for: configuration)
     }
 
     func timeline(for configuration: SelectTopicIntent, in context: Context) async -> Timeline<TopicEntry> {
-        await Self.timeline(for: configuration)
+        WidgetBootstrap.loadTheme()
+        return await Self.timeline(for: configuration)
     }
 
     // The rules, without WidgetKit's `Context` (which tests can't make).

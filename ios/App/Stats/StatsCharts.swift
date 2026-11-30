@@ -544,9 +544,12 @@ struct SparklineView: View {
     }
 
     private func trend(_ model: SparklineModel, points: [QuestionSeries.Point]) -> some View {
-        HStack(spacing: 6) {
+        // Read here, in the body, so a theme change re-renders the chart; the Canvas closure only
+        // captures them (themes.md §3.2).
+        let ink = (accent: Color.qr.accent, surface: Color.qr.surface)
+        return HStack(spacing: 6) {
             GeometryReader { proxy in
-                if let laidOut = SparklineModel(series: points, width: proxy.size.width) { line(laidOut) }
+                if let laidOut = SparklineModel(series: points, width: proxy.size.width) { line(laidOut, ink: ink) }
             }
             VStack(alignment: .trailing) {
                 Text(ChartFormat.number(model.max))
@@ -562,7 +565,7 @@ struct SparklineView: View {
         .accessibilityValue("from \(ChartFormat.number(model.min)) to \(ChartFormat.number(model.max))")
     }
 
-    private func line(_ model: SparklineModel) -> some View {
+    private func line(_ model: SparklineModel, ink: (accent: Color, surface: Color)) -> some View {
         Canvas { context, _ in
             var path = Path()
             for (index, point) in model.path.enumerated() {
@@ -570,11 +573,11 @@ struct SparklineView: View {
                 if index == 0 { path.move(to: at) } else { path.addLine(to: at) }
             }
             context.stroke(
-                path, with: .color(.qr.accent), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                path, with: .color(ink.accent), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
             let r = SparklineModel.pad - 1
             let dot = Path(ellipseIn: CGRect(x: model.last.x - r, y: model.last.y - r, width: 2 * r, height: 2 * r))
-            context.fill(dot, with: .color(.qr.accent))
-            context.stroke(dot, with: .color(.qr.surface), lineWidth: 1.5)
+            context.fill(dot, with: .color(ink.accent))
+            context.stroke(dot, with: .color(ink.surface), lineWidth: 1.5)
         }
     }
 }

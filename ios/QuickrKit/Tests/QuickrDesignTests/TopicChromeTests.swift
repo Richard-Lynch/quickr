@@ -8,33 +8,36 @@ import Testing
 /// theme (appearance.md §6). The default theme is the accent tokens they drew before themes (§4.3).
 @Suite struct TopicChromeTests {
     static func token(_ name: String) -> Color { Color(name, bundle: .module) }
+    /// Built with an explicit app theme throughout: `ThemeRuntimeTests` switches the shared runtime.
+    static let pine = ThemeRuntime.resolve("pine")
 
     @Test func theDefaultThemeIsTheAccentChrome() {
         for theme in [
-            TopicTheme.default, TopicTheme(appearance: .init(icon: .emoji("🚿"), tags: ["Home"]), name: "Bath"),
+            TopicTheme(appearance: nil, name: "", appTheme: Self.pine),
+            TopicTheme(appearance: .init(icon: .emoji("🚿"), tags: ["Home"]), name: "Bath", appTheme: Self.pine),
         ] {
             let chrome = TopicChrome(theme)
-            #expect(chrome.primaryFill() == Self.token("accent"))
-            #expect(chrome.primaryFill(pressed: true) == Self.token("accent-strong"))
-            #expect(chrome.onPrimary == Self.token("on-accent"))
-            #expect(chrome.softFill == Self.token("accent-soft"))
-            #expect(chrome.onSoft == Self.token("accent-strong"))
-            #expect(chrome.bar == Self.token("accent"))
+            #expect(chrome.primaryFill() == Self.token("pine/accent"))
+            #expect(chrome.primaryFill(pressed: true) == Self.token("pine/accent-strong"))
+            #expect(chrome.onPrimary == Self.token("pine/on-accent"))
+            #expect(chrome.softFill == Self.token("pine/accent-soft"))
+            #expect(chrome.onSoft == Self.token("pine/accent-strong"))
+            #expect(chrome.bar == Self.token("pine/accent"))
             #expect(chrome.showsBar(isDue: true))
             #expect(!chrome.showsBar(isDue: false), "no bar at rest without a colour")
             #expect(chrome.border(isDue: false) == nil)
-            #expect(chrome.border(isDue: true) == Self.token("accent").opacity(0.45))
+            #expect(chrome.border(isDue: true) == Self.token("pine/accent").opacity(0.45))
         }
     }
 
     @Test func aColouredThemeFillsWithItsTint() {
-        let theme = TopicTheme(appearance: .init(color: .teal), name: "Water")
+        let theme = TopicTheme(appearance: .init(color: .teal), name: "Water", appTheme: Self.pine)
         let chrome = TopicChrome(theme)
         #expect(chrome.primaryFill() == Self.token("topic-teal-tint"))
         #expect(chrome.primaryFill(pressed: true) == Self.token("topic-teal-tint").opacity(0.85))
         #expect(chrome.onPrimary == Self.token("topic-teal-on"))
         #expect(chrome.softFill == Self.token("topic-teal-soft"))
-        #expect(chrome.onSoft == Self.token("ink"), "text on tintSoft is ink (§4.3)")
+        #expect(chrome.onSoft == Self.token("pine/ink"), "text on tintSoft is the app theme's ink (§4.3)")
         #expect(chrome.bar == Self.token("topic-teal-tint"))
         #expect(chrome.showsBar(isDue: false), "a coloured tile shows its bar at rest")
         #expect(chrome.border(isDue: true) == Self.token("topic-teal-tint").opacity(0.45))

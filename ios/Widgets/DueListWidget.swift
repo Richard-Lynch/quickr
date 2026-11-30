@@ -16,10 +16,12 @@ struct DueListProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping @Sendable (DueListEntry) -> Void) {
+        WidgetBootstrap.loadTheme()
         Task { completion(await Self.snapshotEntry()) }
     }
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<DueListEntry>) -> Void) {
+        WidgetBootstrap.loadTheme()
         Task { completion(await Self.timeline()) }
     }
 

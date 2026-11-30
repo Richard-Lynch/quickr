@@ -71,12 +71,12 @@ public struct RunActivityLockScreenContent<Buttons: View>: View {
 public enum RunActivityTheme {
     /// The Lock Screen's background: the paper, or the topic's `tintSoft` when it has a colour.
     public static func background(_ theme: TopicTheme) -> Color {
-        theme.isTinted ? theme.tintSoft : .qr.paper
+        theme.isTinted ? theme.tintSoft : QuickrPalette(theme: theme.appTheme).paper
     }
 
     /// The primary button's tint: the accent-strong, or the topic's `tint` when it has a colour.
     public static func primaryTint(_ theme: TopicTheme) -> Color {
-        theme.isTinted ? theme.tint : .qr.accentStrong
+        theme.isTinted ? theme.tint : QuickrPalette(theme: theme.appTheme).accentStrong
     }
 }
 

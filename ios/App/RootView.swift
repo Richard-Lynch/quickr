@@ -42,6 +42,8 @@ struct RootView: View {
             FormDemoView(demo: demo)
         } else if Self.snippetGallery {
             SnippetGalleryView()
+        } else if ThemeLaunch.showsSpike {
+            ThemeSpikeView()
         } else {
             stack
         }

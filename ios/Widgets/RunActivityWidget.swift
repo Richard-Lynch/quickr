@@ -12,9 +12,12 @@ import WidgetKit
 struct RunActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RunActivityAttributes.self) { context in
-            RunActivityLockScreen(context: context)
+            // The app theme, read at render time (themes.md §3.4); not in the attributes or state.
+            WidgetBootstrap.loadTheme()
+            return RunActivityLockScreen(context: context)
                 .activityBackgroundTint(RunActivityTheme.background(context.attributes.theme))
         } dynamicIsland: { context in
+            WidgetBootstrap.loadTheme()
             let display = RunActivityDisplay(state: context.state, topicName: context.attributes.topicName)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
