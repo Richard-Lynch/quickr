@@ -1,4 +1,4 @@
-# quickR iOS: requirements and decisions
+# trackR iOS: requirements and decisions
 
 Captured from the planning interview on 2026-10-17. The plan in
 [PLAN.md](PLAN.md) must satisfy all of these. If something here turns out to be
@@ -8,7 +8,7 @@ infeasible, the plan must say so explicitly.
 
 | Topic                    | Decision                                                                                                                                                                                                                                                                                  |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Approach                 | **Native SwiftUI** app that talks to the existing quickR backend. Not Capacitor or another web wrapper.                                                                                                                                                                                   |
+| Approach                 | **Native SwiftUI** app that talks to the existing trackR backend. Not Capacitor or another web wrapper.                                                                                                                                                                                   |
 | Apple program            | **Paid Apple Developer Program**: APNs, TestFlight, 1-year provisioning. The user is **not enrolled yet** (on 2026-10-17).                                                                                                                                                                |
 | Scope                    | **Full parity with the PWA.** That covers the due-first home, quick-log tiles, record screen, entries (list, filter, edit, delete with undo, CSV), topic create, question builder with version check and publish, schedule editor, archive and delete, stats and series charts, settings. |
 | Native extras (in scope) | **Log from a notification** (answer actions on the reminder), **Widgets** (Home and Lock Screen, interactive quick-log), **Siri, Shortcuts and the Action button** (App Intents).                                                                                                         |
@@ -17,12 +17,12 @@ infeasible, the plan must say so explicitly.
 | Platform                 | **iOS 26+, iPhone only.**                                                                                                                                                                                                                                                                 |
 | Offline                  | **Offline-first.** A local store of topics, questions (all versions) and entries. Logging always works instantly and syncs later. History can be browsed offline.                                                                                                                         |
 | Reminders                | **Server-sent APNs**, sent by the existing scheduler as Web Push is today. An **on-device local-notification fallback will probably be added later**, so the design must not rule it out (keep due computation and notification identifiers compatible with that).                        |
-| Bundle IDs               | `com.bahumia.quickr`, with extensions under it (e.g. `com.bahumia.quickr.widgets`). App Group `group.com.bahumia.quickr`. Display name "quickR".                                                                                                                                          |
+| Bundle IDs               | `com.bahumia.quickr`, with extensions under it (e.g. `com.bahumia.quickr.widgets`). App Group `group.com.bahumia.quickr`. Display name "trackR" ("quickR" until v0.4.x, #339).                                                                                                                                          |
 | Web app                  | **Keep it working, with full feature parity where possible.** Backend changes must stay compatible with the PWA. New capabilities (e.g. logging from a notification) should reach the web app too where the platform allows.                                                              |
 
 ## Change policy (added 2026-10-17)
 
-quickR is **not a production system yet**. If building the app shows that a backend or interface
+trackR is **not a production system yet**. If building the app shows that a backend or interface
 change would make the overall design cleaner, make it, including breaking changes. Every consumer
 must be updated in the same work package: the PWA, MCP, the tests and the generated clients.
 
@@ -38,7 +38,7 @@ This replaces the "additive only" wording in PLAN §5 and §1.
 
 - **Hosting (later):** the backend runs on a home box behind **Cloudflare
   Access**. The app sends Access service-token headers (`CF-Access-Client-Id` /
-  `CF-Access-Client-Secret`) as its app token. The quickR services themselves
+  `CF-Access-Client-Secret`) as its app token. The trackR services themselves
   stay open (no auth in the app server). **Local first:** develop against the
   local docker stack now. The Cloudflare setup is a later milestone and is
   mostly the user's work.

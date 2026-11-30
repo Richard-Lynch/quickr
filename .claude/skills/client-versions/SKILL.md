@@ -1,6 +1,6 @@
 ---
 name: client-versions
-description: How quickR's API levels and forced updates work, and the procedures that touch them. Use when making a breaking API or wire change (bumping shared/api-level.json), merging main into an integration branch at a different API level, resolving compat/supported-clients.json conflicts, handling TestFlight bot PRs, tagging a release, or deciding the deploy order for app and server.
+description: How trackR's API levels and forced updates work, and the procedures that touch them. Use when making a breaking API or wire change (bumping shared/api-level.json), merging main into an integration branch at a different API level, resolving compat/supported-clients.json conflicts, handling TestFlight bot PRs, tagging a release, or deciding the deploy order for app and server.
 ---
 
 # Client versions: API levels, the compat gate and releases

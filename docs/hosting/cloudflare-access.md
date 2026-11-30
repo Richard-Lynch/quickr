@@ -1,6 +1,6 @@
-# quickR behind Cloudflare Access
+# trackR behind Cloudflare Access
 
-Cloudflare Access can put a sign-in in front of a self-hosted quickR without
+Cloudflare Access can put a sign-in in front of a self-hosted trackR without
 opening a port. Each client signs in differently:
 
 | Client                | How it gets past Access                                                                                  |
@@ -9,7 +9,7 @@ opening a port. Each client signs in differently:
 | The iOS app           | A **service token**, sent as two headers on every request (a **Service Auth** policy)                    |
 | MCP clients           | Their own service token, on a separate application for `/mcp` (section 5)                                |
 
-Access is the only gate. quickR itself never reads the token, the
+Access is the only gate. trackR itself never reads the token, the
 `Cf-Access-Jwt-Assertion` header or the cookie: neither nginx
 (`frontend/nginx.conf`) nor the backend inspects them, and the origin stays open
 behind the tunnel.
@@ -48,12 +48,12 @@ authentication** (section 3, "Strict mode"):
 
 | Request                           | Strict off              | Strict on               | The app says                                                                  |
 | --------------------------------- | ----------------------- | ----------------------- | ----------------------------------------------------------------------------- |
-| No token headers                  | `302` to the login page | `302` to the login page | "Something answered, but it isn't quickR", plus the token field               |
+| No token headers                  | `302` to the login page | `302` to the login page | "Something answered, but it isn't trackR", plus the token field               |
 | A wrong, revoked or expired token | `302` to the login page | `401` or `403`          | Strict off: as above. Strict on: "The server refused access", check the token |
-| A valid token                     | Forwarded to quickR     | Forwarded to quickR     | Connects                                                                      |
+| A valid token                     | Forwarded to trackR     | Forwarded to trackR     | Connects                                                                      |
 
 The app follows no redirects and keeps no cookies, so either way it never
-mistakes the login page for quickR. Every case is tested: the `302` and `403` cases
+mistakes the login page for trackR. Every case is tested: the `302` and `403` cases
 in section 6, and `401` by a unit test.
 
 ## 3. A service token for the app
@@ -111,7 +111,7 @@ Where the token lives, and how it's sent:
 - Requests, errors and logs show the headers redacted.
 - **Password AutoFill** can fill the two fields from the Passwords app or a
   password manager, and offers to save a token typed by hand (section 7). That
-  copy is yours, and quickR's own copy is still only the Keychain item above.
+  copy is yours, and trackR's own copy is still only the Keychain item above.
 
 **Settings ▸ Cloudflare Access** shows the Client ID, never the secret, and has
 **Replace token…** and **Remove token**.
@@ -167,13 +167,13 @@ or a `403` in strict mode.
 The suite checks that:
 
 - the server probe, through the real `URLSession` transport, doesn't follow the
-  redirect, and reads it as "not quickR, add a token";
+  redirect, and reads it as "not trackR, add a token";
 - in strict mode, a wrong token's `403` reads as "access refused", while no
   token still gets the login page;
 - with the token from the Keychain, onboarding connects and a log reaches the
   server;
 - with the token revoked at the gate, the log waits in the outbox, unfailed and
-  never reaching quickR;
+  never reaching trackR;
 - once the new token is saved, the log is sent exactly once.
 
 ### Manual, through the real tunnel
