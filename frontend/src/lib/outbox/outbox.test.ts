@@ -463,7 +463,7 @@ describe('outbox', () => {
 describe('held: the bundle is outdated (client-versions.md §5.3)', () => {
   const outdated = {
     code: 'client_outdated',
-    detail: 'This version of quickR is too old for the server.',
+    detail: 'This version of trackR is too old for the server.',
     errors: [],
     min_client_level: 2,
     client_level: 1,

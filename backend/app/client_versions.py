@@ -48,7 +48,7 @@ _CHANNEL_PLATFORMS: dict[str, Platform] = {"ios": "ios", "ui": "web"}
 
 OUTDATED_STATUS = 426
 OUTDATED_DETAIL = (
-    "This version of quickR is too old for the server. Update it from TestFlight (or reload the "
+    "This version of trackR is too old for the server. Update it from TestFlight (or reload the "
     "web app) to keep syncing. Nothing on this device has been lost."
 )
 

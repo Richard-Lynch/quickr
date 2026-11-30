@@ -39,7 +39,7 @@ export function Logo({ className }: { className?: string | undefined }) {
         'group inline-flex items-center gap-2 font-display text-[1.35rem] font-bold tracking-tight',
         className,
       )}
-      aria-label="quickR — all topics"
+      aria-label="trackR — all topics"
     >
       <AppMark className="size-7 transition-transform group-active:scale-90" />
       <span>
