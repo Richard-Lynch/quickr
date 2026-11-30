@@ -92,12 +92,16 @@ extension TileUITests {
         // The server has the stop, and once a pull has returned this device has applied its ack,
         // so the run row is gone here: a reopen goes from the entry.
         XCTAssertTrue(resumeWait(find("debug.serverRun"), prefix: "stopped", timeout: 15))
+        // The saved toast (two rows with Adjust times) covers the bottom debug controls: close it.
+        let dismiss = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Dismiss Saved TikTok"))
+            .firstMatch
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 10), "the saved toast")
+        dismiss.tap()
+        XCTAssertTrue(find("toast.text").waitForNonExistence(timeout: 5), "the toast went")
         find("debug.pull").tap()
         XCTAssertTrue(resumeWait(find("debug.pulled"), prefix: "pulled 1", timeout: 15))
         let reopen = find("tile.tiktok.reopen")
         XCTAssertTrue(reopen.waitForExistence(timeout: 10))
-        // The saved toast covers the bottom debug controls until it goes.
-        XCTAssertTrue(find("toast.text").waitForNonExistence(timeout: 10), "the toast went")
 
         find("debug.offline").tap()
         XCTAssertTrue(resumeWait(app.buttons["sync.pill"], prefix: "Offline", timeout: 10), "offline first")
