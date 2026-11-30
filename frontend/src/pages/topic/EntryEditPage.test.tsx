@@ -1172,6 +1172,42 @@ describe('EntryEditPage Edit times steppers', () => {
   });
 });
 
+describe('EntryEditPage Edit times at large text', () => {
+  // A field under 16rem (large text, #350) shows a date input and a time-of-day input in place
+  // of the datetime-local, by a container query jsdom doesn't apply: all three are in the DOM.
+  it('the date and time-of-day inputs edit the same time as the datetime-local', async () => {
+    stubServer(entry(steppedTiming), undefined, stepped);
+    renderPage(`/t/routine/entries/${ENTRY_ID}?times=1`);
+    const form = await screen.findByRole('form', { name: 'Edit times' });
+    const whole = within(form).getByLabelText('Segment 1 ended');
+    const date = within(form).getByLabelText('Segment 1 ended, date');
+    const time = within(form).getByLabelText('Segment 1 ended, time');
+    const day = localAt('2026-10-23T08:02:00Z').slice(0, 10);
+    expect(date).toHaveValue(day);
+    expect(time).toHaveValue(localAt('2026-10-23T08:02:00Z').slice(11));
+    expect(time).toHaveAttribute('step', '1');
+    // They share the field's hint (or error).
+    expect(time.getAttribute('aria-describedby')).toBe(whole.getAttribute('aria-describedby'));
+
+    fireEvent.change(time, { target: { value: localAt('2026-10-23T08:01:30Z').slice(11) } });
+    expect(whole).toHaveValue(localAt('2026-10-23T08:01:30Z'));
+    expect(within(form).getByText('Wash: 1:30')).toBeInTheDocument();
+    expect(date).toHaveValue(day);
+
+    // The steppers move the time of day shown.
+    fireEvent.click(
+      within(form).getByRole('button', { name: 'Segment 1 ended: 10 seconds earlier' }),
+    );
+    expect(time).toHaveValue(localAt('2026-10-23T08:01:20Z').slice(11));
+    expect(within(form).getByText('Wash: 1:20')).toBeInTheDocument();
+
+    // A date typed keeps the time of day.
+    fireEvent.change(date, { target: { value: '2026-10-24' } });
+    expect(whole).toHaveValue(`2026-10-24T${localAt('2026-10-23T08:01:20Z').slice(11)}`);
+    expect(time).toHaveValue(localAt('2026-10-23T08:01:20Z').slice(11));
+  });
+});
+
 describe('EntryEditPage ?times=1 requests', () => {
   afterEach(async () => {
     await outbox.clear();

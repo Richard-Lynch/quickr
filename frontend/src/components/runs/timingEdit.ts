@@ -74,6 +74,23 @@ export function fromLocalInput(value: string): number | null {
   return Number.isNaN(t) ? null : t;
 }
 
+/**
+ * A field's value as its date and its time of day (split at the `T`), for the two inputs a field
+ * too narrow for a `datetime-local` shows; the time is empty when there's no `T`. `joinLocal`
+ * puts them back.
+ */
+export function splitLocal(value: string): { date: string; time: string } {
+  const at = value.indexOf('T');
+  return at < 0
+    ? { date: value, time: '' }
+    : { date: value.slice(0, at), time: value.slice(at + 1) };
+}
+
+/** The date and time-of-day inputs as one value (`splitLocal`'s inverse). */
+export function joinLocal(date: string, time: string): string {
+  return time ? `${date}T${time}` : date;
+}
+
 /** The draft a stopped run's timing opens as. */
 export function draftFromTiming(timing: Timing): TimingDraft {
   const originals: Record<string, Original> = {};

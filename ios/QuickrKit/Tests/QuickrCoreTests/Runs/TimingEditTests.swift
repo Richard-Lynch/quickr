@@ -51,6 +51,26 @@ import Testing
         #expect(Self.utc.milliseconds("2026-04-31 07:00:00") == nil, "a day April doesn't have")
     }
 
+    @Test func splitsATimeIntoItsDateAndTimeOfDayAndJoinsThemBack() {
+        let split = TimingEditClock.split
+        #expect(split("2026-10-23 07:04:05") == ("2026-10-23", "07:04:05"))
+        #expect(split("2026-10-23T07:04") == ("2026-10-23", "07:04"))
+        #expect(split("2026-10-23") == ("2026-10-23", ""))
+        #expect(split(" 07:04:05") == ("", "07:04:05"))
+        #expect(split("") == ("", ""))
+        let join = TimingEditClock.joined
+        #expect(join("2026-10-24", "07:04:05") == "2026-10-24 07:04:05")
+        #expect(join("2026-10-24", "") == "2026-10-24")
+        #expect(join("", "07:04:05") == " 07:04:05")
+        // A separator typed into the date stays out of the time.
+        #expect(join("2026-10-2 4", "07:04:05") == "2026-10-24 07:04:05")
+        #expect(join("2026-10-24T", "07:04:05") == "2026-10-24 07:04:05")
+        for text in ["2026-10-23 07:04:05", "2026-10-23", " 07:04:05", "", "nope", "2026-10-23 7:4"] {
+            let (date, time) = split(text)
+            #expect(join(date, time) == text)
+        }
+    }
+
     @Test func anUntouchedDraftSendsTheExactInstants() throws {
         let r = Self.check(Self.draft())
         #expect(r.errors.isEmpty)
