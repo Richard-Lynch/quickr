@@ -60,6 +60,57 @@ final class EditTimesUITests: XCTestCase {
         waitForExpectations(timeout: 15)
     }
 
+    /// At the largest accessibility size the whole time was cut to "2026-11-2…" (#350): Dress's end
+    /// shows its date on a line of its own (`.date`) and the time of day in the field, which the
+    /// steppers move and which takes typing, the date kept.
+    @MainActor
+    func testAtAccessibilitySizesTheTimeOfDayHasAFieldOfItsOwn() {
+        let app = launch(
+            open: "quickr://t/morning",
+            extra: [
+                "-QuickrSeedTimedTopic", "-UIPreferredContentSizeCategoryName",
+                "UICTContentSizeCategoryAccessibilityXXXL",
+            ])
+        XCTAssertTrue(element("overview.timing.median", in: app).waitForExistence(timeout: 20))
+        openEntry(app)
+        let dress = element("entry.timing.segment.1", in: app)
+        XCTAssertTrue(dress.waitForExistence(timeout: 15))
+        for _ in 0..<6 where !dress.isHittable { app.swipeUp() }
+        dress.tap()
+
+        let time = app.textFields["timing.segment1.end"]
+        let date = app.textFields["timing.segment1.end.date"]
+        XCTAssertTrue(time.waitForExistence(timeout: 10))
+        XCTAssertTrue(date.exists)
+        let day = date.value as? String ?? ""
+        let shown = time.value as? String ?? ""
+        XCTAssertNotNil(day.wholeMatch(of: /\d{4}-\d{2}-\d{2}/), day)
+        XCTAssertNotNil(shown.wholeMatch(of: /\d{2}:\d{2}:\d{2}/), shown)
+        XCTAssertTrue(app.frame.contains(time.frame) && app.frame.contains(date.frame), "both on screen")
+
+        let minus10 = app.buttons["timing.segment1.end.step.-10"]
+        XCTAssertTrue(minus10.isHittable)
+        minus10.tap()
+        XCTAssertEqual(
+            time.value as? String, TimingUITests.shifted("\(day) \(shown)", by: -10).map { String($0.suffix(8)) })
+        XCTAssertEqual(date.value as? String, day)
+        XCTAssertEqual(element("timing.segment1.end.hint", in: app).label, "Dress: 4:50")
+
+        // Typed seconds land in the time: after the text, two back and "45" (or "15").
+        let stepped = time.value as? String ?? ""
+        let seconds = Int(stepped.suffix(2)) ?? 0
+        let typed = seconds == 45 ? 15 : 45
+        time.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        time.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + String(typed))
+        XCTAssertEqual(time.value as? String, "\(stepped.prefix(6))\(typed)")
+        XCTAssertEqual(date.value as? String, day)
+        let dressSeconds = 290 + typed - seconds
+        XCTAssertEqual(
+            element("timing.segment1.end.hint", in: app).label,
+            "Dress: \(dressSeconds / 60):\(String(format: "%02d", dressSeconds % 60))")
+        app.buttons["timing.cancel"].tap()
+    }
+
     /// The entries list's long-press "Edit times" opens the sheet; Breakfast's end (a minute after
     /// Dress's) goes −1 min onto Dress's end exactly, and no earlier: its earlier steppers are off.
     @MainActor

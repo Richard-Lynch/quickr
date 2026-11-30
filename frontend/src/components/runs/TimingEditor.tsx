@@ -13,6 +13,7 @@ import { stepLabel } from './AdjustTimeSheet';
 import {
   checkTimingDraft,
   draftFromTiming,
+  joinLocal,
   localTimeNote,
   NUDGE_STEPS,
   nudgeTarget,
@@ -20,11 +21,21 @@ import {
   withNewSegment,
   withNudge,
   withSegmentStep,
+  splitLocal,
   type FieldErrors,
   type TimingDraft,
 } from './timingEdit';
 
 const LAP = '__lap__';
+
+/** A segment's or pause's card: its times beside the remove button, or the step's select. */
+const ROW =
+  '@container/row grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
+/**
+ * A time in a card too narrow to give it 16rem beside the remove button (large text, #350) takes
+ * the card's whole width; a pause's start then goes under the button.
+ */
+const NARROW_ROW_SPAN = '@max-[19rem]/row:col-span-full';
 
 interface Props {
   timing: Timing;
@@ -166,15 +177,12 @@ export function TimingEditor({
         error={errorAt('started_at')}
         hint={localTimeNote(draft.started_at) ?? undefined}
       >
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            type="datetime-local"
-            step={1}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
+        {(ids) => (
+          <TimeInput
+            {...ids}
+            label="Started"
             value={draft.started_at}
-            onChange={(e) => update('started_at', { ...draft, started_at: e.target.value })}
+            onChange={(value) => update('started_at', { ...draft, started_at: value })}
           />
         )}
       </Field>
@@ -189,10 +197,7 @@ export function TimingEditor({
             const stepError = errorAt(`segments.${String(i)}.step`);
             const endError = errorAt(`segments.${String(i)}.ended_at`);
             return (
-              <li
-                key={seg.uid}
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
+              <li key={seg.uid} className={ROW}>
                 <Field label={`Segment ${n}`} error={stepError}>
                   {({ id, describedBy, invalid }) => (
                     <Select
@@ -222,7 +227,7 @@ export function TimingEditor({
                 <Field
                   label={`Segment ${n} ended`}
                   error={endError}
-                  className="col-start-1 sm:col-start-auto"
+                  className={cn('col-start-1 sm:col-start-auto', NARROW_ROW_SPAN)}
                   hint={
                     localTimeNote(seg.ended_at) ??
                     (shown?.active_ms != null
@@ -232,19 +237,16 @@ export function TimingEditor({
                       : undefined)
                   }
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Segment ${n} ended`}
                       value={seg.ended_at}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         update(`segments.${String(i)}.ended_at`, {
                           ...draft,
                           segments: draft.segments.map((s, j) =>
-                            j === i ? { ...s, ended_at: e.target.value } : s,
+                            j === i ? { ...s, ended_at: value } : s,
                           ),
                         })
                       }
@@ -325,24 +327,19 @@ export function TimingEditor({
                 pauses: draft.pauses.map((x, j) => (j === i ? { ...x, [field]: value } : x)),
               });
             return (
-              <li
-                key={p.uid}
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
+              <li key={p.uid} className={ROW}>
                 <Field
                   label={`Pause ${n} started`}
                   error={errorAt(`pauses.${String(i)}.start`)}
                   hint={localTimeNote(p.start) ?? undefined}
+                  className={NARROW_ROW_SPAN}
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Pause ${n} started`}
                       value={p.start}
-                      onChange={(e) => set('start', e.target.value)}
+                      onChange={(value) => set('start', value)}
                     />
                   )}
                 </Field>
@@ -351,17 +348,14 @@ export function TimingEditor({
                   label={`Pause ${n} ended`}
                   error={errorAt(`pauses.${String(i)}.end`)}
                   hint={localTimeNote(p.end) ?? undefined}
-                  className="col-start-1 sm:col-start-auto"
+                  className={cn('col-start-1 sm:col-start-auto', NARROW_ROW_SPAN)}
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Pause ${n} ended`}
                       value={p.end}
-                      onChange={(e) => set('end', e.target.value)}
+                      onChange={(value) => set('end', value)}
                     />
                   )}
                 </Field>
@@ -369,7 +363,7 @@ export function TimingEditor({
                 <IconButton
                   label={`Remove pause ${n}`}
                   size="sm"
-                  className="col-start-2 row-start-1 mt-8 self-start hover:bg-danger-soft hover:text-danger sm:col-start-3"
+                  className="col-start-2 row-start-1 mt-8 self-start hover:bg-danger-soft hover:text-danger sm:col-start-3 @max-[19rem]/row:mt-0"
                   onClick={() =>
                     update('pauses', { ...draft, pauses: draft.pauses.filter((_, j) => j !== i) })
                   }
@@ -415,6 +409,63 @@ export function TimingEditor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A time to the second, as a `datetime-local`. Where that would be cut (under 16rem: large text,
+ * #350), a date input and a time-of-day input (the time the steppers move) on lines of their own
+ * take its place. Both are rendered and a container query shows one; the hidden one is out of
+ * the tab order and the accessibility tree.
+ */
+function TimeInput({
+  id,
+  describedBy,
+  invalid,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  describedBy: string | undefined;
+  invalid: boolean;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { date, time } = splitLocal(value);
+  const shared = { 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
+  return (
+    <div className="@container">
+      <Input
+        id={id}
+        type="datetime-local"
+        step={1}
+        className="@max-[16rem]:hidden"
+        {...shared}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div className="hidden flex-col gap-1.5 @max-[16rem]:flex">
+        <Input
+          type="date"
+          aria-label={`${label}, date`}
+          className="@max-[16rem]:px-2.5"
+          {...shared}
+          value={date}
+          onChange={(e) => onChange(joinLocal(e.target.value, time))}
+        />
+        <Input
+          type="time"
+          step={1}
+          aria-label={`${label}, time`}
+          className="@max-[16rem]:px-2.5"
+          {...shared}
+          value={time}
+          onChange={(e) => onChange(joinLocal(date, e.target.value))}
+        />
+      </div>
+    </div>
   );
 }
 

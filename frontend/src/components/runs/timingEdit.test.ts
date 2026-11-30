@@ -7,9 +7,11 @@ import {
   checkTimingDraft,
   draftFromTiming,
   fromLocalInput,
+  joinLocal,
   localTimeNote,
   nudgeRange,
   nudgeTarget,
+  splitLocal,
   timingFieldOf,
   toLocalSeconds,
   withNewPause,
@@ -384,5 +386,20 @@ describe('withNudge', () => {
     const near = ms('07:09:00.000');
     const end = nudgeTarget(d, 'segments.2.ended_at', 60, near);
     expect(end).toBeLessThanOrEqual(near + 24 * 3_600_000);
+  });
+});
+
+describe('splitLocal / joinLocal', () => {
+  it('splits a value into its date and time of day, and joins them back', () => {
+    expect(splitLocal('2026-10-23T07:04:05')).toEqual({ date: '2026-10-23', time: '07:04:05' });
+    expect(splitLocal('2026-10-23')).toEqual({ date: '2026-10-23', time: '' });
+    expect(splitLocal('T07:04')).toEqual({ date: '', time: '07:04' });
+    expect(joinLocal('2026-10-24', '07:04:05')).toBe('2026-10-24T07:04:05');
+    expect(joinLocal('2026-10-24', '')).toBe('2026-10-24');
+    expect(joinLocal('', '07:04:05')).toBe('T07:04:05');
+    for (const value of ['2026-10-23T07:04:05', '2026-10-23', 'T07:04', '', 'nope']) {
+      const { date, time } = splitLocal(value);
+      expect(joinLocal(date, time)).toBe(value);
+    }
   });
 });

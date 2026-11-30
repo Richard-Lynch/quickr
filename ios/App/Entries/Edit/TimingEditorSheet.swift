@@ -206,26 +206,28 @@ struct TimingEditorSheet: View {
 
     /// A time with seconds as text (`2026-10-24 07:15:30`), its steppers, its error, and a
     /// clock-change note or the segment's live duration. The field is adjustable too: VoiceOver's
-    /// swipe up or down moves it a second.
+    /// swipe up or down moves it a second. At accessibility sizes, where the whole text was cut
+    /// to "2026-10-2…", the date gets a smaller line of its own (`<id>.date`) and the field
+    /// (`<id>`) holds the time of day, which the steppers move.
     private func timeField(
         _ label: String, text: Binding<String>, boundary: TimingDraft.Boundary, id: String, hint: String? = nil
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label).font(.qr(.label))
-            TextField("yyyy-mm-dd hh:mm:ss", text: text)
-                .font(.qr(.mono))
-                .keyboardType(.numbersAndPunctuation)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .accessibilityLabel(label)
-                .accessibilityIdentifier(id)
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: editor.nudge(boundary, by: 1)
-                    case .decrement: editor.nudge(boundary, by: -1)
-                    @unknown default: break
-                    }
-                }
+            if typeSize.isAccessibilitySize {
+                timeText("yyyy-mm-dd", text: datePart(text), font: .qr(.monoCaption))
+                    .accessibilityLabel("\(label), date")
+                    .accessibilityIdentifier("\(id).date")
+                timeText("hh:mm:ss", text: timeOfDayPart(text))
+                    .accessibilityLabel("\(label), time")
+                    .accessibilityIdentifier(id)
+                    .accessibilityAdjustableAction(adjusting(boundary))
+            } else {
+                timeText("yyyy-mm-dd hh:mm:ss", text: text)
+                    .accessibilityLabel(label)
+                    .accessibilityIdentifier(id)
+                    .accessibilityAdjustableAction(adjusting(boundary))
+            }
             steppers(label, boundary: boundary, id: id)
             errorText(boundary.path)
             if let note = editor.draft.localTimeNote(text.wrappedValue) ?? hint {
@@ -238,6 +240,26 @@ struct TimingEditorSheet: View {
         .background {
             if editor.focus == boundary {
                 RoundedRectangle(cornerRadius: 12).fill(Color.qr.accentSoft)
+            }
+        }
+    }
+
+    /// A field of a time's text, or of its date or time of day.
+    private func timeText(_ prompt: String, text: Binding<String>, font: Font = .qr(.mono)) -> some View {
+        TextField(prompt, text: text)
+            .font(font)
+            .keyboardType(.numbersAndPunctuation)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+    }
+
+    /// VoiceOver's swipe up or down moves the time a second.
+    private func adjusting(_ boundary: TimingDraft.Boundary) -> (AccessibilityAdjustmentDirection) -> Void {
+        { direction in
+            switch direction {
+            case .increment: editor.nudge(boundary, by: 1)
+            case .decrement: editor.nudge(boundary, by: -1)
+            @unknown default: break
             }
         }
     }
@@ -297,6 +319,26 @@ struct TimingEditorSheet: View {
         Binding(
             get: { editor.draft.segments.indices.contains(i) ? editor.draft.segments[i].endedAt : "" },
             set: { if editor.draft.segments.indices.contains(i) { editor.draft.segments[i].endedAt = $0 } })
+    }
+
+    /// A time's date (`TimingEditClock.split`), written back with its time of day.
+    private func datePart(_ text: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { TimingEditClock.split(text.wrappedValue).date },
+            set: {
+                text.wrappedValue = TimingEditClock.joined(
+                    date: $0, time: TimingEditClock.split(text.wrappedValue).time)
+            })
+    }
+
+    /// A time's time of day, written back with its date.
+    private func timeOfDayPart(_ text: Binding<String>) -> Binding<String> {
+        Binding(
+            get: { TimingEditClock.split(text.wrappedValue).time },
+            set: {
+                text.wrappedValue = TimingEditClock.joined(
+                    date: TimingEditClock.split(text.wrappedValue).date, time: $0)
+            })
     }
 
     private func pauseBinding(_ i: Int, _ path: WritableKeyPath<TimingDraft.Pause, String>) -> Binding<String> {
