@@ -33,6 +33,24 @@ AccessibilityXXXL showed `2026-11-2…`, and the PWA's `datetime-local` at a 175
   The script's log, at 175%: `date 11.4rem 2026-11-29 | time 11.4rem 07:00:00` for Started, and
   Dress −10 s `time 07:09:00 -> 07:08:50`.
 
+## Codex review
+
+Round 1 (`reviews/codex-r1.md`), two findings, both justified rather than changed:
+
+- **P2, a partial value blanks the `datetime-local` if the card widens mid-edit** (a cleared date
+  or time, then a rotation). That's the `datetime-local`'s own behaviour for any partial value
+  (its `value` is `""` until complete) and it was so before this change; the draft keeps the
+  partial text, Save reports the field as not a time, and narrowing again shows the parts. Fixing
+  it would need JS layout switching for a rare path.
+- **P3, the visible label doesn't focus the split inputs** (its `for` names the hidden
+  `datetime-local`). Each split input is a full-width 48 px target with its own accessible name
+  ("Segment 2 ended, date" / ", time"); screen readers are unaffected. Pointing the label at the
+  visible input would need the same JS switching, and moving the `id` would break the default
+  layout's label.
+- Also asked: the original-millisecond check (`instantOf`) holds, because Chrome's `type=time
+  step=1` value keeps the seconds (`07:00:00`, in the script's log), so a value put back reads
+  as the original text.
+
 ## Tests
 
 See the PR description for the counts and commands.
