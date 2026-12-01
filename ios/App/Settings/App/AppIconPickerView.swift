@@ -88,21 +88,18 @@ private struct AppIconCard: View {
     var body: some View {
         Button(action: select) {
             VStack(spacing: 8) {
+                // The border sits 4 pt outside the icon (a gap, never flush against an icon of the
+                // same colour); the badge goes on the bordered frame, outside the icon's clip.
                 AppIconPreview(icon: icon, size: 72)
-                    .overlay(alignment: .bottomTrailing) {
-                        if selected {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.qr(.body))
-                                .foregroundStyle(.qr.accentStrong, .qr.surface)
-                                .offset(x: 6, y: 6)
-                        }
-                    }
+                    .padding(4)
                     .overlay {
                         RoundedRectangle(cornerRadius: AppIconPreview.radius(72) + 4, style: .continuous)
                             .strokeBorder(selected ? Color.qr.accentStrong : .clear, lineWidth: 2)
-                            .padding(-4)
                     }
-                    .padding(4)
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected { SelectedBadge().offset(x: 6, y: 6) }
+                    }
+                    .padding(.bottom, 6)
                 Text(icon.name)
                     .font(.qr(.callout))
                     .foregroundStyle(.qr.ink)
@@ -123,6 +120,20 @@ private struct AppIconCard: View {
         .accessibilityValue(selected ? "Selected" : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("appIcon.\(icon.id)")
+    }
+}
+
+/// The selected icon's check: an `accent-strong` disc with an `on-accent` check and a paper ring,
+/// so it reads on any icon, light or dark.
+private struct SelectedBadge: View {
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 11, weight: .bold))
+            .foregroundStyle(.qr.onAccent)
+            .frame(width: 22, height: 22)
+            .background(Color.qr.accentStrong, in: Circle())
+            .overlay(Circle().strokeBorder(Color.qr.paper, lineWidth: 2.5))
+            .accessibilityHidden(true)
     }
 }
 
