@@ -34,6 +34,7 @@ enum AppIconLaunchArgument {
         }
         do {
             try await app.setAlternateIconName(icon.alternateName)
+            AppIconSelection.shared.refresh()  // the Settings row and the picker follow
             log.info("-QuickrAppIcon: set \(icon.id, privacy: .public)")
         } catch {
             log.error("-QuickrAppIcon \(icon.id, privacy: .public): \(String(describing: error), privacy: .public)")

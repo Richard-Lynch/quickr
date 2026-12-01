@@ -35,6 +35,14 @@ import Testing
         return (u32(16), u32(20), data[25])
     }
 
+    /// `QuickrMark` (QuickrUI/Icons/QIcon.swift) is a hand-drawn copy of the default icon's glyph,
+    /// `shared/icons/tally.svg`; nothing generates it.
+    @Test func theDefaultIconIsTheOneQuickrMarkDraws() {
+        #expect(
+            Self.source.default == "tally",
+            "icons.json's default is now \(Self.source.default): redraw QuickrMark (QIcon.swift) from its SVG, then update this test")
+    }
+
     @Test func oneIconSetPerIconAndNothingStray() throws {
         let sets = try FileManager.default.contentsOfDirectory(atPath: Self.catalog.path())
             .filter { $0.hasSuffix(".appiconset") }

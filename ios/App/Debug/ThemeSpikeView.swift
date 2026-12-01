@@ -34,6 +34,7 @@ private struct ThemeSpikeLevel: View {
                 tile(Color.qr.accent, "spike.accent")
                 tile(topicTheme.tint, "spike.topicDefault")
             }
+            SpikePrimary()
             Button("Count \(count)") { count += 1 }
                 .accessibilityIdentifier("spike.count")
             Button("Push") { path.append(level + 1) }
@@ -55,6 +56,22 @@ private struct ThemeSpikeLevel: View {
     private func tile(_ color: Color, _ id: String) -> some View {
         Rectangle().fill(color).frame(width: 80, height: 80)
             .accessibilityElement().accessibilityIdentifier(id)
+    }
+}
+
+/// A primary button in a view that reads nothing but the environment: no stored inputs (so its
+/// body doesn't re-run with its parent's) and no `.qr` reads, like Home's "Create your first
+/// topic". Its fill comes from `\.topicTheme` alone (the branch review's P2).
+/// Its accessibility value counts its body's runs, so the test can show the repaint came without
+/// one (the button style's own tracked read), not from the parent re-running it.
+private struct SpikePrimary: View {
+    @MainActor private static var runs = 0
+
+    var body: some View {
+        Self.runs += 1
+        return PrimaryButton("Primary", size: .medium) {}
+            .accessibilityIdentifier("spike.primary")
+            .accessibilityValue("body runs \(Self.runs)")
     }
 }
 #endif

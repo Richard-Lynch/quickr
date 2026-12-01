@@ -24,7 +24,7 @@ struct AppAppearanceSection: View {
         } header: {
             Text("Appearance")
         } footer: {
-            Text("Applies to this iPhone, its widgets and Live Activities.")
+            Text("The theme applies to this iPhone, its widgets and Live Activities.")
         }
     }
 }

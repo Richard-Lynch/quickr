@@ -114,10 +114,11 @@ private struct AppIconCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(icon.name)
-        // "Restore" is the default's action while iOS shows an icon this build doesn't list.
-        .accessibilityHint(caption == "Restore" ? "Restores the app’s icon. \(icon.blurb)" : icon.blurb)
-        .accessibilityValue(selected ? "Selected" : "")
+        // The caption ("Default", or "Restore" while iOS shows an icon this build doesn't list) is in
+        // the label: the card ignores its children.
+        .accessibilityLabel(caption.map { "\(icon.name), \($0)" } ?? icon.name)
+        .accessibilityHint(icon.blurb)
+        // The trait alone: VoiceOver says "Selected" for it, and a value would say it twice.
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("appIcon.\(icon.id)")
     }
