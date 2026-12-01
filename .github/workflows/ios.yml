@@ -55,7 +55,7 @@ jobs:
           if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0; fi
           changed="$(git diff --name-only HEAD^1 HEAD)"
           echo "$changed"
-          if grep -qE '^(ios/|shared/fixtures/|Makefile$|\.github/workflows/ios\.yml$)' <<< "$changed"; then
+          if grep -qE '^(ios/|shared/|scripts/|Makefile$|\.github/workflows/ios\.yml$)' <<< "$changed"; then
             echo "ios=true" >> "$GITHUB_OUTPUT"
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"

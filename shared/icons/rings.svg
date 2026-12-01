@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Progress rings (shared/icons.json). The bg and fg placeholders are filled in by scripts/gen-icons.py. -->
+  <rect id="bg" width="512" height="512" rx="116" fill="{{bg}}"/>
+  <g fill="none" stroke="{{fg}}" stroke-width="34" stroke-linecap="round">
+  <circle cx="256" cy="256" r="146" stroke-dasharray="720 918" transform="rotate(-90 256 256)"/>
+  <circle cx="256" cy="256" r="98" stroke-dasharray="420 616" transform="rotate(-90 256 256)" opacity="0.75"/>
+  <circle cx="256" cy="256" r="50" stroke-dasharray="230 314" transform="rotate(-90 256 256)" opacity="0.5"/>
+  </g>
+</svg>

@@ -29,6 +29,10 @@ struct RootView: View {
                 if outdated { environment.sync.isSheetPresented = false }
                 updateWindow.update(outdated: outdated, environment: environment)
             }
+            #if DEBUG
+        // `-QuickrAppIcon <id>` (themes.md §7.3).
+        .task { await AppIconLaunchArgument.applyIfRequested() }
+            #endif
     }
 
     @ViewBuilder
@@ -42,6 +46,8 @@ struct RootView: View {
             FormDemoView(demo: demo)
         } else if Self.snippetGallery {
             SnippetGalleryView()
+        } else if ThemeLaunch.showsSpike {
+            ThemeSpikeView()
         } else {
             stack
         }
@@ -170,7 +176,7 @@ struct RootView: View {
         .alert(
             "Can’t open that link", isPresented: unopenedLink,
             actions: { Button("OK", role: .cancel) {} },
-            message: { Text("It isn’t a quickR page.") }
+            message: { Text("It isn’t a trackR page.") }
         )
         .alert(
             "Can’t open that here", isPresented: refusedLink,
@@ -216,7 +222,7 @@ struct RootView: View {
         } else {
             // The session couldn't be created (the store's files); `start()` tries again.
             VStack(spacing: 8) {
-                Text("quickR")
+                Text("trackR")
                     .font(.qr(.largeTitle))
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("root.title")

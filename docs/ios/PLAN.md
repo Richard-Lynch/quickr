@@ -1,4 +1,4 @@
-# quickR iOS: delivery plan
+# trackR iOS: delivery plan
 
 **Status: v3**, 2026-10-17. v2 revised draft v1 after two adversarial
 reviews, [Codex](reviews/plan-v1-codex.md) and
@@ -468,7 +468,7 @@ a milestone.
   - A widget chip logs with the app killed and **no network**. The widget shows
     "queued", and the entry syncs on the next trigger.
   - The Action button runs Repeat-last (if the phone has one).
-  - Siri: "Log water in quickR".
+  - Siri: "Log water in trackR".
   - Multi-process soak: logging from the app, a widget and notification actions
     all at once surfaces no `SQLITE_BUSY` errors and no 0xDEAD10CC crashes.
 - **Demo:** GIFs and a device recording.

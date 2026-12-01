@@ -43,9 +43,9 @@ struct ServerForm: View {
                 .onSubmit(connect)
                 .focused($focus, equals: .address)
                 .modifier(FieldStyle(isInvalid: isFailed))
-                .accessibilityHint("The address you open quickR at in a browser.")
+                .accessibilityHint("The address you open trackR at in a browser.")
                 .accessibilityIdentifier("server.address")
-                Text("The address you open quickR at in a browser.")
+                Text("The address you open trackR at in a browser.")
                     .font(.qr(.subheadline))
                     .foregroundStyle(.qr.muted)
                     .accessibilityHidden(true)  // the field's hint

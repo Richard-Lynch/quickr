@@ -612,7 +612,7 @@ The Auto rule is implemented in M1's **I1-WRITES** WP (`RunWrites.auto`,
 M1-ACTIONS, which ships the on-screen primary only (A13). M2 only renders what
 `RunWrites.auto` decides. `RunActionKind` (Siri,
 `QuickrData/Intents/RunIntents.swift:52-76`) gains `lap` ("Lap the timer in
-quickR"); the App Shortcut count stays at one for runs (timers.md §11.3).
+trackR"); the App Shortcut count stays at one for runs (timers.md §11.3).
 
 ## 6. PWA **[pwa]**
 

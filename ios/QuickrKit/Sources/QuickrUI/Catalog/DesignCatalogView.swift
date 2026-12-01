@@ -78,9 +78,15 @@ private struct ColorsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader("Tokens · \(scheme == .dark ? "dark" : "light")")
+            SectionHeader("Theme · \(ThemeRuntime.shared.current.name) · \(scheme == .dark ? "dark" : "light")")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                ForEach(QuickrPalette.tokenNames, id: \.self) { name in
+                ForEach(ThemeCatalog.tokenNames, id: \.self) { name in
+                    Swatch(name: name)
+                }
+            }
+            SectionHeader("Shared")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
+                ForEach(QuickrPalette.sharedTokenNames, id: \.self) { name in
                     Swatch(name: name)
                 }
             }

@@ -370,9 +370,9 @@ async def test_a_reminder_to_a_device_below_the_minimum_is_display_only(
     assert "category" not in old["aps"]
     assert old["quickr"]["quick_log"] is None
     assert (
-        old["aps"]["alert"]["body"] == current["aps"]["alert"]["body"] + " · update quickR to log from here"
+        old["aps"]["alert"]["body"] == current["aps"]["alert"]["body"] + " · update trackR to log from here"
     )
-    assert old["aps"]["alert"]["body"].endswith("· update quickR to log from here")
+    assert old["aps"]["alert"]["body"].endswith("· update trackR to log from here")
     assert old["quickr"]["topic_id"] == current["quickr"]["topic_id"]
 
 
@@ -395,7 +395,7 @@ async def test_a_timed_topics_reminder_below_the_minimum_has_no_start(
     assert current["aps"]["category"].startswith("quickr.t.")
     assert "category" not in old["aps"]
     assert old["quickr"]["quick_log"] is None
-    assert old["aps"]["alert"]["body"].endswith(" · update quickR to log from here")
+    assert old["aps"]["alert"]["body"].endswith(" · update trackR to log from here")
 
 
 def test_display_only_leaves_other_notifications_alone() -> None:

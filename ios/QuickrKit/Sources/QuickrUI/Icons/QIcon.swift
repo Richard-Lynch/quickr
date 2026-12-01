@@ -108,8 +108,9 @@ struct GripShape: Shape {
     }
 }
 
-/// The quickR mark from `frontend/public/favicon.svg`: a "q" with speed lines. Draw it on an
-/// accent rounded square for the header logo.
+/// The trackR mark: the default app icon's glyph, Tally (`shared/icons/tally.svg`): four strokes and
+/// a slash, in on-accent on an accent rounded square. Redraw it by hand if `shared/icons.json`'s
+/// default changes.
 public struct QuickrMark: View {
     let size: CGFloat
 
@@ -118,26 +119,20 @@ public struct QuickrMark: View {
     }
 
     public var body: some View {
-        // The SVG maps (x, y) to 256 + 0.9 × (x − 218, y − 268) on a 512 box.
+        // The SVG's 512 box, scaled to `size`.
         let s = size / 512
-        let map = { (x: CGFloat, y: CGFloat) in CGPoint(x: (256 + 0.9 * (x - 218)) * s, y: (256 + 0.9 * (y - 268)) * s)
-        }
+        let ink = Color.qr.onAccent
         Canvas { ctx, _ in
-            let bowl = Path(
-                ellipseIn: CGRect(origin: map(174, 154), size: CGSize(width: 176 * 0.9 * s, height: 176 * 0.9 * s)))
-            let thick = StrokeStyle(lineWidth: 56 * 0.9 * s, lineCap: .round)
-            ctx.stroke(bowl, with: .color(.white), style: thick)
-            var stem = Path()
-            stem.move(to: map(350, 186))
-            stem.addLine(to: map(350, 382))
-            ctx.stroke(stem, with: .color(.white), style: thick)
-            var lines = Path()
-            for (x0, x1, y) in [(88.0, 132.0, 202.0), (70, 132, 242), (88, 132, 282)] {
-                lines.move(to: map(x0, y))
-                lines.addLine(to: map(x1, y))
+            var strokes = Path()
+            for x in [164.0, 228, 292, 356] {
+                strokes.move(to: CGPoint(x: x * s, y: 150 * s))
+                strokes.addLine(to: CGPoint(x: x * s, y: 362 * s))
             }
-            ctx.stroke(
-                lines, with: .color(.white.opacity(0.85)), style: StrokeStyle(lineWidth: 24 * 0.9 * s, lineCap: .round))
+            ctx.stroke(strokes, with: .color(ink), style: StrokeStyle(lineWidth: 40 * s, lineCap: .round))
+            var slash = Path()
+            slash.move(to: CGPoint(x: 124 * s, y: 322 * s))
+            slash.addLine(to: CGPoint(x: 396 * s, y: 194 * s))
+            ctx.stroke(slash, with: .color(ink), style: StrokeStyle(lineWidth: 44 * s, lineCap: .round))
         }
         .frame(width: size, height: size)
         .background(Color.qr.accent, in: RoundedRectangle(cornerRadius: size * 116 / 512, style: .continuous))

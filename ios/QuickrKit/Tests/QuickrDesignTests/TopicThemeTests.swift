@@ -68,11 +68,15 @@ import Testing
     }
     // end T2-M3
 
+    /// Built with an explicit app theme throughout: `ThemeRuntimeTests` switches the shared runtime.
+    static let pine = ThemeRuntime.resolve("pine")
+
     @Test func nilAppearanceIsTheDefaultTheme() {
-        let theme = TopicTheme(appearance: nil, name: "Water")
-        #expect(theme.tint == TopicTheme.default.tint)
-        #expect(theme.tintSoft == TopicTheme.default.tintSoft)
-        #expect(theme.onTint == TopicTheme.default.onTint)
+        let theme = TopicTheme(appearance: nil, name: "Water", appTheme: Self.pine)
+        let plain = TopicTheme(appearance: nil, name: "", appTheme: Self.pine)
+        #expect(theme.tint == plain.tint)
+        #expect(theme.tintSoft == plain.tintSoft)
+        #expect(theme.onTint == plain.onTint)
         #expect(theme.glyph == nil)
         #expect(TopicTheme.default.glyph == nil)
         #expect(TopicTheme.default.glyph(fallbackInitial: true) == nil)
@@ -80,17 +84,19 @@ import Testing
         #expect(names.tint == "accent")
         #expect(names.tintSoft == "accent-soft")
         #expect(names.onTint == "on-accent")
-        // The accent tokens are the brand's: `Palette.swift` builds them the same way.
-        #expect(TopicTheme.default.tint == Color("accent", bundle: .module))
-        #expect(TopicTheme.default.tintSoft == Color("accent-soft", bundle: .module))
-        #expect(TopicTheme.default.onTint == Color("on-accent", bundle: .module))
+        // The app theme's accent tokens (themes.md §2.2), as `Palette.swift` builds them.
+        #expect(theme.tint == Color("pine/accent", bundle: .module))
+        #expect(theme.tintSoft == Color("pine/accent-soft", bundle: .module))
+        #expect(theme.onTint == Color("pine/on-accent", bundle: .module))
     }
 
     @Test func colourlessAppearanceWithAnIconKeepsTheAccentTokens() {
-        let theme = TopicTheme(appearance: TopicAppearance(icon: .emoji("🚬"), tags: ["habit"]), name: "Smoking")
-        #expect(theme.tint == TopicTheme.default.tint)
-        #expect(theme.tintSoft == TopicTheme.default.tintSoft)
-        #expect(theme.onTint == TopicTheme.default.onTint)
+        let theme = TopicTheme(
+            appearance: TopicAppearance(icon: .emoji("🚬"), tags: ["habit"]), name: "Smoking", appTheme: Self.pine)
+        let plain = TopicTheme(appearance: nil, name: "", appTheme: Self.pine)
+        #expect(theme.tint == plain.tint)
+        #expect(theme.tintSoft == plain.tintSoft)
+        #expect(theme.onTint == plain.onTint)
         #expect(theme.glyph == .emoji("🚬"))
         #expect(theme.glyph(fallbackInitial: true) == .emoji("🚬"))
         #expect(theme.glyph(fallbackInitial: false) == .emoji("🚬"))
@@ -112,7 +118,7 @@ import Testing
             #expect(theme.tint == Color(names.tint, bundle: .module))
             #expect(theme.tintSoft == Color(names.tintSoft, bundle: .module))
             #expect(theme.onTint == Color(names.onTint, bundle: .module))
-            #expect(theme.tint != TopicTheme.default.tint, "\(name) is not the accent")
+            #expect(theme.tint != TopicTheme(appearance: nil, name: "").tint, "\(name) is not the accent")
 
             let tint = try TokenDriftTests.colorSet(names.tint, in: Self.catalog)
             let soft = try TokenDriftTests.colorSet(names.tintSoft, in: Self.catalog)

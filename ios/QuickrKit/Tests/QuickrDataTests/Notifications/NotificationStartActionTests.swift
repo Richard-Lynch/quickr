@@ -424,7 +424,7 @@ import Testing
         let gone = "0b9e0000-0000-4000-8000-0000000000cc"
         #expect(await world.start(world.reminder(serverId: gone)) == .refused(.unknownServer))
         let posted = try #require(world.w.center.withState { $0.added }.first)
-        #expect(posted.body == "This reminder came from a server you've removed from quickR")
+        #expect(posted.body == "This reminder came from a server you've removed from trackR")
         #expect(try await world.w.items().isEmpty)
         #expect(try await world.w.items(Self.serverB).isEmpty)
         #expect(world.w.server.handled.isEmpty)

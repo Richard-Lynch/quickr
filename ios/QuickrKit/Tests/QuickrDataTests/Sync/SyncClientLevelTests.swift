@@ -13,7 +13,7 @@ import Testing
 
     static func refusal(_ env: SyncEnv) -> HTTPResponse {
         let body =
-            #"{"code":"client_outdated","detail":"Update quickR.","errors":[],"min_client_level":\#(above),"#
+            #"{"code":"client_outdated","detail":"Update trackR.","errors":[],"min_client_level":\#(above),"#
             + #""client_level":\#(APILevel.current)}"#
         return HTTPResponse(
             status: 426,

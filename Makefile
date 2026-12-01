@@ -74,6 +74,21 @@ api-level: ## Copy shared/api-level.json into each component that reads it (docs
 	cp shared/api-level.json frontend/src/api/apiLevel.json
 	python3 ios/scripts/gen-api-level.py
 
+.PHONY: themes
+themes: ## Generate the app-theme files (CSS, TS, iOS colour catalogue, fixture) from shared/themes.json (docs/specs/themes.md §2)
+	python3 scripts/gen-themes.py
+
+.PHONY: icons
+icons: ## Render the app icons (iOS sets and previews, PWA favicon and PNGs) from shared/icons.json (docs/specs/themes.md §4.3; needs rsvg-convert and magick)
+	$(IOS_SCRIPTS)/icons.sh
+	$(FRONTEND) pnpm gen:icons
+
+.PHONY: check-themes
+check-themes: ## The generated theme and icon text files are fresh, and the generators' own tests pass
+	python3 scripts/gen-themes.py --check
+	python3 scripts/gen-icons.py --check
+	python3 -m unittest discover -s scripts -p 'test_*.py'
+
 .PHONY: vectors
 vectors: ## Regenerate shared/fixtures (due, quick-log, answer-text, notification, APNs payload, action-entry-id, home, entries, stats, builder, schedule, builder-UI, run-fold, run-backdate, timing-stats, duration-format, Live Activity, timer-expression, appearance and entry-summary vectors, API response fixtures) and the iOS casefold table
 	$(BACKEND) QUICKR_UPDATE_VECTORS=1 uv run pytest -q tests/test_due_vectors.py tests/test_quicklog_vectors.py \
@@ -126,8 +141,9 @@ test-db-prune: ## Drop peer test databases crashed runs left (this checkout's, u
 	$(TEST_DB) prune-peers $(if $(all),--all)
 
 .PHONY: check-frontend
-check-frontend: ## Frontend: generated client freshness, format, lint, types, tests, build
+check-frontend: ## Frontend: generated client and theme freshness, format, lint, types, tests, build
 	@$(MAKE) --no-print-directory check-client
+	@$(MAKE) --no-print-directory check-themes
 	$(FRONTEND) pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 
 .PHONY: check-client

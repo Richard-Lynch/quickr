@@ -6,6 +6,7 @@ import { IosInstallSteps } from '../components/pwa/InstallHint';
 import { OutboxPanel } from '../components/pwa/Sync';
 import { getRegistration, subscribeRegistration } from '../components/pwa/swRegistration';
 import { setAlertsMuted, useAlertsMuted } from '../components/runs/useRunAudio';
+import { ThemePicker } from '../components/settings/AppearanceSection';
 import { Button } from '../components/ui/Button';
 import { Badge, Card, SectionTitle } from '../components/ui/Card';
 import { Icon } from '../components/ui/Icon';
@@ -59,6 +60,7 @@ export function AppSettingsPage() {
       <TopBar back="/" title="Settings" />
       <Page className="mx-auto max-w-2xl gap-4">
         <InstallSection />
+        <AppearanceSection />
         <NotificationsSection />
         <AlertsSection />
         <SyncSection />
@@ -66,6 +68,16 @@ export function AppSettingsPage() {
         <StorageSection />
       </Page>
     </>
+  );
+}
+
+/** The app theme (docs/specs/themes.md §6.2). No icon picker: an installed PWA's icon is fixed (§5.2). */
+function AppearanceSection() {
+  return (
+    <Section title="Appearance" icon="palette">
+      <p className="-mt-2 text-sm text-muted">Theme for this device.</p>
+      <ThemePicker />
+    </Section>
   );
 }
 
@@ -83,20 +95,20 @@ function InstallSection() {
       {installed ? (
         <p className="text-sm text-muted">
           {standalone
-            ? 'quickR is running as an installed app.'
-            : 'Installed — open quickR from your Home Screen or app list.'}
+            ? 'trackR is running as an installed app.'
+            : 'Installed — open trackR from your Home Screen or app list.'}
         </p>
       ) : platform.os === 'ios' ? (
         <>
           <p className="text-sm text-muted">
-            Add quickR to your Home Screen for a full-screen app that opens instantly, works offline
+            Add trackR to your Home Screen for a full-screen app that opens instantly, works offline
             and can send notifications.
           </p>
           <IosInstallSteps platform={platform} />
         </>
       ) : canPrompt ? (
         <div className="flex flex-col items-start gap-3">
-          <p className="text-sm text-muted">Install quickR for a full-screen, offline-ready app.</p>
+          <p className="text-sm text-muted">Install trackR for a full-screen, offline-ready app.</p>
           <Button
             variant="primary"
             icon={<Icon name="download" className="size-4" />}
@@ -195,7 +207,7 @@ function NotificationsSection() {
     <Section title="Notifications" icon="bell" aside={control}>
       {support.state === 'needs-install' ? (
         <p className="text-sm text-muted">
-          On iPhone and iPad, notifications only work once quickR is added to the Home Screen (iOS
+          On iPhone and iPad, notifications only work once trackR is added to the Home Screen (iOS
           16.4+, see above). Then open it from there and turn them on here.
         </p>
       ) : support.state === 'unsupported' ? (
@@ -204,7 +216,7 @@ function NotificationsSection() {
         <p className="text-sm text-muted">
           Notifications are blocked.{' '}
           {platform.os === 'ios'
-            ? 'Turn them on in the iOS Settings app → Notifications → quickR.'
+            ? 'Turn them on in the iOS Settings app → Notifications → trackR.'
             : 'Allow them in your browser’s site settings for this page.'}
         </p>
       ) : publicKey === null ? (
@@ -274,7 +286,7 @@ function AlertsSection() {
       <p className="text-sm text-muted">
         {muted
           ? 'Muted: a timer’s alerts show a message only, with no sound or vibration.'
-          : 'While quickR is open, a timer’s alerts show a message, play a short tone and vibrate where the device can. Mute to keep only the message.'}
+          : 'While trackR is open, a timer’s alerts show a message, play a short tone and vibrate where the device can. Mute to keep only the message.'}
       </p>
     </Section>
   );

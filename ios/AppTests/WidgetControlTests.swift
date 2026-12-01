@@ -44,7 +44,7 @@ import Testing
     /// (WidgetLogTests runs it).
     @Test func aChipTopicNeverLoggedDoesntGuess() {
         let value = TopicControlValue(Self.shown([Self.mood], last: nil))
-        #expect(!value.logs && value.detail == "Log it in quickR first")
+        #expect(!value.logs && value.detail == "Log it in trackR first")
         #expect(value.intent.option == nil && value.intent.number == nil && value.intent.topic != nil)
     }
 
@@ -74,7 +74,7 @@ import Testing
 
     @Test func aTopicThatNeedsTheFormHasNoOnePressLog() {
         let value = TopicControlValue(Self.shown([Self.place, Self.notes, Self.cups], last: nil))
-        #expect(!value.logs && value.detail == "Needs the form: log it in quickR")
+        #expect(!value.logs && value.detail == "Needs the form: log it in trackR")
     }
 
     @Test func withoutAStoreTheControlIsUnconfigured() {

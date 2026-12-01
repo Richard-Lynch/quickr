@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuickrUI
 
 /// The App Group shared by the app and both extensions (PLAN §2, Targets).
 enum AppGroup {
@@ -46,13 +47,24 @@ final class AppSettings {
         didSet { defaults.set(liveActivities, forKey: Self.liveActivitiesKey) }
     }
 
+    /// Settings ▸ Appearance ▸ Theme (themes.md §3.3): this iPhone's app theme, in `themeDefaults`
+    /// (the App Group's, which the widget extension reads). Set it with `AppEnvironment.setTheme`.
+    var appTheme: String {
+        didSet { themeDefaults.set(appTheme, forKey: ThemeRuntime.defaultsKey) }
+    }
+    /// Where the theme lives: the App Group's suite even when the other settings are a test's or a
+    /// demo's, so the extension renders what the app does; UI tests and app tests pass their own.
+    @ObservationIgnored private let themeDefaults: UserDefaults
+
     /// The suite, for the Live Activity tokens' own bookkeeping.
     var defaultsForTokens: UserDefaults { defaults }
 
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, themeDefaults: UserDefaults = AppGroup.defaults) {
         self.defaults = defaults
+        self.themeDefaults = themeDefaults
         serverURL = defaults.string(forKey: Self.serverURLKey).flatMap(URL.init(string:))
         logAnother = defaults.bool(forKey: Self.logAnotherKey)
         liveActivities = defaults.object(forKey: Self.liveActivitiesKey) as? Bool ?? true
+        appTheme = ThemeRuntime.resolve(themeDefaults.string(forKey: ThemeRuntime.defaultsKey) ?? ThemeCatalog.defaultID).id
     }
 }

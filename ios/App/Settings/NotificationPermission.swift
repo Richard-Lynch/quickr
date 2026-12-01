@@ -55,7 +55,7 @@ struct NotificationExplainer: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Text(
-                "quickR reminds you when a topic is due, and you can log straight from the reminder without opening the app. It never sends anything else."
+                "trackR reminds you when a topic is due, and you can log straight from the reminder without opening the app. It never sends anything else."
             )
             .font(.qr(.body))
             .foregroundStyle(.qr.inkSoft)
@@ -67,11 +67,11 @@ struct NotificationExplainer: View {
                     .foregroundStyle(QuickrTone.ok.foreground)
                     .accessibilityIdentifier("notifications.allowed")
             case .denied:
-                Text("Reminders are off for quickR. Turn them on in Settings ▸ Notifications ▸ quickR.")
+                Text("Reminders are off for trackR. Turn them on in Settings ▸ Notifications ▸ trackR.")
                     .font(.qr(.subheadline))
                     .foregroundStyle(.qr.muted)
                     .accessibilityLabel(
-                        "Reminders are off for quickR. Turn them on in Settings, Notifications, quickR.")
+                        "Reminders are off for trackR. Turn them on in Settings, Notifications, trackR.")
                 Button("Open Settings") {
                     if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
                 }

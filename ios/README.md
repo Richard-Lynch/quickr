@@ -1,4 +1,4 @@
-# quickR for iOS
+# trackR for iOS
 
 The native SwiftUI app. Plans and decisions are in `docs/ios/` (start with
 `PLAN.md`); this file covers building, testing and running.
@@ -103,7 +103,7 @@ and unavailable simulators; never a booted or held simulator, a base device or t
 `IOS_PRUNE_DRY_RUN=1` (or `--dry-run`) only lists what it would remove. `make ios-script-test` tests all of this (no
 Xcode needed).
 
-`simctl openurl` with the `quickr://` scheme shows a system "Open in quickR?"
+`simctl openurl` with the `quickr://` scheme shows a system "Open in trackR?"
 alert, which stays on screen until tapped. Reboot the simulator (or tap it)
 before taking screenshots.
 

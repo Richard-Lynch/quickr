@@ -15,7 +15,7 @@ import XCTest
 final class WidgetGalleryTests: XCTestCase {
     @MainActor private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     @MainActor private var quickRWidgets: XCUIElementQuery {
-        springboard.icons.matching(NSPredicate(format: "label == 'quickR' AND value == 'Widget'"))
+        springboard.icons.matching(NSPredicate(format: "label == 'trackR' AND value == 'Widget'"))
     }
 
     /// Leaves the Home Screen as it was, so a rerun on the same simulator starts from no widget.
@@ -46,14 +46,14 @@ final class WidgetGalleryTests: XCTestCase {
             tap(springboard.buttons["Add Widget"])
             let search = springboard.searchFields.firstMatch
             tap(search)
-            search.typeText("quickR")
+            search.typeText("trackR")
             // The first-run keyboard tip covers the results.
             if springboard.buttons["Continue"].exists { springboard.buttons["Continue"].tap() }
-            if springboard.cells["quickR"].waitForExistence(timeout: 10) || attempt == 4 { break }
+            if springboard.cells["trackR"].waitForExistence(timeout: 10) || attempt == 4 { break }
             tap(springboard.buttons["Close"])
             sleep(5)
         }
-        tap(springboard.cells["quickR"])
+        tap(springboard.cells["trackR"])
         sleep(2)  // the preview renders asynchronously
         attach("gallery")
         // By position: querying SpringBoard while the live preview is up can stall the accessibility

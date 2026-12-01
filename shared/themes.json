@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "default": "cobalt",
+  "retired": {},
+  "themes": [
+    {
+      "id": "cobalt",
+      "name": "Cobalt",
+      "blurb": "Confident blue on cool paper.",
+      "light": { "paper": "#eef0f3", "surface": "#fcfcfd", "line": "#d0d4dd", "ink": "#17181c", "muted": "#5d626f", "accent": "#294ee0", "strong": "#1938b3", "on": "#ffffff", "soft": "#d6dcf5" },
+      "dark": { "paper": "#0f1115", "surface": "#1a1d23", "line": "#32363e", "ink": "#ecedef", "muted": "#9fa3ac", "accent": "#8b9fee", "strong": "#c1cbf6", "on": "#080d21", "soft": "#1c254a" }
+    },
+    {
+      "id": "signal",
+      "name": "Signal",
+      "blurb": "The original orange, deepened to pass AA.",
+      "light": { "paper": "#f5f2ed", "surface": "#fdfdfc", "line": "#e1d9cb", "ink": "#1e1b15", "muted": "#756a57", "accent": "#c94808", "strong": "#8e3306", "on": "#ffffff", "soft": "#f8dfd3" },
+      "dark": { "paper": "#17130d", "surface": "#262117", "line": "#423b2e", "ink": "#f0eeea", "muted": "#b0a99b", "accent": "#f78045", "strong": "#faa880", "on": "#230f05", "soft": "#4f2a17" }
+    },
+    {
+      "id": "pine",
+      "name": "Pine",
+      "blurb": "Deep green on stone.",
+      "light": { "paper": "#f2f3ef", "surface": "#fdfdfc", "line": "#d8dbd2", "ink": "#1a1b18", "muted": "#696c60", "accent": "#10845d", "strong": "#0a4d37", "on": "#ffffff", "soft": "#d6f5eb" },
+      "dark": { "paper": "#131410", "surface": "#20221c", "line": "#3a3c34", "ink": "#eeeeec", "muted": "#a8aaa1", "accent": "#33e6aa", "strong": "#69ecc1", "on": "#082119", "soft": "#1b4b3b" }
+    },
+    {
+      "id": "crimson",
+      "name": "Crimson",
+      "blurb": "Bold red, warm grey.",
+      "light": { "paper": "#f2f0f0", "surface": "#fdfcfc", "line": "#dad4d3", "ink": "#1b1818", "muted": "#6b6361", "accent": "#c52031", "strong": "#911824", "on": "#ffffff", "soft": "#f4d7da" },
+      "dark": { "paper": "#131110", "surface": "#211d1c", "line": "#3b3635", "ink": "#eeedec", "muted": "#a9a3a2", "accent": "#e8737e", "strong": "#f1a7af", "on": "#20090b", "soft": "#491d21" }
+    },
+    {
+      "id": "plum",
+      "name": "Plum",
+      "blurb": "Muted purple, soft lilac paper.",
+      "light": { "paper": "#f2eff3", "surface": "#fdfcfd", "line": "#d8d2db", "ink": "#1a181b", "muted": "#69606c", "accent": "#813d8f", "strong": "#5a2b64", "on": "#ffffff", "soft": "#ebddee" },
+      "dark": { "paper": "#131014", "surface": "#201c22", "line": "#3a343c", "ink": "#eeecee", "muted": "#a8a1aa", "accent": "#cb9bd4", "strong": "#e1c6e7", "on": "#190e1b", "soft": "#3b273f" }
+    },
+    {
+      "id": "teal",
+      "name": "Teal",
+      "blurb": "Blue-green, crisp and clean.",
+      "light": { "paper": "#eff2f3", "surface": "#fcfdfd", "line": "#d1dadc", "ink": "#171b1c", "muted": "#5e6b6e", "accent": "#0b8084", "strong": "#06494b", "on": "#ffffff", "soft": "#d4f6f7" },
+      "dark": { "paper": "#0f1314", "surface": "#1b2122", "line": "#333b3d", "ink": "#eceeee", "muted": "#a0a9ab", "accent": "#2be7ee", "strong": "#63eef2", "on": "#072122", "soft": "#194b4d" }
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "blurb": "No hue: ink and paper only.",
+      "light": { "paper": "#f0f1f2", "surface": "#fcfcfd", "line": "#d5d6d8", "ink": "#19191a", "muted": "#646568", "accent": "#3b3e45", "strong": "#1e2024", "on": "#ffffff", "soft": "#e4e5e7" },
+      "dark": { "paper": "#111212", "surface": "#1e1e20", "line": "#373839", "ink": "#ededee", "muted": "#a4a5a7", "accent": "#d6d8dc", "strong": "#e3e5e8", "on": "#131416", "soft": "#313235" }
+    },
+    {
+      "id": "indigo",
+      "name": "Indigo",
+      "blurb": "Deep violet-blue.",
+      "light": { "paper": "#efeff3", "surface": "#fcfcfd", "line": "#d2d1db", "ink": "#18171c", "muted": "#605f6d", "accent": "#482dd2", "strong": "#3722a0", "on": "#ffffff", "soft": "#ddd8f3" },
+      "dark": { "paper": "#101014", "surface": "#1c1b22", "line": "#34333d", "ink": "#ececee", "muted": "#a2a1ab", "accent": "#a79aea", "strong": "#d3cdf4", "on": "#0d0a1f", "soft": "#261f47" }
+    },
+    {
+      "id": "rose",
+      "name": "Rose",
+      "blurb": "Warm pink, gentle.",
+      "light": { "paper": "#f3eef0", "surface": "#fdfcfc", "line": "#ddd0d3", "ink": "#1c1718", "muted": "#6f5d61", "accent": "#c32861", "strong": "#901d47", "on": "#ffffff", "soft": "#f3d8e2" },
+      "dark": { "paper": "#150f10", "surface": "#231a1c", "line": "#3e3235", "ink": "#efecec", "muted": "#ac9fa3", "accent": "#e891b1", "strong": "#f3c4d5", "on": "#1f0a12", "soft": "#471f2e" }
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "blurb": "Olive green, earthy.",
+      "light": { "paper": "#f3f3ef", "surface": "#fdfdfc", "line": "#dbdbd1", "ink": "#1c1c17", "muted": "#6d6d5f", "accent": "#617e25", "strong": "#3c4f17", "on": "#ffffff", "soft": "#e9f1da" },
+      "dark": { "paper": "#141410", "surface": "#22221b", "line": "#3d3d33", "ink": "#eeeeec", "muted": "#ababa1", "accent": "#b0d369", "strong": "#c9e198", "on": "#171d0b", "soft": "#394422" }
+    },
+    {
+      "id": "navy",
+      "name": "Navy",
+      "blurb": "Dark blue, serious.",
+      "light": { "paper": "#eff1f3", "surface": "#fcfcfd", "line": "#d2d6db", "ink": "#181a1b", "muted": "#60666c", "accent": "#174482", "strong": "#0e294e", "on": "#ffffff", "soft": "#d7e3f4" },
+      "dark": { "paper": "#101214", "surface": "#1c1f22", "line": "#34383c", "ink": "#ecedee", "muted": "#a1a6aa", "accent": "#7daae8", "strong": "#b1ccf1", "on": "#091220", "soft": "#1e2f48" }
+    },
+    {
+      "id": "terracotta",
+      "name": "Terracotta",
+      "blurb": "Fired clay on sand.",
+      "light": { "paper": "#f4f1ee", "surface": "#fdfcfc", "line": "#ded6ce", "ink": "#1d1a16", "muted": "#71665b", "accent": "#b1492f", "strong": "#813522", "on": "#ffffff", "soft": "#f1deda" },
+      "dark": { "paper": "#15120e", "surface": "#241f19", "line": "#403831", "ink": "#efedeb", "muted": "#aea69e", "accent": "#db8a76", "strong": "#e7b3a6", "on": "#1e0f0b", "soft": "#452821" }
+    },
+    {
+      "id": "lagoon",
+      "name": "Lagoon",
+      "blurb": "Bright cyan-blue.",
+      "light": { "paper": "#eef2f3", "surface": "#fcfdfd", "line": "#d0d8dd", "ink": "#171a1c", "muted": "#5d696f", "accent": "#097ba5", "strong": "#06506b", "on": "#ffffff", "soft": "#d3eef8" },
+      "dark": { "paper": "#0f1315", "surface": "#1a2023", "line": "#323a3e", "ink": "#eceeef", "muted": "#9fa8ac", "accent": "#47c7f5", "strong": "#81d9f8", "on": "#061b23", "soft": "#17404f" }
+    },
+    {
+      "id": "magenta",
+      "name": "Magenta",
+      "blurb": "Loud and playful.",
+      "light": { "paper": "#f3eff2", "surface": "#fdfcfd", "line": "#dbd2d8", "ink": "#1b181a", "muted": "#6c6068", "accent": "#c91d95", "strong": "#93156d", "on": "#ffffff", "soft": "#f5d6ec" },
+      "dark": { "paper": "#141012", "surface": "#221c20", "line": "#3c3439", "ink": "#eeecee", "muted": "#aaa1a7", "accent": "#ec79c9", "strong": "#f4afdf", "on": "#210819", "soft": "#4a1c3c" }
+    },
+    {
+      "id": "slate",
+      "name": "Slate",
+      "blurb": "Grey-blue, quiet.",
+      "light": { "paper": "#f0f1f2", "surface": "#fcfcfd", "line": "#d3d6d9", "ink": "#18191b", "muted": "#62666a", "accent": "#506986", "strong": "#394b60", "on": "#ffffff", "soft": "#e0e5eb" },
+      "dark": { "paper": "#111213", "surface": "#1d1e21", "line": "#35383b", "ink": "#ecedee", "muted": "#a3a6a9", "accent": "#a6b6c9", "strong": "#ccd6e0", "on": "#101418", "soft": "#2b323b" }
+    },
+    {
+      "id": "volt",
+      "name": "Volt",
+      "blurb": "High-vis yellow-green, sporty.",
+      "light": { "paper": "#f1f2f0", "surface": "#fdfdfc", "line": "#d7d9d3", "ink": "#1a1b18", "muted": "#676a62", "accent": "#5e7c03", "strong": "#314102", "on": "#ffffff", "soft": "#eff9d2" },
+      "dark": { "paper": "#121311", "surface": "#1f211d", "line": "#393b35", "ink": "#edeeec", "muted": "#a7a9a3", "accent": "#c7fa2e", "strong": "#d7fb6a", "on": "#1c2405", "soft": "#425016" }
+    },
+    {
+      "id": "berry",
+      "name": "Berry",
+      "blurb": "Deep raspberry.",
+      "light": { "paper": "#f2f0f1", "surface": "#fdfcfc", "line": "#dad3d6", "ink": "#1b181a", "muted": "#6b6166", "accent": "#ad1f5a", "strong": "#79153f", "on": "#ffffff", "soft": "#f4d7e3" },
+      "dark": { "paper": "#131012", "surface": "#211c1f", "line": "#3b3538", "ink": "#eeeced", "muted": "#a9a2a6", "accent": "#e87daa", "strong": "#f1b1cc", "on": "#200912", "soft": "#481e2f" }
+    },
+    {
+      "id": "desert",
+      "name": "Desert",
+      "blurb": "Brown leather and sand.",
+      "light": { "paper": "#f5f2ed", "surface": "#fdfdfc", "line": "#e0d8cc", "ink": "#1e1a15", "muted": "#746858", "accent": "#815731", "strong": "#553920", "on": "#ffffff", "soft": "#efe5dc" },
+      "dark": { "paper": "#16130d", "surface": "#252018", "line": "#423a2f", "ink": "#f0eeeb", "muted": "#b0a79c", "accent": "#cfa681", "strong": "#e0c5ae", "on": "#1c140d", "soft": "#413225" }
+    },
+    {
+      "id": "lavender",
+      "name": "Lavender",
+      "blurb": "Light purple, airy.",
+      "light": { "paper": "#f0eef4", "surface": "#fcfcfd", "line": "#d4cfde", "ink": "#18161d", "muted": "#635c70", "accent": "#824dcb", "strong": "#6431aa", "on": "#ffffff", "soft": "#e4daf1" },
+      "dark": { "paper": "#110f15", "surface": "#1d1a23", "line": "#36313f", "ink": "#edebef", "muted": "#a39fad", "accent": "#c7b0e8", "strong": "#e3d7f4", "on": "#130b1d", "soft": "#302244" }
+    }
+  ]
+}

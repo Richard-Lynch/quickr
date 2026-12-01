@@ -1,7 +1,7 @@
 import XCTest
 
 /// Links open the screen they name (`-QuickrOpen` hands the URL to the router at launch, as
-/// `onOpenURL` would, without the system's "Open in quickR?" prompt). The topic screens are still
+/// `onOpenURL` would, without the system's "Open in trackR?" prompt). The topic screens are still
 /// placeholders that show their route's PWA path.
 final class LinksUITests: XCTestCase {
     override func setUp() {

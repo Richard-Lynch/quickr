@@ -61,7 +61,7 @@ from app.services import topics as topic_svc
 from app.services.appearance import COLOR_NAMES, ColorName
 
 INSTRUCTIONS = """\
-quickR records structured answers ("entries") against config-driven "topics".
+trackR records structured answers ("entries") against config-driven "topics".
 An entry is one set of answers for a topic. A topic has an ordered list of
 questions; each question has a stable `key` and a `type` of int | double | str |
 enum with constraints (min/max, length, options). Enum questions with

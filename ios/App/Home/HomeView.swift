@@ -105,7 +105,7 @@ struct HomeView: View {
         case .noServer:
             EmptyStateView(
                 icon: .phone, title: "Connect to your server",
-                message: "Add your quickR server’s address to start tracking.",
+                message: "Add your trackR server’s address to start tracking.",
                 identifier: "home.noServer"
             ) {
                 PrimaryButton("Connect a server", icon: .plus, action: actions.onboarding)
@@ -347,10 +347,10 @@ private struct HomeHeader: View {
 
     var body: some View {
         AdaptiveStack(vertical: typeSize.isAccessibilitySize, spacing: 4, alignment: .center) {
-            Text("quickR")
+            Text("trackR")
                 .font(.qr(.title))
                 .foregroundStyle(.qr.ink)
-                .accessibilityLabel("quickR — all topics")
+                .accessibilityLabel("trackR — all topics")
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("home.wordmark")
             if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }

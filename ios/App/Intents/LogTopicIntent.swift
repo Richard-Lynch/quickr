@@ -3,7 +3,7 @@ import QuickrCore
 import QuickrData
 import SwiftUI
 
-/// "Log Sleep in quickR": any topic by voice (research/04-siri.md §2, with the spike's findings).
+/// "Log Sleep in trackR": any topic by voice (research/04-siri.md §2, with the spike's findings).
 ///
 /// 1. On Apple Intelligence phones, one sentence first ("What's your Sleep entry?"), mapped to
 ///    answers by the on-device model (`OnDeviceAnswerExtractor`; any failure: no answers).
@@ -21,7 +21,7 @@ import SwiftUI
 /// or `RepeatLastEntryIntent`.
 struct LogTopicIntent: AppIntent, UndoableIntent {
     static let title: LocalizedStringResource = "Log Topic"
-    static let description = IntentDescription("Logs an entry for a topic in quickR, asking each question.")
+    static let description = IntentDescription("Logs an entry for a topic in trackR, asking each question.")
     static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     @Parameter(title: "Topic") var topic: TopicEntity

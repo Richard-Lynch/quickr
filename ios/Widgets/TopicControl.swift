@@ -53,7 +53,7 @@ struct TopicControlValue: Sendable {
         case .chips(let question, let options):
             guard case .string(let value)? = shown.lastAnswer, let option = options.first(where: { $0.value == value })
             else {
-                self.init(title: name, detail: "Log it in quickR first", intent: nothing, logs: false)
+                self.init(title: name, detail: "Log it in trackR first", intent: nothing, logs: false)
                 return
             }
             let chip = QuestionOptionEntity(topicId: shown.id, key: question.key, option: option)
@@ -63,7 +63,7 @@ struct TopicControlValue: Sendable {
         case .number(let question):
             // Shows exactly what it logs (the last value, or the start once the rules changed).
             guard let answer = shown.checkAnswer, let number = answer.number else {
-                self.init(title: name, detail: "Log it in quickR first", intent: nothing, logs: false)
+                self.init(title: name, detail: "Log it in trackR first", intent: nothing, logs: false)
                 return
             }
             self.init(
@@ -73,7 +73,7 @@ struct TopicControlValue: Sendable {
             // No questions: its entry has no answers, so it always logs.
             self.init(title: name, detail: "Log it", intent: nothing, logs: true)
         case nil:
-            self.init(title: name, detail: "Needs the form: log it in quickR", intent: nothing, logs: false)
+            self.init(title: name, detail: "Needs the form: log it in trackR", intent: nothing, logs: false)
         }
     }
 }

@@ -73,11 +73,11 @@ public enum LinkScope {
         switch check {
         case .open: nil
         case .otherServer(let name):
-            "This is from \(name), not the server quickR is using now. Switch to \(name) in Settings to open it."
+            "This is from \(name), not the server trackR is using now. Switch to \(name) in Settings to open it."
         case .stale:
-            "This is from a server or data quickR doesn't have any more. Your widgets will update."
+            "This is from a server or data trackR doesn't have any more. Your widgets will update."
         case .busy:
-            "quickR is changing servers. Try again in a moment."
+            "trackR is changing servers. Try again in a moment."
         }
     }
 }
