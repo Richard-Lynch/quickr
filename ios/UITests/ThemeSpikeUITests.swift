@@ -61,6 +61,8 @@ final class ThemeSpikeUITests: XCTestCase {
         app.buttons["spike.push"].tap()
         XCTAssertTrue(app.staticTexts["Level 1"].waitForExistence(timeout: 5))
 
+        let primaryRuns = app.buttons["spike.primary"].value as? String
+        XCTAssertTrue(primaryRuns?.hasPrefix("body runs ") == true, "spike.primary counts its body's runs")
         app.buttons["spike.next"].tap()
         // The spike cycles in catalogue order.
         XCTAssertGreaterThan(vectors.ids.count, 1, "the catalogue has a second theme")
@@ -71,6 +73,10 @@ final class ThemeSpikeUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Level 1"].exists, "the pushed level survived")
         XCTAssertEqual(app.buttons["spike.count"].label, "Count 2", "the counter survived")
         try assertAccent(app, vectors.accent(of: next, mode: mode), "after")
+        // The primary repainted (above) without its view's body running again: the environment
+        // default's read in the button style is what's tracked, not the parent's re-render.
+        XCTAssertEqual(
+            app.buttons["spike.primary"].value as? String, primaryRuns, "spike.primary's body didn't run again")
     }
 
     @MainActor
