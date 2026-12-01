@@ -83,6 +83,11 @@ final class ThemeSpikeUITests: XCTestCase {
             let got = try XCTUnwrap(RGB.sample(shot, at: CGPoint(x: tile.frame.midX, y: tile.frame.midY)))
             XCTAssertTrue(got.near(expected, by: 3), "\(when): \(id) is \(got), expected \(expected)")
         }
+        // The primary button's capsule, just inside its left end (clear of the label).
+        let primary = app.buttons["spike.primary"]
+        XCTAssertTrue(primary.exists, "spike.primary exists")
+        let fill = try XCTUnwrap(RGB.sample(shot, at: CGPoint(x: primary.frame.minX + 4, y: primary.frame.midY)))
+        XCTAssertTrue(fill.near(expected, by: 3), "\(when): spike.primary is \(fill), expected \(expected)")
     }
 
     private func attach(_ shot: XCUIScreenshot, _ name: String) {

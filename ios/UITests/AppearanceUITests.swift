@@ -20,13 +20,13 @@ final class AppearanceUITests: XCTestCase {
         let pine = element(app, "theme.pine")
         XCTAssertTrue(pine.waitForExistence(timeout: 5))
         let current = element(app, "theme.\(themes.defaultID)")
-        XCTAssertEqual(current.value as? String, "Selected")
-        XCTAssertNotEqual(pine.value as? String, "Selected")
+        XCTAssertTrue(current.isSelected)
+        XCTAssertFalse(pine.isSelected)
         snap(app, "appearance-1-picker-default")
 
         pine.tap()
-        XCTAssertTrue(wait(for: pine, value: "Selected"), "the tapped card is selected")
-        XCTAssertNotEqual(current.value as? String, "Selected", "and the previous one isn't")
+        XCTAssertTrue(waitSelected(pine), "the tapped card is selected")
+        XCTAssertFalse(current.isSelected, "and the previous one isn't")
         XCTAssertTrue(app.navigationBars["Theme"].exists, "the picker stays on screen")
         snap(app, "appearance-2-picker-pine")
         try assertAccessible(app, within: Self.wholeCards(app, themes))
@@ -151,6 +151,12 @@ final class AppearanceUITests: XCTestCase {
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
+    }
+
+    /// `isSelected`: the cards' `.isSelected` trait (themes.md §6.1).
+    private func waitSelected(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: element)
+        return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
     }
 
     private func wait(for element: XCUIElement, value: String, timeout: TimeInterval = 5) -> Bool {

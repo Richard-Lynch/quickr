@@ -27,15 +27,15 @@ final class AppIconUITests: XCTestCase {
         let ring = element(app, "appIcon.ring")
         XCTAssertTrue(tally.waitForExistence(timeout: 5))
         // A previous run that stopped midway can leave an alternate: start from the default.
-        if tally.value as? String != "Selected" { choose(tally, in: app) }
-        XCTAssertEqual(tally.value as? String, "Selected", "starts on the default")
-        XCTAssertNotEqual(ring.value as? String, "Selected")
+        if !tally.isSelected { choose(tally, in: app) }
+        XCTAssertTrue(tally.isSelected, "starts on the default")
+        XCTAssertFalse(ring.isSelected)
         snap(app.screenshot(), "appicon-\(mode)-1-picker-default")
         try assertAccessible(app)
 
         choose(ring, in: app)
-        XCTAssertEqual(ring.value as? String, "Selected", "the alternate is selected")
-        XCTAssertNotEqual(tally.value as? String, "Selected")
+        XCTAssertTrue(ring.isSelected, "the alternate is selected")
+        XCTAssertFalse(tally.isSelected)
         snap(app.screenshot(), "appicon-\(mode)-2-picker-ring")
 
         XCUIDevice.shared.press(.home)
@@ -45,13 +45,13 @@ final class AppIconUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 10))
 
         choose(tally, in: app)
-        XCTAssertEqual(tally.value as? String, "Selected", "back on the default")
-        XCTAssertNotEqual(ring.value as? String, "Selected")
+        XCTAssertTrue(tally.isSelected, "back on the default")
+        XCTAssertFalse(ring.isSelected)
         app.navigationBars["App icon"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(wait(for: row, value: "Tally"), "Settings shows the default")
     }
 
-    /// Taps `card`, accepts iOS's alert, and waits until the card reads Selected.
+    /// Taps `card`, accepts iOS's alert, and waits until the card is selected (its `.isSelected` trait).
     @MainActor
     private func choose(_ card: XCUIElement, in app: XCUIApplication) {
         card.tap()
@@ -66,7 +66,8 @@ final class AppIconUITests: XCTestCase {
             ], timeout: 10)
         XCTAssertEqual(shown, .completed, "iOS confirms the change")
         (inApp.exists ? inApp : onSpringboard).buttons.firstMatch.tap()
-        XCTAssertTrue(wait(for: card, value: "Selected", timeout: 10), "\(card.identifier) is selected")
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: card)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 10), .completed, "\(card.identifier) is selected")
     }
 
     private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {

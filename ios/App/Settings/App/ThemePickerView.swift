@@ -75,7 +75,7 @@ private struct ThemeCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(theme.name)
         .accessibilityHint(theme.blurb)
-        .accessibilityValue(selected ? "Selected" : "")
+        // The trait alone: VoiceOver says "Selected" for it, and a value would say it twice.
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("theme.\(theme.id)")
     }
