@@ -75,9 +75,11 @@ public enum RunActivityTheme {
     }
 
     /// The primary button's fill: the app theme's accent (accent-strong pressed), or the topic's
-    /// `tint` when it has a colour (``TopicChrome/primaryFill(pressed:)``).
+    /// `tint` when it has a colour. Opaque even pressed: the app's dimmed tint
+    /// (``TopicChrome/primaryFill(pressed:)``) would let the background through and drop the
+    /// label's contrast below AA.
     public static func primaryTint(_ theme: TopicTheme, pressed: Bool = false) -> Color {
-        TopicChrome(theme).primaryFill(pressed: pressed)
+        TopicChrome(theme).primaryFill(pressed: pressed && !theme.isTinted)
     }
 
     /// The primary's label on ``primaryTint(_:pressed:)``: its paired on-colour, `on-accent` or the

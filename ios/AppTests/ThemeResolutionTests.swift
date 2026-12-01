@@ -66,16 +66,16 @@ import Testing
     }
 
     /// The Live Activity's primary (`RunActivityTheme`): its label against its fill passes AA in
-    /// every theme, light and dark, untinted and pressed, and for a few topic colours.
+    /// every theme, light and dark, plain and pressed, and for every topic colour.
     @Test func theLiveActivityPrimaryLabelReadsOnItsFill() throws {
         var themes: [TopicTheme] = ThemeCatalog.all.map { TopicTheme(appearance: nil, name: "", appTheme: $0) }
-        for color in [ColorName.teal, .green, .amber] {
+        for color in ColorName.allCases {
             themes.append(TopicTheme(appearance: TopicAppearance(color: color), name: "", appTheme: ThemeCatalog.all[0]))
         }
         for theme in themes {
             for scheme in [ColorScheme.light, .dark] {
                 let label = try #require(Self.hex(RunActivityTheme.primaryLabel(theme), scheme))
-                for pressed in [false, true] where !(pressed && theme.isTinted) {
+                for pressed in [false, true] {
                     let fill = try #require(Self.hex(RunActivityTheme.primaryTint(theme, pressed: pressed), scheme))
                     let ratio = Self.contrast(label, fill)
                     #expect(ratio >= 4.5, "\(theme.appTheme.id) tinted=\(theme.isTinted) \(scheme) pressed=\(pressed): \(label) on \(fill) is \(ratio)")
