@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import QuickrCore
 import QuickrUI
 import SwiftUI
 import Testing
@@ -62,6 +63,40 @@ import Testing
         #expect(Self.hex(palette.accent, .light) == vectors.light["accent"])
         #expect(Self.hex(palette.paper, .dark) == vectors.dark["paper"])
         #expect(Self.hex(palette.accentStrong, .dark) == vectors.dark["accent-strong"])
+    }
+
+    /// The Live Activity's primary (`RunActivityTheme`): its label against its fill passes AA in
+    /// every theme, light and dark, untinted and pressed, and for a few topic colours.
+    @Test func theLiveActivityPrimaryLabelReadsOnItsFill() throws {
+        var themes: [TopicTheme] = ThemeCatalog.all.map { TopicTheme(appearance: nil, name: "", appTheme: $0) }
+        for color in [ColorName.teal, .green, .amber] {
+            themes.append(TopicTheme(appearance: TopicAppearance(color: color), name: "", appTheme: ThemeCatalog.all[0]))
+        }
+        for theme in themes {
+            for scheme in [ColorScheme.light, .dark] {
+                let label = try #require(Self.hex(RunActivityTheme.primaryLabel(theme), scheme))
+                for pressed in [false, true] where !(pressed && theme.isTinted) {
+                    let fill = try #require(Self.hex(RunActivityTheme.primaryTint(theme, pressed: pressed), scheme))
+                    let ratio = Self.contrast(label, fill)
+                    #expect(ratio >= 4.5, "\(theme.appTheme.id) tinted=\(theme.isTinted) \(scheme) pressed=\(pressed): \(label) on \(fill) is \(ratio)")
+                }
+            }
+        }
+    }
+
+    /// WCAG 2.x contrast of two `#rrggbb` colours.
+    static func contrast(_ a: String, _ b: String) -> Double {
+        func luminance(_ hex: String) -> Double {
+            let v = Int(hex.dropFirst(), radix: 16)!
+            func channel(_ shift: Int) -> Double {
+                let c = Double((v >> shift) & 0xff) / 255
+                return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            let (r, g, b) = (channel(16), channel(8), channel(0))
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        let (x, y) = (luminance(a), luminance(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
     }
 
     @Test func theSharedTokensResolveAndDifferFromATheme() {

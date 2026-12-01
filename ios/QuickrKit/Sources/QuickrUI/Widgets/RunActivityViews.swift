@@ -74,9 +74,17 @@ public enum RunActivityTheme {
         theme.isTinted ? theme.tintSoft : QuickrPalette(theme: theme.appTheme).paper
     }
 
-    /// The primary button's tint: the accent-strong, or the topic's `tint` when it has a colour.
-    public static func primaryTint(_ theme: TopicTheme) -> Color {
-        theme.isTinted ? theme.tint : QuickrPalette(theme: theme.appTheme).accentStrong
+    /// The primary button's fill: the app theme's accent (accent-strong pressed), or the topic's
+    /// `tint` when it has a colour (``TopicChrome/primaryFill(pressed:)``).
+    public static func primaryTint(_ theme: TopicTheme, pressed: Bool = false) -> Color {
+        TopicChrome(theme).primaryFill(pressed: pressed)
+    }
+
+    /// The primary's label on ``primaryTint(_:pressed:)``: its paired on-colour, `on-accent` or the
+    /// topic's `onTint` (themes.md §2.4 checks both pairs). Never the system's white: a theme's
+    /// dark accent is light, and the Lock Screen draws the dark values.
+    public static func primaryLabel(_ theme: TopicTheme) -> Color {
+        TopicChrome(theme).onPrimary
     }
 }
 
@@ -110,16 +118,36 @@ public struct RunActivityButtonRow<Button: View>: View {
 }
 
 extension View {
-    /// One Live Activity button's look: the primary `.borderedProminent` in the topic's tint
-    /// (``RunActivityTheme/primaryTint(_:)``), the others `.bordered`, Stop in the danger colour.
+    /// One Live Activity button's look: the primary filled in the topic's tint with its paired
+    /// label colour (``RunActivityPrimaryButtonStyle``), the others `.bordered`, Stop in the danger
+    /// colour.
     @ViewBuilder public func runActivityButtonStyle(
         _ button: RunActivityDisplay.Button, primary: Bool, theme: TopicTheme
     ) -> some View {
         if primary {
-            buttonStyle(.borderedProminent).controlSize(.large).tint(RunActivityTheme.primaryTint(theme))
+            buttonStyle(RunActivityPrimaryButtonStyle(theme: theme))
         } else {
             buttonStyle(.bordered).tint(button == .stop ? Color.qr.danger : Color.qr.accentStrong)
         }
+    }
+}
+
+/// The primary Live Activity button: a capsule in ``RunActivityTheme/primaryTint(_:pressed:)``
+/// with the label in ``RunActivityTheme/primaryLabel(_:)``. Not `.borderedProminent`, which labels
+/// in white whatever the tint.
+public struct RunActivityPrimaryButtonStyle: ButtonStyle {
+    let theme: TopicTheme
+
+    public init(theme: TopicTheme) {
+        self.theme = theme
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(RunActivityTheme.primaryLabel(theme))
+            .padding(.horizontal, 12)
+            .background(RunActivityTheme.primaryTint(theme, pressed: configuration.isPressed), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 

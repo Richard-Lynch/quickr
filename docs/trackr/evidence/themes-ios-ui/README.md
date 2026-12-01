@@ -15,6 +15,8 @@ A real ActivityKit activity: the UI-test launch with DEBUG `-QuickrLiveActivitie
 2. In the app: back to Home, then Settings ▸ Theme ▸ Pine. Then Notification Center again (`la-<mode>-2-after-change`): **the local re-post repainted it in Pine at once**, before any other update.
 3. The activity's own Pause button, which is the next update (`la-<mode>-3-after-pause`): still Pine, now with Resume.
 
+The primary button ("Next: Dress") draws its label in the fill's paired on-colour (`on-accent` on `accent`, or the topic's `on` on its tint). Before the review fix it used `.borderedProminent`, which always labels in white, and that was unreadable on a dark theme's light accent. `ThemeResolutionTests` checks the pair at AA in every theme, light and dark, plain and pressed.
+
 The system draws the Lock Screen presentation with the **dark** values in both appearances here: Cobalt's dark accent `#8b9fee`, then Pine's dark accent. So the "light" set shows the same palette as the dark set, and that's the system's choice, not the app's.
 
 ## A real Home Screen widget
