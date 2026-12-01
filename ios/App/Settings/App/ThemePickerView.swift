@@ -73,7 +73,8 @@ private struct ThemeCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(theme.name)
+        // The caption is in the label: the card ignores its children.
+        .accessibilityLabel(isDefault ? "\(theme.name), Default" : theme.name)
         .accessibilityHint(theme.blurb)
         // The trait alone: VoiceOver says "Selected" for it, and a value would say it twice.
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

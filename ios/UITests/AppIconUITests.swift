@@ -8,7 +8,10 @@ final class AppIconUITests: XCTestCase {
     @MainActor private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
 
     override func setUp() { continueAfterFailure = false }
-    override class func tearDown() { XCUIDevice.shared.appearance = .light }
+    /// The appearance before this class ran, put back after it (each test sets its own).
+    nonisolated(unsafe) private static var previousAppearance: XCUIDevice.Appearance = .unspecified
+    override class func setUp() { previousAppearance = XCUIDevice.shared.appearance }
+    override class func tearDown() { XCUIDevice.shared.appearance = previousAppearance }
 
     @MainActor func testChoosingAnIconAndBackLight() throws { try run(.light, "light") }
     @MainActor func testChoosingAnIconAndBackDark() throws { try run(.dark, "dark") }

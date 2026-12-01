@@ -9,7 +9,10 @@ final class ThemeSpikeUITests: XCTestCase {
     // Light again once the class is done. Not after each test: flipping the appearance while the
     // previous app instance was still up made the next launch drop a tap (the light run after the
     // dark one failed with "Count 1"; alone it passed).
-    override class func tearDown() { XCUIDevice.shared.appearance = .light }
+    /// The appearance before this class ran, put back after it (each test sets its own).
+    nonisolated(unsafe) private static var previousAppearance: XCUIDevice.Appearance = .unspecified
+    override class func setUp() { previousAppearance = XCUIDevice.shared.appearance }
+    override class func tearDown() { XCUIDevice.shared.appearance = previousAppearance }
 
     @MainActor func testThemeChangeRepaintsInPlaceLight() throws { try run(.light, mode: "light") }
     @MainActor func testThemeChangeRepaintsInPlaceDark() throws { try run(.dark, mode: "dark") }

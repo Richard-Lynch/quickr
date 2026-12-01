@@ -73,7 +73,8 @@ final class AppearanceUITests: XCTestCase {
                     within: whole.map { element(app, "theme.\($0)").frame })
                 audited.formUnion(whole)
             }
-            XCTAssertEqual(card.label, name, "\(id) reads its full name")
+            let expected = id == themes.defaultID ? "\(name), Default" : name
+            XCTAssertEqual(card.label, expected, "\(id) reads its full name")
             XCTAssertGreaterThanOrEqual(card.frame.minX, 0, "\(id) starts on screen")
             XCTAssertLessThanOrEqual(card.frame.maxX, width, "\(id) fits the screen width")
         }
