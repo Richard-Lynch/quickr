@@ -5,6 +5,7 @@ import QuickrData
 import QuickrUI
 import SwiftUI
 import UIKit
+import WidgetKit
 
 /// The app's services, built once in `QuickRApp.init` and injected with `.environment(_:)`. The
 /// composition root is `session` (QuickrData's `AppSession`): store, sync, outbox and the write
@@ -37,6 +38,11 @@ final class AppEnvironment {
     let liveActivities: LiveActivities
     /// Their tokens' registration with the active server.
     let activityTokens: LiveActivityTokens
+    /// Reloads every widget timeline and Control after a theme change; tests count the calls.
+    @ObservationIgnored var reloadWidgetsForTheme: () -> Void = {
+        WidgetCenter.shared.reloadAllTimelines()
+        ControlCenter.shared.reloadAllControls()
+    }
     // T2-M1 (timers2.md §9.1): run alerts. The scheduler keeps the pending alerts in line with
     // the local view (`observeRunsForAlerts`, App/Runs/RunAlertPresence.swift); a foreground
     // alert's haptic and 10 s inline label are `runAlerts`'.
@@ -173,6 +179,7 @@ final class AppEnvironment {
     /// passes its own, or it would suspend every other suite's database in the process.
     static func live(
         location: StoreLocation = .shared(appGroup: AppGroup.identifier), defaults: UserDefaults = AppGroup.defaults,
+        themeDefaults: UserDefaults = AppGroup.defaults,
         keychain: any KeychainStore = SystemKeychain(), transport: any Transport = URLSessionTransport(),
         network: any NetworkMonitoring = NWNetworkMonitor(),
         categoryCenter: (any NotificationCenterProtocol)?,
@@ -197,7 +204,8 @@ final class AppEnvironment {
             return session
         }
         return AppEnvironment(
-            settings: AppSettings(defaults: defaults), credentials: credentials, network: network, makePush: makePush,
+            settings: AppSettings(defaults: defaults, themeDefaults: themeDefaults), credentials: credentials,
+            network: network, makePush: makePush,
             activityCenter: activityCenter, runClock: runClock, makeSession: makeSession)
     }
 

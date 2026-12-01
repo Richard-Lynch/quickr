@@ -30,6 +30,20 @@ import Testing
         }
     }
 
+    /// The primary's label is the fill's paired on-colour in every app theme (themes.md §2.4's
+    /// `on-accent` on `accent`), which the Live Activity's primary draws (`RunActivityTheme`).
+    @Test func thePrimaryLabelIsTheFillsPairedOnColour() {
+        for id in ["cobalt", "pine", "signal", "volt"] {
+            let chrome = TopicChrome(TopicTheme(appearance: nil, name: "", appTheme: ThemeRuntime.resolve(id)))
+            #expect(chrome.primaryFill() == Self.token("\(id)/accent"), "\(id) fill")
+            #expect(chrome.primaryFill(pressed: true) == Self.token("\(id)/accent-strong"), "\(id) pressed")
+            #expect(chrome.onPrimary == Self.token("\(id)/on-accent"), "\(id) label")
+        }
+        let teal = TopicChrome(TopicTheme(appearance: .init(color: .teal), name: "Water", appTheme: Self.pine))
+        #expect(teal.primaryFill() == Self.token("topic-teal-tint"))
+        #expect(teal.onPrimary == Self.token("topic-teal-on"))
+    }
+
     @Test func aColouredThemeFillsWithItsTint() {
         let theme = TopicTheme(appearance: .init(color: .teal), name: "Water", appTheme: Self.pine)
         let chrome = TopicChrome(theme)
