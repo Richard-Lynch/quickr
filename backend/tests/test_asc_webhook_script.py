@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import pytest
@@ -45,6 +46,7 @@ async def test_ensure_ping_deliveries(keep_client_open: AscOn, capsys: pytest.Ca
     assert (await cli(capsys, "ensure", "--url", URL, "--rotate-secret"))[1]["action"] == "updated"
     code, out = await cli(capsys, "ping", "--url", URL)
     assert (code, out["ping_id"]) == (0, "ping1")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", out["sent_after"])
     fake.deliveries = {
         "data": [
             {
@@ -75,13 +77,12 @@ async def test_ensure_ping_deliveries(keep_client_open: AscOn, capsys: pytest.Ca
         {
             "id": "d1",
             "deliveryState": "SUCCEEDED",
-            "response.httpStatusCode": 200,
+            "response": {"httpStatusCode": 200},
             "errorMessage": None,
             "sentDate": "2026-12-03T10:00:00Z",
             "redelivery": False,
-            "event.eventType": "WEBHOOK_PING",
-            "event.ping": True,
-            "payload.data.type": "webhookPingCreated",
+            "event": {"id": "e1", "eventType": "WEBHOOK_PING", "ping": True},
+            "payload_type": "webhookPingCreated",
         }
     ]
     assert fake.api_requests("deliveries")[-1].url.params["filter[createdDateGreaterThanOrEqualTo]"] == (

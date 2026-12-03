@@ -132,8 +132,10 @@ async def test_ping(bare_client: httpx.AsyncClient, db: AsyncSession, fake_asc: 
     caplog.set_level(logging.INFO, "app.services.feedback")
     r = await deliver(bare_client, fixture("webhook_ping.json"))
     assert r.json() == {"status": "pong"}
-    assert "feedback.webhook_ping" in caplog.text
-    assert "cf_connecting_ip=17.58.1.2" in caplog.text
+    assert (
+        "feedback.webhook_ping event_id=c0ffee00-0000-4000-8000-0000000000ff event_type=webhookPingCreated "
+        "cf_connecting_ip=17.58.1.2 client_ip="
+    ) in caplog.text
     assert await count(db, FeedbackWebhookEvent) == 0
     assert await monitoring.get_setting(db, monitoring.WEBHOOK_ACTIVE_SINCE) is not None
 

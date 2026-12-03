@@ -108,7 +108,8 @@ async def ensure(client: AscClient, args: argparse.Namespace) -> dict[str, Any]:
 async def ping(client: AscClient, args: argparse.Namespace) -> dict[str, Any]:
     hook = await find(client, args.url)
     assert hook is not None
-    sent_after = datetime.now(UTC).isoformat()
+    # Whole seconds, rounded down, as `docker compose logs --since` takes it.
+    sent_after = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = {
         "data": {
             "type": "webhookPings",
@@ -151,13 +152,16 @@ async def deliveries(client: AscClient, args: argparse.Namespace) -> dict[str, A
             {
                 "id": item.get("id"),
                 "deliveryState": a.get("deliveryState"),
-                "response.httpStatusCode": response.get("httpStatusCode"),
+                "response": {"httpStatusCode": response.get("httpStatusCode")},
                 "errorMessage": a.get("errorMessage"),
                 "sentDate": a.get("sentDate"),
                 "redelivery": a.get("redelivery"),
-                "event.eventType": event.get("eventType"),
-                "event.ping": event.get("ping"),
-                "payload.data.type": _payload_type(event.get("payload")),
+                "event": {
+                    "id": rel.get("id"),
+                    "eventType": event.get("eventType"),
+                    "ping": event.get("ping"),
+                },
+                "payload_type": _payload_type(event.get("payload")),
             }
         )
     return {"deliveries": out}
