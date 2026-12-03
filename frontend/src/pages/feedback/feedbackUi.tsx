@@ -67,8 +67,8 @@ export function sourceLabel(source: string): string {
 /** Where the feedback came from (feedback.md: `source` is one of the basics). */
 export function SourceChip({ source }: { source: string }) {
   return (
-    <Badge className="shrink-0" data-testid="feedback-source">
-      {sourceLabel(source)}
-    </Badge>
+    <span data-testid="feedback-source" className="inline-flex shrink-0">
+      <Badge>{sourceLabel(source)}</Badge>
+    </span>
   );
 }

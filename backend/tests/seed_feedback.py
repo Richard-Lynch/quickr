@@ -20,8 +20,8 @@ from uuid import UUID
 
 from app.db import get_engine, get_sessionmaker
 from app.schemas.feedback import FeedbackUpdate
-from app.services.feedback.ingest import ingest
 from app.services.feedback.queries import update_feedback
+from app.services.feedback.sources.testflight.ingest import ingest
 from tests.fake_asc import CDN, HTML, FakeAsc, submission
 
 RGB = tuple[int, int, int]

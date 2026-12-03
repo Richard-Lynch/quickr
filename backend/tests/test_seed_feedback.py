@@ -18,6 +18,7 @@ async def test_seed_feedback_is_idempotent(client: httpx.AsyncClient) -> None:
     items = page["items"]
     assert [i["id"] for i in items] == [str(i) for i in first]
     assert [i["status"] for i in items] == ["new", "new", "triaged", "done", "new"]
+    assert {i["source"] for i in items} == {"testflight"}
     assert items[0]["screenshots"][1]["error"] == "unsupported_type"
     assert items[2]["triage"]["issue_url"].startswith("https://")
     shot = await client.get(items[0]["screenshots"][0]["url"].removeprefix("/api/v1"))
