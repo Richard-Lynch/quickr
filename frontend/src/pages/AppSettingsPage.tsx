@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Link } from 'react-router';
 
 import { Page, TopBar } from '../components/AppShell';
 import { IosInstallSteps } from '../components/pwa/InstallHint';
@@ -64,6 +65,7 @@ export function AppSettingsPage() {
         <NotificationsSection />
         <AlertsSection />
         <SyncSection />
+        <FeedbackSection />
         <AboutSection />
         <StorageSection />
       </Page>
@@ -305,6 +307,21 @@ function SyncSection() {
         queued here and sent automatically.
       </p>
       <OutboxPanel />
+    </Section>
+  );
+}
+
+/** TestFlight feedback (feedback.md §11). */
+function FeedbackSection() {
+  return (
+    <Section title="Feedback" icon="flag">
+      <Link
+        to="/settings/feedback"
+        className="-mx-2 -my-1 flex min-h-11 items-center gap-2 rounded-xl px-2 text-[0.95rem] font-semibold hover:bg-sunken"
+      >
+        <span className="min-w-0 flex-1">TestFlight feedback</span>
+        <Icon name="chevronRight" className="size-4 text-muted" />
+      </Link>
     </Section>
   );
 }

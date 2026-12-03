@@ -442,3 +442,25 @@ describe('service worker: an outdated bundle (client-versions.md §5.3, V10)', (
     );
   });
 });
+
+describe('service worker: API runtime cache', () => {
+  it('never caches feedback (feedback.md §11), and caches the other API reads', async () => {
+    const { registerRoute } = await import('workbox-routing');
+    const apiRoute = vi
+      .mocked(registerRoute)
+      .mock.calls.map(([match]) => match)
+      .find((match) => typeof match === 'function') as (opts: unknown) => boolean;
+    const cached = (path: string) =>
+      apiRoute({
+        url: new URL(path, 'https://q.test'),
+        request: { method: 'GET' },
+        sameOrigin: true,
+      });
+    expect(cached('/api/v1/topics')).toBe(true);
+    expect(cached('/api/v1/feedback')).toBe(false);
+    expect(cached('/api/v1/feedback/7f1c0000-0000-4000-8000-000000000001')).toBe(false);
+    expect(cached('/api/v1/feedback/7f1c0000-0000-4000-8000-000000000001/screenshots/0')).toBe(
+      false,
+    );
+  });
+});
