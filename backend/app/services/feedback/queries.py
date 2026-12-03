@@ -237,12 +237,13 @@ async def list_feedback(
     more = len(rows) > limit
     rows = rows[:limit]
     extras = await _extras(db, [r.id for r in rows], groups)
-    await db.rollback()
     last = rows[-1] if rows else None
-    return FeedbackPage(
+    page = FeedbackPage(
         items=[to_out(r, groups, extras) for r in rows],
         next_cursor=encode_cursor(last.submitted_at, last.id) if more and last else None,
     )
+    await db.rollback()  # (expires the rows: built from them first)
+    return page
 
 
 async def get_feedback(
@@ -255,8 +256,9 @@ async def get_feedback(
         await db.rollback()
         raise NotFound(f"feedback {feedback_id} not found")
     extras = await _extras(db, [row.id], groups)
+    out = to_out(row, groups, extras)
     await db.rollback()
-    return to_out(row, groups, extras)
+    return out
 
 
 # --- triage (§9.5) ---------------------------------------------------------------------------------

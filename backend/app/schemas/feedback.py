@@ -13,7 +13,6 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
-from pydantic.json_schema import SkipJsonSchema
 
 from app.schemas.base import StrictModel
 
@@ -143,7 +142,9 @@ class FeedbackUpdate(StrictModel):
     """Triage. Absent fields are unchanged; ``note`` null or "" clears it, ``issue_url`` null
     clears it. Set ``issue_url`` only when a person asks for it."""
 
-    status: FeedbackStatus | SkipJsonSchema[None] = None
+    # Absent = unchanged (None), but never null on the wire: a plain Literal keeps the schema
+    # non-nullable and the error locations free of union tags.
+    status: FeedbackStatus = None  # type: ignore[assignment]
     note: str | None = Field(None, max_length=MAX_NOTE_LENGTH)
     issue_url: str | None = Field(None, max_length=MAX_ISSUE_URL_LENGTH, description="An http(s) URL.")
 
