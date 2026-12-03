@@ -110,7 +110,7 @@ Every feedback log line starts with its event name, then `key=value` pairs.
 | `feedback.reconcile_finished`   | Per run: counts and `success`.                                                                                                           |
 | `feedback.reconcile_failed`     | A run crashed (traceback follows); the loop continues.                                                                                   |
 | `feedback.reconcile_capped`     | A full sweep stopped at 400 pages; older history isn't imported.                                                                         |
-| `feedback.unexpected_field`     | An Apple attribute had an unexpected type (stored as null; `raw` keeps it).                                                              |
+| `feedback.unexpected_field`     | An Apple attribute had an unexpected type (stored as null; `source_data` keeps it).                                                              |
 | `feedback.metrics_write_failed` | `quickr_feedback.prom` couldn't be written (directory, permissions); retried at the next trigger.                                        |
 
 `include_rejected`: Apple refused `include`/`fields` on a GET by id. The backend

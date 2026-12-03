@@ -108,7 +108,9 @@ def upgrade() -> None:
         sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("event_id"),
     )
-    op.create_index("ix_feedback_webhook_events_source_id", "feedback_webhook_events", ["source", "source_id"])
+    op.create_index(
+        "ix_feedback_webhook_events_source_id", "feedback_webhook_events", ["source", "source_id"]
+    )
 
 
 def downgrade() -> None:
