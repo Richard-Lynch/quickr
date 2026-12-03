@@ -184,7 +184,7 @@ def test_goldens_exist_and_have_expectations() -> None:
 
 
 # Mutations the Swift client doesn't send yet. Each one says when it will.
-NO_GOLDEN_YET: dict[str, str] = {}
+NO_GOLDEN_YET: dict[str, str] = {"updateFeedback": "the iOS WP adds it (feedback.md §12.4)"}
 
 
 def test_every_mutation_has_a_golden() -> None:

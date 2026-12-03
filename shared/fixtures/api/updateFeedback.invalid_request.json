@@ -1,0 +1,24 @@
+{
+  "body": {
+    "code": "invalid_request",
+    "detail": "request validation failed",
+    "errors": [
+      {
+        "loc": [
+          "body",
+          "issue_url"
+        ],
+        "message": "must be an http:// or https:// URL without whitespace"
+      }
+    ]
+  },
+  "operation_id": "updateFeedback",
+  "request": {
+    "body": {
+      "issue_url": "ftp://example.com/1"
+    },
+    "method": "PATCH",
+    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000013"
+  },
+  "status": 422
+}
