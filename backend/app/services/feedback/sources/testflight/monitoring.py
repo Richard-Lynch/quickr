@@ -206,7 +206,7 @@ def _number(value: float) -> str:
 
 async def webhook_expected(db: AsyncSession) -> bool:
     """§6.3: the webhook secret is configured and a signed delivery has arrived."""
-    from app.services.feedback import asc
+    from app.services.feedback.sources.testflight import asc
 
     config = asc.get_config()
     if config is None or not config.webhook_enabled:
@@ -216,7 +216,7 @@ async def webhook_expected(db: AsyncSession) -> bool:
 
 async def render(db: AsyncSession, now: float | None = None) -> str:
     """The metrics file's text, read from Postgres."""
-    from app.services.feedback import asc
+    from app.services.feedback.sources.testflight import asc
 
     rows = await db.execute(select(AppSetting.key, AppSetting.value).where(AppSetting.key.like("feedback.%")))
     stored = {row.key: row.value for row in rows}

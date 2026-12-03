@@ -21,7 +21,7 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from app.services.feedback.asc import API_HOST, AscClient, AscConfig
+from app.services.feedback.sources.testflight.asc import API_HOST, AscClient, AscConfig
 from tests.fake_apns import new_key
 
 FIXTURES = Path(__file__).parent / "fixtures" / "asc"

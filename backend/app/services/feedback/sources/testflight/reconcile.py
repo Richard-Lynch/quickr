@@ -32,8 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_engine, get_sessionmaker
 from app.models import Feedback, FeedbackIngestState, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring
-from app.services.feedback.asc import (
+from app.services.feedback.sources.testflight import asc, monitoring
+from app.services.feedback.sources.testflight.asc import (
     STOP_ERRORS,
     AscAuthError,
     AscClient,
@@ -42,8 +42,8 @@ from app.services.feedback.asc import (
     Kind,
     allowed_next_link,
 )
-from app.services.feedback.ingest import MAX_ATTEMPTS, DbFactory, ingest
-from app.services.feedback.monitoring import emit, emit_exception
+from app.services.feedback.sources.testflight.ingest import MAX_ATTEMPTS, DbFactory, ingest
+from app.services.feedback.sources.testflight.monitoring import emit, emit_exception
 
 log = logging.getLogger(__name__)
 

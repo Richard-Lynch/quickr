@@ -27,10 +27,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db, get_sessionmaker
 from app.errors import FeedbackDisabled, InvalidPayload, InvalidSignature, PayloadTooLarge
 from app.models import Feedback, FeedbackIngestState, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring, reconcile
-from app.services.feedback.asc import AscAuthError, AscError, AscIncludeRejected, AscRateLimited, Kind
-from app.services.feedback.ingest import ingest
-from app.services.feedback.monitoring import emit
+from app.services.feedback.sources.testflight import asc, monitoring, reconcile
+from app.services.feedback.sources.testflight.asc import (
+    AscAuthError,
+    AscError,
+    AscIncludeRejected,
+    AscRateLimited,
+    Kind,
+)
+from app.services.feedback.sources.testflight.ingest import ingest
+from app.services.feedback.sources.testflight.monitoring import emit
 
 log = logging.getLogger(__name__)
 

@@ -38,8 +38,8 @@ from app.models import (
     FeedbackScreenshot,
     FeedbackWebhookEvent,
 )
-from app.services.feedback import monitoring
-from app.services.feedback.asc import (
+from app.services.feedback.sources.testflight import monitoring
+from app.services.feedback.sources.testflight.asc import (
     STOP_ERRORS,
     AscClient,
     AscError,
@@ -48,7 +48,7 @@ from app.services.feedback.asc import (
     Download,
     Kind,
 )
-from app.services.feedback.monitoring import emit
+from app.services.feedback.sources.testflight.monitoring import emit
 
 log = logging.getLogger(__name__)
 
@@ -446,7 +446,7 @@ async def ingest(
     """Ingest one submission. ``resource`` is reconcile's list item (``{"data", "included"}``);
     without it the submission is fetched by id.
 
-    Raises :data:`~app.services.feedback.asc.STOP_ERRORS` (the caller reports them),
+    Raises :data:`~app.services.feedback.sources.testflight.asc.STOP_ERRORS` (the caller reports them),
     :class:`AscIncludeRejected` for a new submission when Apple refuses ``include`` (the caller
     requests a reconcile run), and :class:`AscError` when the submission itself can't be fetched
     (nothing is stored). Every other failure is recorded on the row (``partial``).

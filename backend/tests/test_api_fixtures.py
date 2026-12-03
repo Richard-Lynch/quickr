@@ -41,7 +41,7 @@ import pytest
 
 from app.db import get_sessionmaker
 from app.models import Entry
-from app.services.feedback.ingest import ingest
+from app.services.feedback.sources.testflight.ingest import ingest
 from tests.conftest import AscOn
 from tests.fake_apns import FakeApns
 from tests.fake_asc import fixture as asc_fixture

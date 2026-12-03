@@ -14,8 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_engine
 from app.models import Feedback, FeedbackIngestState
 from app.services.feed import FEED_LOCK_ID
-from app.services.feedback import asc, monitoring, reconcile
-from app.services.feedback.reconcile import RECONCILE_LOCK_ID, Reconciler
+from app.services.feedback.sources.testflight import asc, monitoring, reconcile
+from app.services.feedback.sources.testflight.reconcile import RECONCILE_LOCK_ID, Reconciler
 from tests.conftest import AscOn
 from tests.fake_asc import fixture, submission
 

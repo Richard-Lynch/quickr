@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_engine, get_sessionmaker
 from app.models import Feedback
 from app.services.feed import feed_identity
-from app.services.feedback.ingest import ingest
 from app.services.feedback.queries import encode_cursor
+from app.services.feedback.sources.testflight.ingest import ingest
 from tests.conftest import AscOn
 from tests.fake_asc import CDN, HEIC, fixture, jpeg_bytes, png_bytes, submission
 

@@ -11,14 +11,14 @@ from fastmcp.utilities.lifespan import combine_lifespans
 from app import client_versions
 from app.api.identity import EPOCH_HEADER, SERVER_ID_HEADER, SERVER_TIME_HEADER, IdentityHeadersMiddleware
 from app.api.routes import router, unchecked_router
-from app.api.webhooks import webhook_router
 from app.client_versions import API_LEVEL_HEADER, MIN_CLIENT_LEVEL_HEADER, ClientVersionMiddleware
 from app.config import get_settings
 from app.errors import DomainError
 from app.mcp_server import mcp
 from app.schemas.base import FieldIssue, Problem, error_loc, error_message
 from app.services import scheduler
-from app.services.feedback import reconcile as feedback_reconcile
+from app.services.feedback.sources.testflight import reconcile as feedback_reconcile
+from app.services.feedback.sources.testflight.webhook import webhook_router
 from app.services.push import apns
 
 

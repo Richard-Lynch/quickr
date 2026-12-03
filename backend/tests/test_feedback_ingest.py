@@ -24,8 +24,8 @@ from app.models import (
     FeedbackScreenshot,
     FeedbackStatus,
 )
-from app.services.feedback import asc
-from app.services.feedback.asc import (
+from app.services.feedback.sources.testflight import asc
+from app.services.feedback.sources.testflight.asc import (
     AscAuthError,
     AscClient,
     AscForbidden,
@@ -35,7 +35,7 @@ from app.services.feedback.asc import (
     allowed_next_link,
     parse_remaining,
 )
-from app.services.feedback.ingest import MAX_CRASH_LOG_CHARS, ingest, sniff
+from app.services.feedback.sources.testflight.ingest import MAX_CRASH_LOG_CHARS, ingest, sniff
 from tests.conftest import AscOn
 from tests.fake_asc import CDN, HEIC, HTML, FakeAsc, fixture, jpeg_bytes, png_bytes, submission
 

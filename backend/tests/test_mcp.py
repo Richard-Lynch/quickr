@@ -876,7 +876,7 @@ async def test_instructions_name_the_colours() -> None:
 
 
 async def _seed_feedback(on: AscOn) -> dict[str, str]:
-    from app.services.feedback.ingest import ingest
+    from app.services.feedback.sources.testflight.ingest import ingest
 
     fake = on.fake
     fake.images[f"{CDN}/p.png"] = png_bytes()

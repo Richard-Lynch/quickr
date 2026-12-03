@@ -14,8 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppSetting, Feedback, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring, reconcile
-from app.services.feedback.asc import AscConfig
+from app.services.feedback.sources.testflight import asc, monitoring, reconcile
+from app.services.feedback.sources.testflight.asc import AscConfig
 from tests.conftest import AscOn
 from tests.fake_asc import WEBHOOK_SECRET, FakeAsc, fixture
 
@@ -45,7 +45,7 @@ async def count(db: AsyncSession, model: Any) -> int:
 
 
 def test_apple_documented_vector() -> None:
-    from app.api.webhooks import verify_signature
+    from app.services.feedback.sources.testflight.webhook import verify_signature
 
     digest = "7f062172b01cb00b53ca068614674a3d982a34062a0f5d37687d5e3377e54657"
     assert hmac.new(b"This is my secret", b"Hello, World!", hashlib.sha256).hexdigest() == digest

@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db import get_sessionmaker
 from app.models import Feedback, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring
-from app.services.feedback.reconcile import Reconciler, RunResult
+from app.services.feedback.sources.testflight import asc, monitoring
+from app.services.feedback.sources.testflight.reconcile import Reconciler, RunResult
 from tests.conftest import AscOn
 from tests.fake_asc import FakeAsc, submission
 
@@ -311,7 +311,7 @@ async def test_a_delivery_during_the_store_is_not_a_miss(
 ) -> None:
     """The webhook doesn't take the ingest lock: its event can commit after reconcile checked for
     one. The count at the end of the run sees it."""
-    from app.services.feedback import ingest as ingest_module
+    from app.services.feedback.sources.testflight import ingest as ingest_module
 
     reconciler = Reconciler(fake_asc.client)
     await run(reconciler)
