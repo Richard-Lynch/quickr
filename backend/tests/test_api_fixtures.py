@@ -507,8 +507,8 @@ async def feedback(on: AscOn, rec: Recorder) -> None:
     shot = asc_fixture("screenshot_submission.json")
     fake.add(shot)
     fake.fail(lambda r: r.url.path.endswith("/two/original.jpg"), 500)
-    for doc, kind in ((crash, "crash"), (shot, "screenshot")):
-        await ingest(get_sessionmaker(), on.client, kind, doc["data"]["id"], event_id=None)
+    await ingest(get_sessionmaker(), on.client, "crash", crash["data"]["id"])
+    await ingest(get_sessionmaker(), on.client, "screenshot", shot["data"]["id"])
     page = await rec("listFeedback", "GET", "/feedback", status=200)
     shot_id, crash_id = (i["id"] for i in page["items"])
     await rec(

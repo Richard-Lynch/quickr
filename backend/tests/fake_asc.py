@@ -117,6 +117,8 @@ class FakeAsc:
     rules: list[Rule] = field(default_factory=list)
     requests: list[httpx.Request] = field(default_factory=list)
     violations: list[str] = field(default_factory=list)
+    webhooks: list[dict[str, Any]] = field(default_factory=list)  # the app's webhook resources
+    deliveries: dict[str, Any] = field(default_factory=dict)  # GET /v1/webhooks/{id}/deliveries answer
     reject_include_by_id: bool = False
     now: float | None = None
 
@@ -223,8 +225,8 @@ class FakeAsc:
 
     def _api(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")
-        if request.method != "GET":
-            return httpx.Response(405)
+        if request.method != "GET" or "webhook" in request.url.path:
+            return self._webhooks(request, parts)
         # /v1/apps/{app}/{type}
         if len(parts) == 4 and parts[1] == "apps":
             pages = self.lists.get(parts[3], [{"data": [], "included": [], "links": {}}])
@@ -260,3 +262,28 @@ class FakeAsc:
             doc["data"]["attributes"]["version"] = self.versions[parts[2]]
             return httpx.Response(200, json=doc)
         return httpx.Response(404)
+
+    def _webhooks(self, request: httpx.Request, parts: list[str]) -> httpx.Response:
+        """The webhook endpoints ``scripts/asc_webhook.py`` uses."""
+        body = json.loads(request.content) if request.content else {}
+        path = "/".join(parts[1:])
+        if request.method == "GET" and path == f"apps/{APP_ID}/webhooks":
+            return httpx.Response(200, json={"data": self.webhooks})
+        if request.method == "POST" and path == "webhooks":
+            attrs = {k: v for k, v in body["data"]["attributes"].items() if k != "secret"}
+            hook = {"type": "webhooks", "id": f"wh{len(self.webhooks) + 1}", "attributes": attrs}
+            self.webhooks.append(hook)
+            return httpx.Response(201, json={"data": hook})
+        if request.method == "PATCH" and len(parts) == 3 and parts[1] == "webhooks":
+            for hook in self.webhooks:
+                if hook["id"] == parts[2]:
+                    changes = {k: v for k, v in body["data"]["attributes"].items() if k != "secret"}
+                    stored: dict[str, Any] = hook["attributes"]
+                    stored.update(changes)
+                    return httpx.Response(200, json={"data": hook})
+            return httpx.Response(404)
+        if request.method == "POST" and path == "webhookPings":
+            return httpx.Response(201, json={"data": {"type": "webhookPings", "id": "ping1"}})
+        if request.method == "GET" and len(parts) == 4 and parts[3] == "deliveries":
+            return httpx.Response(200, json=self.deliveries or {"data": []})
+        return httpx.Response(405)
