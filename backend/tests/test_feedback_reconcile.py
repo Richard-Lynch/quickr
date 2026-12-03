@@ -32,7 +32,7 @@ def crashes(*items: tuple[str, str]) -> list[dict[str, Any]]:
 
 
 async def stored(db: AsyncSession) -> set[str]:
-    return set((await db.scalars(select(Feedback.asc_id))).all())
+    return set((await db.scalars(select(Feedback.source_id))).all())
 
 
 async def test_empty_table_backfills_every_page(db: AsyncSession, fake_asc: AscOn) -> None:
@@ -129,17 +129,17 @@ async def test_retries_partials_once_per_run(db: AsyncSession, fake_asc: AscOn) 
     fake.fail("crashLog", 500, times=None)
     reconciler = Reconciler(fake_asc.client)
     await reconciler.run()
-    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.asc_id == "P1"))) == 1
+    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.source_id == "P1"))) == 1
     fake.list_of(CRASHES, [])  # no longer listed: retried from the table, by id
     result = await reconciler.run()
     assert result is not None
     assert result.retried == 1
     db.expire_all()
-    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.asc_id == "P1"))) == 2
+    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.source_id == "P1"))) == 2
     fake.rules.clear()
     await reconciler.run()
     db.expire_all()
-    assert await db.scalar(select(Feedback.ingest_state).where(Feedback.asc_id == "P1")) == (
+    assert await db.scalar(select(Feedback.ingest_state).where(Feedback.source_id == "P1")) == (
         FeedbackIngestState.complete
     )
 
@@ -151,7 +151,7 @@ async def test_a_listed_partial_is_retried_once(db: AsyncSession, fake_asc: AscO
     reconciler = Reconciler(fake_asc.client)
     await reconciler.run()
     await reconciler.run()  # listed as partial, retried in the listing, not again from the table
-    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.asc_id == "P2"))) == 2
+    assert (await db.scalar(select(Feedback.ingest_attempts).where(Feedback.source_id == "P2"))) == 2
 
 
 async def test_held_lock_skips_the_run(fake_asc: AscOn) -> None:

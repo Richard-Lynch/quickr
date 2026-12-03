@@ -24,6 +24,7 @@ from app.models import (
     FeedbackScreenshot,
     FeedbackStatus,
 )
+from app.services.feedback.common import cap_source_data, sniff
 from app.services.feedback.sources.testflight import asc
 from app.services.feedback.sources.testflight.asc import (
     AscAuthError,
@@ -35,7 +36,7 @@ from app.services.feedback.sources.testflight.asc import (
     allowed_next_link,
     parse_remaining,
 )
-from app.services.feedback.sources.testflight.ingest import MAX_CRASH_LOG_CHARS, ingest, sniff
+from app.services.feedback.sources.testflight.ingest import MAX_CRASH_LOG_CHARS, ingest
 from tests.conftest import AscOn
 from tests.fake_asc import CDN, HEIC, HTML, FakeAsc, fixture, jpeg_bytes, png_bytes, submission
 
@@ -50,7 +51,7 @@ async def run(on: AscOn, kind: str, asc_id: str, **kw: Any) -> Any:
 
 async def row(db: AsyncSession, asc_id: str) -> Feedback:
     db.expire_all()
-    result = await db.scalar(select(Feedback).where(Feedback.asc_id == asc_id))
+    result = await db.scalar(select(Feedback).where(Feedback.source_id == asc_id))
     assert result is not None
     return result
 
@@ -85,12 +86,12 @@ async def test_screenshot_mapping(db: AsyncSession, fake_asc: AscOn) -> None:
     assert r.kind == FeedbackKind.screenshot
     assert r.status == FeedbackStatus.new
     assert r.comment == "  The timer skips a lap  \nwhen the screen locks.\n\nSteps: start, lock, wait."
-    assert (r.tester_email, r.tester_first_name, r.tester_last_name) == (
+    assert (r.reporter_email, r.reporter_first_name, r.reporter_last_name) == (
         "tester@example.com",
         "Test",
         "Tester",
     )
-    assert (r.build_number, r.app_version, r.build_bundle_id, r.asc_build_id) == (
+    assert (r.build_number, r.app_version, r.build_bundle_id, r.source_data["asc_build_id"]) == (
         "20261021.194105",
         "0.4.5",
         "com.bahumia.quickr",
@@ -119,13 +120,13 @@ async def test_screenshot_mapping(db: AsyncSession, fake_asc: AscOn) -> None:
     assert (r.webhook_event_id, r.ingest_attempts, r.missed_delivery) == ("evt-1", 1, False)
     assert r.note is None
     assert r.issue_url is None
-    # raw: the resource and its build and tester, the URLs' signatures gone.
-    raw_urls = [s["url"] for s in r.raw["data"]["attributes"]["screenshots"]]
+    # source_data: the build id, the resource and its build and tester, the URLs' signatures gone.
+    raw_urls = [s["url"] for s in r.source_data["resource"]["attributes"]["screenshots"]]
     assert raw_urls == [
         "https://tf-feedback.itunes.apple.com/eimg/Syn/the/tic/one/original.png",
         "https://tf-feedback.itunes.apple.com/eimg/Syn/the/tic/two/original.jpg",
     ]
-    assert [i["type"] for i in r.raw["included"]] == ["builds", "betaTesters"]
+    assert [i["type"] for i in r.source_data["included"]] == ["builds", "betaTesters"]
     images = await shots(db, r.id)
     assert [(s.position, s.width, s.height, s.content_type, s.error) for s in images] == [
         (0, 1320, 2868, "image/png", None),
@@ -159,11 +160,11 @@ async def test_real_list_shape_without_build(db: AsyncSession, fake_asc: AscOn) 
     )
     assert outcome.state == FeedbackIngestState.complete
     r = await row(db, item["id"])
-    assert (r.build_number, r.app_version, r.asc_build_id) == (None, None, None)
+    assert (r.build_number, r.app_version, r.source_data["asc_build_id"]) == (None, None, None)
     assert (r.app_uptime_ms, r.paired_apple_watch) == (None, None)
-    assert (r.tester_first_name, r.device_model) == ("Test", "iPhone17_2")
+    assert (r.reporter_first_name, r.device_model) == ("Test", "iPhone17_2")
     assert fake_asc.fake.api_requests("preReleaseVersion") == []  # no build, no lookup
-    assert "?" not in r.raw["data"]["attributes"]["screenshots"][0]["url"]
+    assert "?" not in r.source_data["resource"]["attributes"]["screenshots"][0]["url"]
 
 
 async def test_missing_tester_and_wrong_types(db: AsyncSession, fake_asc: AscOn, caplog: Any) -> None:
@@ -173,8 +174,8 @@ async def test_missing_tester_and_wrong_types(db: AsyncSession, fake_asc: AscOn,
     fake_asc.fake.add(doc)
     assert (await run(fake_asc, "screenshot", "ANoTester")).state == FeedbackIngestState.complete
     r = await row(db, "ANoTester")
-    assert (r.tester_first_name, r.battery_percent, r.device_model) == (None, None, None)
-    assert r.raw["data"]["attributes"]["batteryPercentage"] == "thirty"  # raw keeps it
+    assert (r.reporter_first_name, r.battery_percent, r.device_model) == (None, None, None)
+    assert r.source_data["resource"]["attributes"]["batteryPercentage"] == "thirty"  # source_data keeps it
     assert "feedback.unexpected_field field=batteryPercentage" in caplog.text
     assert "thirty" not in caplog.text
 
@@ -399,10 +400,14 @@ async def test_include_rejected_sets_the_flag(db: AsyncSession, fake_asc: AscOn)
     await run(fake_asc, "crash", CID, resource={"data": listed["data"][0], "included": listed["included"]})
     assert (await run(fake_asc, "crash", CID)).state == FeedbackIngestState.complete
     assert "include" not in fake.api_requests(f"/betaFeedbackCrashSubmissions/{CID}")[-1].url.params
-    # The retry's answer had no build or tester: the stored ones (and raw's) are kept.
+    # The retry's answer had no build or tester: the stored ones (and source_data's) are kept.
     r = await row(db, CID)
-    assert (r.tester_first_name, r.tester_last_name, r.build_number) == ("Test", "Tester", "20261021.194105")
-    assert [i["type"] for i in r.raw["included"]] == ["builds", "betaTesters"]
+    assert (r.reporter_first_name, r.reporter_last_name, r.build_number) == (
+        "Test",
+        "Tester",
+        "20261021.194105",
+    )
+    assert [i["type"] for i in r.source_data["included"]] == ["builds", "betaTesters"]
 
 
 async def test_concurrent_ingest_stores_one_row(db: AsyncSession, fake_asc: AscOn) -> None:
@@ -419,7 +424,7 @@ async def test_ingest_never_touches_triage(db: AsyncSession, fake_asc: AscOn) ->
     await run(fake_asc, "crash", CID)
     await db.execute(
         update(Feedback)
-        .where(Feedback.asc_id == CID)
+        .where(Feedback.source_id == CID)
         .values(status=FeedbackStatus.triaged, note="mine", issue_url="https://example.com/1")
     )
     await db.commit()
@@ -495,3 +500,24 @@ async def test_signed_urls_never_reach_the_logs(db: AsyncSession, fake_asc: AscO
     assert "signed.png" in caplog.text  # httpx logged the request...
     assert "SECRETSIG" not in caplog.text  # ...without its signature
     assert "OTHER" not in caplog.text
+
+
+async def test_source_columns_and_oversized_source_data(
+    db: AsyncSession, fake_asc: AscOn, caplog: Any
+) -> None:
+    doc = submission("crash", "ABig", "2026-12-01T00:00:00Z", comment="x" * 70_000)
+    fake_asc.fake.add(doc)
+    await run(fake_asc, "crash", "ABig")
+    r = await row(db, "ABig")
+    assert (r.source, r.source_id) == ("testflight", "ABig")
+    assert r.comment == "x" * 70_000  # the column keeps it all
+    assert r.source_data["truncated"] is True
+    assert r.source_data["asc_build_id"] == BUILD  # scalar keys are kept
+    assert r.source_data["included"] is None
+    assert r.source_data["resource"] is None
+    assert "feedback.source_data_truncated source=testflight source_id=ABig" in caplog.text
+
+
+def test_cap_keeps_small_documents() -> None:
+    doc: dict[str, Any] = {"asc_build_id": None, "resource": {"id": "A"}, "included": []}
+    assert cap_source_data("testflight", "A", doc, ("included", "resource")) is doc

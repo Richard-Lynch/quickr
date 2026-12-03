@@ -49,6 +49,8 @@ AUTH_FAILURES = "feedback.auth_failures_total"
 COUNTERS = (MISSED_ITEMS, FETCH_FAILURES, SIGNATURE_REJECTIONS, AUTH_FAILURES)
 
 METRICS_FILE = "quickr_feedback.prom"
+# Every series names its source; the selectors in the alerts match with or without it.
+LABELS = '{source="testflight"}'
 DEBOUNCE_SECONDS = 10.0
 HEARTBEAT_SECONDS = 300.0
 
@@ -251,7 +253,7 @@ async def render(db: AsyncSession, now: float | None = None) -> str:
         lines += [
             f"# HELP {metric.name} {metric.help}",
             f"# TYPE {metric.name} {metric.kind}",
-            f"{metric.name} {_number(values[metric.name])}",
+            f"{metric.name}{LABELS} {_number(values[metric.name])}",
         ]
     return "\n".join(lines) + "\n"
 

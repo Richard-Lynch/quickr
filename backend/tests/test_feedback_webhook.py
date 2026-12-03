@@ -63,7 +63,7 @@ async def test_created_stores_the_row(
     r = await deliver(bare_client, fixture("webhook_screenshot_created.json"))
     assert r.status_code == 200
     assert r.json() == {"status": "accepted"}
-    row = await db.scalar(select(Feedback).where(Feedback.asc_id == SID))  # the background task ran
+    row = await db.scalar(select(Feedback).where(Feedback.source_id == SID))  # the background task ran
     assert row is not None
     assert row.webhook_event_id == "c0ffee00-0000-4000-8000-000000000001"
     assert await count(db, FeedbackWebhookEvent) == 1
