@@ -57,7 +57,7 @@ public final class FeedbackService: Sendable {
         }
     }
 
-    /// One item with every group but `raw` (the detail screen).
+    /// One item with every group but `source_data` (the detail screen).
     public func item(id: UUID, include: [FeedbackInclude] = [.all]) async -> Result<Feedback, Failure> {
         await call { options in try await client.getFeedback(id: id, include: include, options: options) }
     }

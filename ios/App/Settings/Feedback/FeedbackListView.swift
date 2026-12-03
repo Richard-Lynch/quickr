@@ -82,7 +82,7 @@ struct FeedbackListView: View {
             EmptyStateView(
                 icon: .info, title: model.filter == nil ? "No feedback yet" : "Nothing here",
                 message: model.filter == nil
-                    ? "Feedback from your testers (TestFlight screenshots and crash reports) shows up here."
+                    ? "Feedback from every source (today TestFlight screenshots and crash reports) shows up here."
                     : "No feedback has the status “\(model.filter?.label ?? "")”.",
                 identifier: "feedback.empty")
         } else {
