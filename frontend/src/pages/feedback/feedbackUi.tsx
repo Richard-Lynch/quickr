@@ -50,3 +50,25 @@ export const SCREENSHOT_ERRORS: Record<NonNullable<FeedbackScreenshotError>, str
 };
 
 type FeedbackScreenshotError = NonNullable<FeedbackOut['screenshots']>[number]['error'];
+
+/** Names for the sources we know; any other source shows its id, words split and capitalised. */
+const SOURCE_LABELS: Record<string, string> = { testflight: 'TestFlight' };
+
+export function sourceLabel(source: string): string {
+  const known = Object.hasOwn(SOURCE_LABELS, source) ? SOURCE_LABELS[source] : undefined;
+  if (known) return known;
+  const words = source
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .join(' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Where the feedback came from (feedback.md: `source` is one of the basics). */
+export function SourceChip({ source }: { source: string }) {
+  return (
+    <Badge className="shrink-0" data-testid="feedback-source">
+      {sourceLabel(source)}
+    </Badge>
+  );
+}

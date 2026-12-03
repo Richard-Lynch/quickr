@@ -16,6 +16,7 @@ import { ToastProvider } from '../../components/ui/Toast';
 import { fakeQuickrServer, type FakeQuickrServer } from '../../test/fakeQuickrServer';
 import { FeedbackDetailPage } from './FeedbackDetailPage';
 import { FeedbackListPage } from './FeedbackListPage';
+import { sourceLabel } from './feedbackUi';
 
 const SERVER = '0b9e0000-0000-4000-8000-0000000000aa';
 const SHOT = '7f1c0000-0000-4000-8000-000000000001';
@@ -31,6 +32,7 @@ function item(id: string, over: Partial<FeedbackOut> = {}): FeedbackOut {
     kind: 'screenshot',
     submitted_at: '2026-12-01T10:00:00Z',
     status: 'new',
+    source: 'testflight',
     summary: 'The timer skips a lap',
     comment: { text: 'The timer skips a lap\n\nwhen I lock the phone.' },
     device: {
@@ -52,7 +54,7 @@ function item(id: string, over: Partial<FeedbackOut> = {}): FeedbackOut {
       disk_bytes_total: 256_000_000_000,
     },
     build: { app_version: '0.4.5', build_number: '20261201.092155', bundle_id: 'com.x' },
-    tester: { email: 'tester@example.com', first_name: 'Sam', last_name: 'Tester' },
+    reporter: { email: 'tester@example.com', first_name: 'Sam', last_name: 'Tester' },
     triage: { note: null, issue_url: null, updated_at: '2026-12-01T10:00:00Z' },
     screenshots: [
       {
@@ -77,14 +79,14 @@ function item(id: string, over: Partial<FeedbackOut> = {}): FeedbackOut {
       },
     ],
     crash_log: null,
-    source: {
-      asc_id: `asc-${id}`,
+    ingest: {
+      source_id: `asc-${id}`,
       received_at: '2026-12-01T10:00:05Z',
       ingest_state: 'complete',
       ingest_error: null,
       webhook_event_id: null,
     },
-    raw: { secret: true },
+    source_data: { secret: true },
     ...over,
   };
 }
@@ -160,6 +162,7 @@ describe('feedback list', () => {
     );
     expect(within(shot).getByTestId('feedback-thumbnail')).toHaveAttribute('src', shotUrl(SHOT, 0));
     expect(shot).toHaveTextContent('New');
+    expect(within(shot).getByTestId('feedback-source')).toHaveTextContent('TestFlight');
     expect(shot).toHaveTextContent('0.4.5 (20261201.092155)');
     expect(shot).toHaveTextContent('iPhone17,1');
 
@@ -238,20 +241,21 @@ describe('feedback detail', () => {
     ).toBeChecked();
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
-    const details = screen.getByText('Tester').closest('dl');
+    const details = screen.getByText('Reporter').closest('dl');
     expect(details).toHaveTextContent('Sam Tester · tester@example.com');
     expect(details).toHaveTextContent('IOS 26.1');
     expect(details).toHaveTextContent('81%');
     expect(details).toHaveTextContent('402 × 874 pt');
     expect(details).toHaveTextContent('12 min');
     expect(details).not.toHaveTextContent('Ingest');
+    expect(screen.getByTestId('feedback-source')).toHaveTextContent('TestFlight');
   });
 
   it('shows a crash log collapsed in a monospace block, marked truncated', async () => {
     server.feedback[1] = {
       ...crash,
-      source: {
-        asc_id: 'asc-crash',
+      ingest: {
+        source_id: 'asc-crash',
         received_at: '2026-11-30T09:00:05Z',
         ingest_state: 'partial',
         ingest_error: 'crash log 500',
@@ -369,6 +373,15 @@ describe('feedback triage', () => {
       expect(server.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1),
     );
     expect(server.requests.find((r) => r.method === 'PATCH')?.body).toEqual({ status: 'triaged' });
+  });
+});
+
+describe('feedback source label', () => {
+  it('names known sources and words out any other one, with nothing TestFlight-specific', () => {
+    expect(sourceLabel('testflight')).toBe('TestFlight');
+    expect(sourceLabel('play_store')).toBe('Play store');
+    expect(sourceLabel('in-app')).toBe('In app');
+    expect(sourceLabel('toString')).toBe('ToString');
   });
 });
 

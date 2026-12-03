@@ -20,6 +20,7 @@ import {
   SCREENSHOT_ERRORS,
   STATUS_LABELS,
   STATUSES,
+  SourceChip,
   StatusBadge,
   type FeedbackStatus,
 } from './feedbackUi';
@@ -52,9 +53,9 @@ function formatUptime(ms: number): string {
 /** The metadata `dl`'s rows: label and text, rows without a value left out. */
 function metadata(item: FeedbackOut): [string, string][] {
   const d = item.device;
-  const t = item.tester;
-  const name = [t?.first_name, t?.last_name].filter(Boolean).join(' ');
-  const tester = [name, t?.email].filter(Boolean).join(' · ');
+  const r = item.reporter;
+  const name = [r?.first_name, r?.last_name].filter(Boolean).join(' ');
+  const reporter = [name, r?.email].filter(Boolean).join(' · ');
   const os = [d?.platform, d?.os_version].filter(Boolean).join(' ');
   const disk =
     d?.disk_bytes_available != null && d.disk_bytes_total != null
@@ -64,9 +65,9 @@ function metadata(item: FeedbackOut): [string, string][] {
     d?.screen_width_pt != null && d.screen_height_pt != null
       ? `${d.screen_width_pt} × ${d.screen_height_pt} pt`
       : null;
-  const s = item.source;
+  const s = item.ingest;
   const rows: [string, string | null | undefined][] = [
-    ['Tester', tester],
+    ['Reporter', reporter],
     ['Build', buildLabel(item.build)],
     ['Device', d?.model],
     ['OS', os],
@@ -265,6 +266,7 @@ export function FeedbackDetailPage() {
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
               <StatusBadge status={item.status} />
+              <SourceChip source={item.source} />
               <Badge tone={item.kind === 'crash' ? 'danger' : 'neutral'}>
                 {item.kind === 'crash' ? 'Crash' : 'Screenshot'}
               </Badge>

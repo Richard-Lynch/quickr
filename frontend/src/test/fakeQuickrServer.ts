@@ -12,7 +12,7 @@
  * on a known run is applied. An event whose id is in `unavailable` gets a 503.
  * `GET /runs/{id}` (an alias resolves) and `GET /entries/{id}` read them back; a read of an
  * id in `unavailableReads` gets a 503.
- * Feedback (feedback.md §9): `GET /feedback` (the `include` groups, `status`, `kind`, a cursor
+ * Feedback (feedback.md §9): `GET /feedback` (the `include` groups, `status`, `kind`, `source`, a cursor
  * and `limit`, newest first), `GET /feedback/{id}`, `PATCH /feedback/{id}` (only the fields
  * sent; basics and `triage` back) and the screenshot bytes, over the full items in `feedback`.
  * Every response carries the identity and level headers (`apiLevel`, `minWebLevel`). A
@@ -297,17 +297,20 @@ const FEEDBACK_GROUPS = [
   'comment',
   'device',
   'build',
-  'tester',
+  'reporter',
   'triage',
   'screenshots',
   'crash_log',
-  'source',
+  'ingest',
 ] as const;
 
 /** An item as the API answers it: the basics, and each group only when requested. */
 function feedbackOut(item: FeedbackOut, include: readonly string[]): FeedbackOut {
   const all = include.includes('all');
-  const out: FeedbackOut = { ...item, raw: include.includes('raw') ? item.raw : null };
+  const out: FeedbackOut = {
+    ...item,
+    source_data: include.includes('source_data') ? item.source_data : null,
+  };
   for (const g of FEEDBACK_GROUPS) if (!all && !include.includes(g)) out[g] = null;
   return out;
 }
@@ -323,11 +326,13 @@ function feedbackRoute(
   if (parts.length === 0 && method === 'GET') {
     const statuses = url.searchParams.getAll('status');
     const kind = url.searchParams.get('kind');
+    const sources = url.searchParams.getAll('source');
     const limit = Number(url.searchParams.get('limit') ?? 50);
     const cursor = url.searchParams.get('cursor');
     const sorted = server.feedback
       .filter((f) => statuses.length === 0 || statuses.includes(f.status))
       .filter((f) => kind === null || f.kind === kind)
+      .filter((f) => sources.length === 0 || sources.includes(f.source))
       .sort((a, b) =>
         a.submitted_at === b.submitted_at
           ? b.id.localeCompare(a.id)

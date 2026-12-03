@@ -17,6 +17,7 @@ import {
   isStatus,
   STATUS_LABELS,
   STATUSES,
+  SourceChip,
   StatusBadge,
   type FeedbackKind,
   type FeedbackStatus,
@@ -97,7 +98,8 @@ function FeedbackRow({ item }: { item: FeedbackOut }) {
             </Link>
             <StatusBadge status={item.status} />
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+            <SourceChip source={item.source} />
             {item.kind === 'crash' ? (
               <span className="font-semibold text-danger">Crash</span>
             ) : null}
@@ -114,7 +116,7 @@ function FeedbackRow({ item }: { item: FeedbackOut }) {
   );
 }
 
-/** Settings ▸ Feedback: TestFlight feedback, newest first (feedback.md §11). */
+/** Settings ▸ Feedback: feedback from every source, newest first (feedback.md §11). */
 export function FeedbackListPage() {
   const { status, kind, set } = useFeedbackFilters();
   const feedback = useInfiniteQuery({
@@ -136,7 +138,7 @@ export function FeedbackListPage() {
 
   return (
     <>
-      <TopBar back="/settings" title="TestFlight feedback" />
+      <TopBar back="/settings" title="Feedback" />
       <Page className="mx-auto max-w-2xl gap-4">
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           <Segmented
@@ -165,7 +167,7 @@ export function FeedbackListPage() {
           <EmptyState title={filtered ? 'No feedback matches' : 'No feedback yet'}>
             {filtered
               ? 'Try another status or kind.'
-              : 'Screenshots and crash reports that testers send from TestFlight show up here.'}
+              : 'Screenshots, comments and crash reports from testers show up here.'}
           </EmptyState>
         ) : (
           <>
