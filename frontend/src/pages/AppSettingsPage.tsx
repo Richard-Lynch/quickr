@@ -319,7 +319,7 @@ function FeedbackSection() {
         to="/settings/feedback"
         className="-mx-2 -my-1 flex min-h-11 items-center gap-2 rounded-xl px-2 text-[0.95rem] font-semibold hover:bg-sunken"
       >
-        <span className="min-w-0 flex-1">Tester feedback</span>
+        <span className="min-w-0 flex-1">Feedback</span>
         <Icon name="chevronRight" className="size-4 text-muted" />
       </Link>
     </Section>
