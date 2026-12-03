@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import itertools
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -521,3 +522,26 @@ async def test_source_columns_and_oversized_source_data(
 def test_cap_keeps_small_documents() -> None:
     doc: dict[str, Any] = {"asc_build_id": None, "resource": {"id": "A"}, "included": []}
     assert cap_source_data("testflight", "A", doc, ("included", "resource")) is doc
+
+
+def test_cap_when_scalars_alone_are_too_big() -> None:
+    doc: dict[str, Any] = {"asc_build_id": "x" * 70_000, "resource": {}, "included": []}
+    assert cap_source_data("testflight", "A", doc, ("included", "resource")) == {"truncated": True}
+
+
+async def test_same_id_in_another_source_is_independent(db: AsyncSession, fake_asc: AscOn) -> None:
+    other = Feedback(
+        source="other",
+        source_id=CID,
+        kind=FeedbackKind.crash,
+        submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+        source_data={},
+        ingest_state=FeedbackIngestState.partial,
+    )
+    db.add(other)
+    await db.commit()
+    fake_asc.fake.add(fixture("crash_submission.json"))
+    outcome = await run(fake_asc, "crash", CID)
+    assert outcome.result == "stored"  # not the other source's row
+    rows = (await db.execute(select(Feedback.source, Feedback.source_id).order_by(Feedback.source))).all()
+    assert [tuple(r) for r in rows] == [("other", CID), ("testflight", CID)]

@@ -47,7 +47,8 @@ def cap_source_data(
     """``doc`` if it serialises to at most ``MAX_SOURCE_DATA_BYTES``; otherwise ``doc`` with its
     ``bulky`` keys (the source's verbatim payloads, in the order given) replaced by null one by one
     until it fits, ``"truncated": true`` added, and a ``feedback.source_data_truncated`` warning.
-    The source's scalar keys are always kept."""
+    The source's scalar keys are kept, unless they alone are over the cap: then the document is
+    just ``{"truncated": true}``."""
     size = source_data_size(doc)
     if size <= MAX_SOURCE_DATA_BYTES:
         return doc
@@ -56,6 +57,8 @@ def cap_source_data(
         if source_data_size(capped) <= MAX_SOURCE_DATA_BYTES:
             break
         capped[key] = None
+    if source_data_size(capped) > MAX_SOURCE_DATA_BYTES:
+        capped = {"truncated": True}
     log.warning(
         "feedback.source_data_truncated source=%s source_id=%s bytes=%d",
         source,

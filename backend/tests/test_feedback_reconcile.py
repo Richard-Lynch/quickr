@@ -210,3 +210,23 @@ async def _noop() -> None:
 async def _started() -> bool:
     await asyncio.sleep(0.01)
     return reconcile._Loop.wake is not None
+
+
+async def test_another_sources_row_is_not_known(db: AsyncSession, fake_asc: AscOn) -> None:
+    from app.models import FeedbackKind
+
+    db.add(
+        Feedback(
+            source="other",
+            source_id="A1",
+            kind=FeedbackKind.crash,
+            submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+            source_data={},
+            ingest_state=FeedbackIngestState.partial,
+        )
+    )
+    await db.commit()
+    fake_asc.fake.list_of(CRASHES, crashes(("A1", ago(hours=1))))
+    result = await Reconciler(fake_asc.client).run()
+    assert result is not None
+    assert (result.ingested, result.retried) == (1, 0)  # stored for testflight; the other row untouched

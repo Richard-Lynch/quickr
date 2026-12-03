@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models import AppSetting, Feedback, FeedbackIngestState
+from app.services.feedback.sources.testflight import SOURCE
 
 log = logging.getLogger("app.services.feedback")
 
@@ -223,7 +224,9 @@ async def render(db: AsyncSession, now: float | None = None) -> str:
     rows = await db.execute(select(AppSetting.key, AppSetting.value).where(AppSetting.key.like("feedback.%")))
     stored = {row.key: row.value for row in rows}
     partial = await db.scalar(
-        select(func.count()).select_from(Feedback).where(Feedback.ingest_state == FeedbackIngestState.partial)
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.source == SOURCE, Feedback.ingest_state == FeedbackIngestState.partial)
     )
     try:
         last_run = json.loads(stored.get(LAST_RUN) or "{}")

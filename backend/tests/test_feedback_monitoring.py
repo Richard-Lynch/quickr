@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.db import get_sessionmaker
-from app.models import Feedback, FeedbackWebhookEvent
+from app.models import Feedback, FeedbackIngestState, FeedbackKind, FeedbackWebhookEvent
 from app.services.feedback.sources.testflight import asc, monitoring
 from app.services.feedback.sources.testflight.reconcile import Reconciler, RunResult
 from tests.conftest import AscOn
@@ -331,3 +331,18 @@ async def test_a_delivery_during_the_store_is_not_a_miss(
     result = await run(reconciler)
     assert (result.found, result.missed, result.streak) == (1, 0, 0)
     assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.source_id == "R1")) is False
+
+
+async def test_partial_metric_counts_only_testflight(db: AsyncSession) -> None:
+    db.add(
+        Feedback(
+            source="other",
+            source_id="X",
+            kind=FeedbackKind.crash,
+            submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+            source_data={},
+            ingest_state=FeedbackIngestState.partial,
+        )
+    )
+    await db.commit()
+    assert 'quickr_feedback_partial_items{source="testflight"} 0\n' in await monitoring.render(db, now=1)

@@ -110,7 +110,7 @@ Index `ix_feedback_webhook_events_source_id` on `(source, source_id)`. One row p
 
 `FeedbackSourceName` (a `StrEnum` in `app/models.py`, and `Literal` in the schemas) lists the sources; today only `testflight`. Shared code (the tables, `services/feedback/queries.py`, `services/feedback/common.py`, REST and MCP) is source-agnostic; each source lives under `backend/app/services/feedback/sources/<name>/` (TestFlight: `asc.py`, `ingest.py`, `webhook.py`, `reconcile.py`, `monitoring.py`). How to add one: §18.
 
-**`source_data` size cap:** `MAX_SOURCE_DATA_BYTES = 64 * 1024`, measured as compact UTF-8 JSON. Each source names its **bulky keys** (its verbatim payloads). When a document is over the cap, the shared `cap_source_data` adds `"truncated": true` and sets the bulky keys to `null`, in the source's order, until it fits; scalar keys are always kept. It logs `feedback.source_data_truncated` (warning: `source`, `source_id`, `bytes`). Nothing is lost that a column holds (the comment, device and build stay in their columns, uncapped).
+**`source_data` size cap:** `MAX_SOURCE_DATA_BYTES = 64 * 1024`, measured as compact UTF-8 JSON. Each source names its **bulky keys** (its verbatim payloads). When a document is over the cap, the shared `cap_source_data` adds `"truncated": true` and sets the bulky keys to `null`, in the source's order, until it fits; scalar keys are kept, unless they alone are over the cap, when the document becomes just `{"truncated": true}`. It logs `feedback.source_data_truncated` (warning: `source`, `source_id`, `bytes`). Nothing is lost that a column holds (the comment, device and build stay in their columns, uncapped).
 
 **Retention:** unlimited. trackR never deletes anything at Apple (Apple itself drops crash logs after 120 days and drops a tester's feedback when the tester is deleted; our copy stays). Feedback is not part of the change feed (`change_log`) and is never synced into the iOS store.
 
@@ -204,7 +204,7 @@ The client logs the rate-limit header at debug level. Observed form (2026-12-03)
 | `batteryPercentage`, `appUptimeInMilliseconds`, `diskBytesAvailable`, `diskBytesTotal`, `screenWidthInPoints`, `screenHeightInPoints` | `battery_percent`, `app_uptime_ms`, `disk_bytes_available`, `disk_bytes_total`, `screen_width_pt`, `screen_height_pt` | `device` |
 | `screenshots[i].{url, width, height, expirationDate}` | `feedback_screenshots` row `position = i` (`width`, `height`; the URL is not kept) | `screenshots` |
 | crash log `logText` | `feedback_crash_logs.log_text` | `crash_log` |
-| everything | `source_data.resource` = the resource, `source_data.included` = `[<its build>, <its tester>]` (those present), where each `resource.attributes.screenshots[i].url` is cut to its scheme, host and path (the query string, which holds the signature, and any fragment are removed) | `raw` |
+| everything | `source_data.resource` = the resource, `source_data.included` = `[<its build>, <its tester>]` (those present), where each `resource.attributes.screenshots[i].url` is cut to its scheme, host and path (the query string, which holds the signature, and any fragment are removed) | `source_data` |
 
 **TestFlight `source_data`** (`source = 'testflight'`): `{"asc_build_id": str | null, "resource": object | null, "included": list | null}`, plus `"truncated": true` when capped (§2.5). Its bulky keys, in order: `included`, then `resource`. A partial retry fetched by id without `include` (§3.2) keeps the stored `source_data` and the reporter and build columns.
 

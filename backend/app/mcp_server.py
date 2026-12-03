@@ -657,7 +657,7 @@ async def list_feedback(
 
 @mcp.tool(output_schema=FeedbackOut.model_json_schema(mode="serialization"))
 async def get_feedback(feedback_id: UUID, include: IncludeParam = []) -> ToolResult:  # noqa: B006
-    """One feedback item: the basics, plus the `include` groups (["all"] for everything but raw,
+    """One feedback item: the basics, plus the `include` groups (["all"] for everything but source_data,
     screenshots attached as images)."""
     async with _db() as db:
         item = await feedback_svc.get_feedback(db, feedback_id, include)
