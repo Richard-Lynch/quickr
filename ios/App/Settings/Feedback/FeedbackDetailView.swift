@@ -4,9 +4,9 @@ import QuickrUI
 import SwiftUI
 import UIKit
 
-/// One feedback item in full (feedback.md §12.3): the status (the only thing iOS edits in v1), the
-/// comment, the screenshots (tap for full screen), a crash's log, the triage note and issue link
-/// (read-only), and the metadata.
+/// One feedback item in full (feedback.md §12.3), from any source: the source and kind, the status,
+/// the comment, the screenshots (tap for full screen), a crash's log, the triage note and issue
+/// link (editable, as on the PWA), and the metadata.
 struct FeedbackDetailView: View {
     let session: AppSession
     @Environment(AppEnvironment.self) private var environment
@@ -16,6 +16,11 @@ struct FeedbackDetailView: View {
     private let service: FeedbackService?
     private let binding: AppSession.Binding?
     @State private var viewing: ViewedScreenshot?
+    @State private var noteDraft = ""
+    @State private var issueDraft = ""
+    /// Whether the drafts hold the loaded triage (the list's basics have none).
+    @State private var draftsLoaded = false
+    @FocusState private var editingTriage: Bool
 
     private struct ViewedScreenshot: Identifiable {
         var index: Int
@@ -48,6 +53,7 @@ struct FeedbackDetailView: View {
         .listStyle(.insetGrouped)
         .tint(.qr.accentStrong)
         .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
         .qrPaperBackground()
         .navigationTitle(model.item?.kind == .crash ? "Crash" : "Feedback")
         .navigationBarTitleDisplayMode(.inline)
@@ -81,9 +87,16 @@ struct FeedbackDetailView: View {
             LabeledContent("Submitted") {
                 Text(item.submittedAt.formatted(date: .abbreviated, time: .shortened))
             }
-            LabeledContent("Source") { FeedbackSourceChip(source: item.source) }
         } header: {
-            Text(item.summary.isEmpty ? "No comment" : item.summary).textCase(nil).lineLimit(2)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    FeedbackSourceChip(source: item.source)
+                    QuickrBadge(item.kind.label, tone: item.kind == .crash ? .danger : .neutral)
+                }
+                Text(item.summary.isEmpty ? "No comment" : item.summary).textCase(nil).lineLimit(2)
+            }
+            .textCase(nil)
+            .padding(.bottom, 4)
         }
     }
 
@@ -178,22 +191,76 @@ struct FeedbackDetailView: View {
         }
     }
 
+    /// The note and issue link, saved together (one PATCH, only what changed). The link is only
+    /// ever set here, by hand.
     @ViewBuilder
     private func triageSection(_ item: Feedback) -> some View {
-        if let triage = item.triage, triage.note != nil || triage.issueURL != nil {
-            Section("Triage") {
-                if let note = triage.note {
-                    Text(note).font(.qr(.body)).textSelection(.enabled).accessibilityIdentifier("feedback.note")
+        if let triage = item.triage {
+            let change = model.triageChange(note: noteDraft, issueURL: issueDraft)
+            Section {
+                TextField("Note", text: $noteDraft, axis: .vertical)
+                    .lineLimit(3...8)
+                    .font(.qr(.body))
+                    .focused($editingTriage)
+                    .onChange(of: noteDraft) { _, text in
+                        if text.count > FeedbackUpdateDTO.maxNoteLength {
+                            noteDraft = String(text.prefix(FeedbackUpdateDTO.maxNoteLength))
+                        }
+                    }
+                    .accessibilityIdentifier("feedback.note")
+                TextField("Issue URL (https://…)", text: $issueDraft)
+                    .font(.qr(.body))
+                    .keyboardType(.URL)
+                    .textContentType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($editingTriage)
+                    .accessibilityIdentifier("feedback.issueURL")
+                if change == .invalidIssueURL {
+                    Text(FeedbackDetailModel.invalidIssueURLMessage)
+                        .font(.qr(.footnote)).foregroundStyle(.qr.danger)
+                        .accessibilityIdentifier("feedback.issueURL.error")
                 }
-                if let issue = triage.issueURL {
-                    if let url = URL(string: issue) {
-                        Link(destination: url) { Label(issue, systemImage: "link").lineLimit(1) }
-                            .accessibilityIdentifier("feedback.issue")
-                    } else {
-                        Text(issue).font(.qr(.footnote)).textSelection(.enabled)
+                if let issue = triage.issueURL, let url = URL(string: issue) {
+                    Link(destination: url) { Label("Open the issue", systemImage: "link") }
+                        .accessibilityIdentifier("feedback.issue")
+                }
+                Button {
+                    Task { await saveTriage() }
+                } label: {
+                    HStack {
+                        Text("Save")
+                        if model.isSaving { ProgressView() }
                     }
                 }
+                .disabled(model.isSaving || service == nil || !isChange(change))
+                .accessibilityIdentifier("feedback.triage.save")
+            } header: {
+                Text("Triage")
             }
+            .onAppear { if !draftsLoaded { resetDrafts(triage) } }
+        }
+    }
+
+    private func isChange(_ change: FeedbackDetailModel.TriageChange) -> Bool {
+        if case .change = change { return true }
+        return false
+    }
+
+    private func resetDrafts(_ triage: Feedback.Triage?) {
+        noteDraft = triage?.note ?? ""
+        issueDraft = triage?.issueURL ?? ""
+        draftsLoaded = triage != nil
+    }
+
+    private func saveTriage() async {
+        editingTriage = false
+        if let message = await model.saveTriage(note: noteDraft, issueURL: issueDraft) {
+            _ = environment.toasts.show(Toast("Couldn’t save", message: message, tone: .danger))
+        } else {
+            // The saved values become the form's (the server trims the link).
+            resetDrafts(model.item?.triage)
+            _ = environment.toasts.show(Toast("Feedback saved", tone: .ok))
         }
     }
 

@@ -1,10 +1,10 @@
 import Foundation
 
-/// Feedback (feedback.md §9): from TestFlight today, a tester's screenshots with a comment or a crash
-/// report. Online only: never synced into the store.
+/// Feedback (feedback.md §9) from any source: screenshots with a comment, crash reports, and
+/// whatever later sources send. Online only: never synced into the store.
 ///
 /// Where it came from. Open: a source this build doesn't know decodes as `other` and shows its
-/// name (feedback.md §18).
+/// id, humanised (feedback.md §18).
 public enum FeedbackSource: Sendable, Hashable {
     case testflight
     case other(String)
@@ -20,10 +20,12 @@ public enum FeedbackSource: Sendable, Hashable {
         }
     }
 
+    /// The PWA's `sourceLabel`: a known source's name; any other id with its words split on `_`,
+    /// `-` and spaces, and the first letter capitalised ("play_store" → "Play store").
     public var label: String {
         switch self {
         case .testflight: "TestFlight"
-        case .other(let name): name.replacingOccurrences(of: "_", with: " ").capitalized
+        case .other(let id): humanised(id)
         }
     }
 }
@@ -48,6 +50,22 @@ public enum FeedbackKind: Sendable, Hashable {
         case .other(let name): name
         }
     }
+
+    /// "Screenshot", "Crash", or an unknown kind humanised like a source.
+    public var label: String {
+        switch self {
+        case .screenshot: "Screenshot"
+        case .crash: "Crash"
+        case .other(let id): humanised(id)
+        }
+    }
+}
+
+/// An id's words split on `_`, `-` and spaces, the first letter capitalised ("play_store" →
+/// "Play store"), as the PWA's `sourceLabel`.
+private func humanised(_ id: String) -> String {
+    let words = id.split(whereSeparator: { $0 == "_" || $0 == "-" || $0.isWhitespace }).joined(separator: " ")
+    return words.prefix(1).uppercased() + words.dropFirst()
 }
 
 /// Triage status: new → triaged → done (or won't fix).

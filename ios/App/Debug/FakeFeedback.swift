@@ -15,6 +15,8 @@ enum FakeFeedback {
     static let doneId = UUID(uuidString: "00000000-0000-4000-8000-0000000000c3")!
 
     private static let statuses = Mutex([screenshotId: "new", crashId: "triaged", doneId: "done"])
+    /// Triage fields a PATCH set, by item: a nil value is a cleared field.
+    private static let triage = Mutex([UUID: [String: String?]]())
 
     static func route(_ request: HTTPRequest, headers: HTTPHeaders) -> HTTPResponse? {
         let path = request.url.path()
@@ -37,11 +39,17 @@ enum FakeFeedback {
         guard parts.count >= 4, let id = UUID(uuidString: parts[3]), var object = item(id) else { return notFound }
         if parts.count == 4, request.method == .get { return json(200, object) }
         if parts.count == 4, request.method == .patch {
-            if let body = request.body.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }),
-                let status = body["status"] as? String
-            {
-                statuses.withLock { $0[id] = status }
-                object["status"] = status
+            if let body = request.body.flatMap({ try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }) {
+                if let status = body["status"] as? String {
+                    statuses.withLock { $0[id] = status }
+                    object["status"] = status
+                }
+                // The note and issue link as sent (null clears), kept for the rest of the launch.
+                for key in ["note", "issue_url"] where body.keys.contains(key) {
+                    let value = body[key] as? String
+                    triage.withLock { $0[id, default: [:]][key] = .some(value) }
+                }
+                object = item(id) ?? object
             }
             for group in ["comment", "device", "build", "reporter", "screenshots", "crash_log", "ingest"] {
                 object[group] = NSNull()
@@ -114,7 +122,9 @@ enum FakeFeedback {
         object["submitted_at"] = ago(submitted)
         object["summary"] = comment.split(separator: "\n").first.map(String.init) ?? ""
         object["comment"] = ["text": comment]
-        object["triage"] = ["note": note, "issue_url": issue, "updated_at": ago(1)]
+        var fields: [String: Any] = ["note": note, "issue_url": issue, "updated_at": ago(1)]
+        for (key, value) in triage.withLock({ $0[id] ?? [:] }) { fields[key] = value ?? NSNull() }
+        object["triage"] = fields
         object["ingest"] = [
             "source_id": "AD8JvKbr0BK0Cj9OnM6WO6I", "received_at": ago(submitted), "ingest_state": "complete",
             "ingest_error": NSNull(), "webhook_event_id": NSNull(),

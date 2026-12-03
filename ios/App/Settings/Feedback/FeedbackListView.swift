@@ -3,7 +3,7 @@ import QuickrData
 import QuickrUI
 import SwiftUI
 
-/// Settings ▸ Feedback (feedback.md §12.3): TestFlight feedback, newest first, with a status filter
+/// Settings ▸ Feedback (feedback.md §12.3): feedback from every source, newest first, with a status filter
 /// in the toolbar. The next page loads when the last row appears. Online only.
 struct FeedbackListView: View {
     let session: AppSession
@@ -80,9 +80,9 @@ struct FeedbackListView: View {
             }
         } else if model.loaded {
             EmptyStateView(
-                icon: .info, title: model.filter == nil ? "No feedback yet" : "Nothing here",
+                icon: .info, title: model.filter == nil ? "No feedback yet" : "No feedback matches",
                 message: model.filter == nil
-                    ? "Feedback from every source (today TestFlight screenshots and crash reports) shows up here."
+                    ? "Screenshots, comments and crash reports from testers show up here."
                     : "No feedback has the status “\(model.filter?.label ?? "")”.",
                 identifier: "feedback.empty")
         } else {
@@ -133,8 +133,8 @@ struct FeedbackListView: View {
     }
 }
 
-/// One row: the first screenshot (or a crash symbol), the summary, the status, the build, then the
-/// source, the device and when.
+/// One row: the first screenshot (or a crash symbol), the summary, the status and source chips,
+/// the build, the device and when.
 private struct FeedbackRow: View {
     let item: Feedback
     let service: FeedbackService?
@@ -153,9 +153,10 @@ private struct FeedbackRow: View {
                     .lineLimit(2)
                 HStack(spacing: 6) {
                     FeedbackStatusBadge(status: item.status)
-                    if let build = item.build?.label {
-                        Text(build).font(.qr(.monoCaption)).foregroundStyle(.qr.inkSoft).lineLimit(1)
-                    }
+                    FeedbackSourceChip(source: item.source)
+                }
+                if let build = item.build?.label {
+                    Text(build).font(.qr(.monoCaption)).foregroundStyle(.qr.inkSoft).lineLimit(1)
                 }
                 Text(meta).font(.qr(.footnote)).foregroundStyle(.qr.muted).lineLimit(1)
             }
@@ -165,7 +166,7 @@ private struct FeedbackRow: View {
     }
 
     private var meta: String {
-        [item.source.label, item.device?.model, item.submittedAt.formatted(.relative(presentation: .named))]
+        [item.device?.model, item.submittedAt.formatted(.relative(presentation: .named))]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -182,7 +183,8 @@ private struct FeedbackRow: View {
     }
 }
 
-/// Where an item came from, as a quiet capsule ("TestFlight"; an unknown source by its name).
+/// Where an item came from, as a quiet capsule (the PWA's `SourceChip`): a known source's name, any
+/// other id humanised.
 struct FeedbackSourceChip: View {
     let source: FeedbackSource
 

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import QuickrCore
 
-/// Settings ▸ Feedback (feedback.md §12.3): newest first, a status filter, the next page when the
+/// Settings ▸ Feedback (feedback.md §12.3), every source: newest first, a status filter, the next page when the
 /// last row appears. Online only; nothing is cached but the rows on screen.
 @MainActor @Observable
 public final class FeedbackListModel {
@@ -93,8 +93,10 @@ public final class FeedbackListModel {
     }
 }
 
-/// One feedback item in full (`include=all`) and its status change (§12.3): the picker shows the
-/// new status at once, sends one PATCH `{status}`, and rolls back if it fails.
+/// One feedback item in full (`include=all`) and its triage (§12.3): the status picker shows the
+/// new status at once and sends one PATCH `{status}`; the note and issue link are saved together,
+/// one PATCH with only the fields that changed. Each shows at once and rolls back if it fails.
+/// The issue link is only ever set here, by hand (owner decision 2).
 @MainActor @Observable
 public final class FeedbackDetailModel {
     public let id: UUID
@@ -137,6 +139,71 @@ public final class FeedbackDetailModel {
             error = failure
         }
     }
+
+    /// What the triage form would send, against what is stored.
+    public enum TriageChange: Sendable, Hashable {
+        case unchanged
+        /// The issue link isn't `http(s)://` without whitespace (the server's check).
+        case invalidIssueURL
+        case change(FeedbackUpdateDTO)
+    }
+
+    /// The PWA's `changes`: the note is compared as typed (the stored one keeps its whitespace),
+    /// the link trimmed; an emptied field clears (`null`). Before `triage` is loaded, nothing.
+    public func triageChange(note: String, issueURL: String) -> TriageChange {
+        guard let triage = item?.triage else { return .unchanged }
+        let url = issueURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = FeedbackUpdateDTO()
+        if note != (triage.note ?? "") { body.note = note.isEmpty ? .null : .value(note) }
+        if url != (triage.issueURL ?? "") {
+            if url.isEmpty {
+                body.issueURL = .null
+            } else if FeedbackUpdateDTO.isValidIssueURL(url) {
+                body.issueURL = .value(url)
+            } else {
+                return .invalidIssueURL
+            }
+        }
+        return body == FeedbackUpdateDTO() ? .unchanged : .change(body)
+    }
+
+    /// Saves the note and issue link (one PATCH, only what changed); nil when saved or unchanged,
+    /// else the message (both are back as they were).
+    public func saveTriage(note: String, issueURL: String) async -> String? {
+        guard !isSaving else { return nil }
+        let body: FeedbackUpdateDTO
+        switch triageChange(note: note, issueURL: issueURL) {
+        case .unchanged: return nil
+        case .invalidIssueURL: return Self.invalidIssueURLMessage
+        case .change(let change): body = change
+        }
+        guard let service = service() else { return "Connect a server to save the triage." }
+        let previous = item?.triage
+        changes += 1
+        if var triage = previous {
+            if case .value(let text) = body.note { triage.note = text } else if body.note == .null { triage.note = nil }
+            if case .value(let url) = body.issueURL {
+                triage.issueURL = url
+            } else if body.issueURL == .null {
+                triage.issueURL = nil
+            }
+            item?.triage = triage
+        }
+        isSaving = true
+        defer { isSaving = false }
+        switch await service.update(id: id, body) {
+        case .success(let updated):
+            item?.status = updated.status
+            item?.triage = updated.triage
+            if let item { onUpdate(item) }
+            return nil
+        case .failure(let failure):
+            item?.triage = previous
+            return failure.message
+        }
+    }
+
+    public static let invalidIssueURLMessage = "Use an http:// or https:// link without spaces."
 
     /// Sets the status; nil when saved, else the message (the status is back as it was).
     public func setStatus(_ status: FeedbackStatus) async -> String? {

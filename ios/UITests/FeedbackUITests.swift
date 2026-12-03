@@ -1,7 +1,8 @@
 import XCTest
 
 /// Settings ▸ Feedback against the fake server's three items (`FakeFeedback`, `-QuickrUITest`):
-/// the list, a screenshot item's detail and its status change, a crash's log; with light and dark
+/// the list, a screenshot item's detail with its source chip, status change and triage (note and
+/// issue link, an invalid link refused), a crash's log; with light and dark
 /// screenshots of the list and the detail (feedback.md §12.3).
 final class FeedbackUITests: XCTestCase {
     static let screenshotId = "00000000-0000-4000-8000-0000000000c1"
@@ -41,6 +42,35 @@ final class FeedbackUITests: XCTestCase {
         XCTAssertTrue(triaged.waitForExistence(timeout: 5))
         triaged.tap()
         XCTAssertTrue(wait(for: status, contains: "Triaged"), status.label)
+        XCTAssertTrue(element(app, "feedback.source.testflight").exists, "the source chip in the header")
+
+        // The note and issue link: an ftp link is refused before anything is sent; an https one saves.
+        let note =
+            app.textViews["feedback.note"].exists ? app.textViews["feedback.note"] : app.textFields["feedback.note"]
+        for _ in 0..<8 where !(note.exists && note.isHittable) { app.swipeUp() }
+        note.tap()
+        note.typeText("Seen on 0.4.5")
+        XCTAssertEqual(note.value as? String, "Seen on 0.4.5")
+        let url = app.textFields["feedback.issueURL"]
+        url.tap()
+        url.typeText("ftp://x")
+        XCTAssertTrue(element(app, "feedback.issueURL.error").waitForExistence(timeout: 5))
+        let save = app.buttons["feedback.triage.save"]
+        XCTAssertFalse(save.isEnabled, "an invalid link can't be saved")
+        url.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 7))
+        url.typeText("https://github.com/Richard-Lynch/quickr/issues/2")
+        XCTAssertEqual(url.value as? String, "https://github.com/Richard-Lynch/quickr/issues/2")
+        // Save sits just under the link, above the keyboard and below the navigation bar.
+        let keyboard = app.keyboards.element
+        let bar = app.navigationBars.element
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(save.frame.minY > bar.frame.maxY, "Save is below the bar: \(save.frame)")
+        XCTAssertTrue(
+            !keyboard.exists || save.frame.maxY < keyboard.frame.minY, "Save is above the keyboard: \(save.frame)")
+        save.tap()
+        XCTAssertTrue(element(app, "feedback.issue").waitForExistence(timeout: 10), "the saved link opens the issue")
+        XCTAssertFalse(save.isEnabled, "saved: nothing left to send")
+        snap(app, "feedback-triage-light")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(wait(for: row, contains: "Triaged"), row.label)
 
@@ -51,7 +81,9 @@ final class FeedbackUITests: XCTestCase {
         XCTAssertFalse(element(app, "feedback.crashLog.text").exists)
         log.tap()
         XCTAssertTrue(element(app, "feedback.crashLog.text").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(app, "feedback.issue").exists, "the issue link, read-only")
+        let issue = element(app, "feedback.issue")
+        for _ in 0..<4 where !issue.exists { app.swipeUp() }
+        XCTAssertTrue(issue.exists, "the stored issue link")
         snap(app, "feedback-crash-light")
     }
 
@@ -74,7 +106,7 @@ final class FeedbackUITests: XCTestCase {
         XCTAssertTrue(element(app, "settings.serverURL").waitForExistence(timeout: 15))
         let link = element(app, "settings.feedback")
         for _ in 0..<12 where !(link.exists && link.isHittable) { app.swipeUp() }
-        XCTAssertTrue(link.isHittable, "Settings ▸ TestFlight ▸ Feedback")
+        XCTAssertTrue(link.isHittable, "Settings ▸ Feedback ▸ Feedback")
         link.tap()
         XCTAssertTrue(element(app, "feedback.row.\(Self.screenshotId)").waitForExistence(timeout: 15))
     }

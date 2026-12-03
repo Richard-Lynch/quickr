@@ -91,7 +91,7 @@ public final class AppSession {
     public private(set) var scheduler: OutboxFlushScheduler?
     /// The bound store's stats and series (STATS): fetched online, cached in that store.
     public private(set) var stats: StatsLoader?
-    /// TestFlight feedback (feedback.md §12.2): online only, with the bound server's sender.
+    /// Feedback from every source (feedback.md §12.2): online only, with the bound server's sender.
     public private(set) var feedback: FeedbackService?
     public private(set) var syncStatus: SyncStatus
 

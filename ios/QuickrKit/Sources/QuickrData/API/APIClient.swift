@@ -476,7 +476,7 @@ public struct APIClient: Sendable {
 
     // MARK: Feedback
 
-    /// One page of TestFlight feedback, newest first (feedback.md §9.1). `include`, `statuses`:
+    /// One page of feedback (every source unless `source`), newest first (feedback.md §9.1). `include`, `statuses`:
     /// one query item per value. Pass the previous page's `nextCursor` with the same filters.
     public func listFeedback(
         statuses: [FeedbackStatus] = [], source: FeedbackSource? = nil, kind: FeedbackKind? = nil,

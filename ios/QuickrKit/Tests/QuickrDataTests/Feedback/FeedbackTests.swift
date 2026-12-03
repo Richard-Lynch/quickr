@@ -4,8 +4,9 @@ import QuickrData
 import QuickrTestSupport
 import Testing
 
-/// TestFlight feedback on iOS (feedback.md §12.4): the query items, the PATCH body, the image
-/// request, the service's paging and image cache, and the detail's status change.
+/// Feedback on iOS (feedback.md §12.4): the query items, the PATCH body, the image
+/// request, open sources and kinds, the service's paging and image cache, and the detail's status
+/// change and triage save.
 @Suite(.timeLimit(.minutes(5))) @MainActor struct FeedbackTests {
     static let id = UUID(uuidString: "00000000-0000-4000-8000-000000000013")!
 
@@ -124,8 +125,9 @@ import Testing
         object["kind"] = "review"
         let data = try JSONSerialization.data(withJSONObject: object)
         let item = try #require(try Endpoints.getFeedback.erased.decodeResponse(data) as? Feedback)
-        #expect(item.source == .other("play_store") && item.source.label == "Play Store")
-        #expect(item.kind == .other("review") && item.kind.rawValue == "review")
+        #expect(item.source == .other("play_store") && item.source.label == "Play store")
+        #expect(item.kind == .other("review") && item.kind.rawValue == "review" && item.kind.label == "Review")
+        #expect(FeedbackSource.other("in-app feedback").label == "In app feedback", "as the PWA's sourceLabel")
         #expect(
             FeedbackSource(rawValue: "testflight") == .testflight && FeedbackSource.testflight.label == "TestFlight")
         #expect(FeedbackKind(rawValue: "crash") == .crash)
@@ -253,6 +255,75 @@ import Testing
         #expect(detail.item?.status == .triaged)
         #expect(detail.item?.triage?.note == "Reproduced on 0.4.5.")
         #expect(detail.item?.comment != nil, "the rest of the load is kept")
+    }
+
+    // MARK: Triage (note and issue link)
+
+    static func triaged(note: String?, issueURL: String?) -> Feedback {
+        Feedback(
+            id: id, kind: .screenshot, submittedAt: Date(), status: .new, summary: "",
+            triage: Feedback.Triage(note: note, issueURL: issueURL, updatedAt: Date()))
+    }
+
+    @Test func theTriageFormSendsOnlyWhatChanged() {
+        let detail = FeedbackDetailModel(
+            id: Self.id, item: Self.triaged(note: " Seen ", issueURL: "https://x.test/1"), service: { nil })
+        #expect(
+            detail.triageChange(note: " Seen ", issueURL: " https://x.test/1 ") == .unchanged, "the link is trimmed")
+        #expect(
+            detail.triageChange(note: "Seen", issueURL: "https://x.test/1")
+                == .change(FeedbackUpdateDTO(note: .value("Seen"))), "the note as typed")
+        #expect(
+            detail.triageChange(note: "", issueURL: "") == .change(FeedbackUpdateDTO(note: .null, issueURL: .null)),
+            "emptied clears")
+        #expect(
+            detail.triageChange(note: " Seen ", issueURL: "https://x.test/2")
+                == .change(FeedbackUpdateDTO(issueURL: .value("https://x.test/2"))))
+        #expect(detail.triageChange(note: " Seen ", issueURL: "ftp://x.test/2") == .invalidIssueURL)
+        #expect(detail.triageChange(note: " Seen ", issueURL: "https://x test") == .invalidIssueURL)
+        let basics = FeedbackDetailModel(
+            id: Self.id, item: Feedback(id: Self.id, kind: .crash, submittedAt: Date(), status: .new, summary: ""),
+            service: { nil })
+        #expect(basics.triageChange(note: "x", issueURL: "") == .unchanged, "nothing before the triage is loaded")
+    }
+
+    @Test func savingTheTriageSendsOnePatchAndTheAnswerWins() async throws {
+        let transport = FakeTransport()
+        let updated = try #require(try Fixtures.api("updateFeedback").body)
+        transport.enqueue(.success(APITest.response(200, json: String(decoding: updated, as: UTF8.self))))
+        let service = Self.service(transport)
+        var updates: [Feedback] = []
+        let detail = FeedbackDetailModel(
+            id: Self.id, item: Self.triaged(note: nil, issueURL: nil), service: { service },
+            onUpdate: { updates.append($0) })
+        #expect(
+            await detail.saveTriage(
+                note: "Reproduced on 0.4.5.", issueURL: "https://github.com/Richard-Lynch/quickr/issues/1") == nil)
+        #expect(transport.requests.count == 1)
+        let patch = try #require(transport.requests.first)
+        #expect(patch.method == .patch)
+        let sent = try #require(patch.body)
+        let body = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: String])
+        #expect(
+            body == ["note": "Reproduced on 0.4.5.", "issue_url": "https://github.com/Richard-Lynch/quickr/issues/1"])
+        #expect(detail.item?.triage?.note == "Reproduced on 0.4.5." && detail.item?.status == .triaged)
+        #expect(updates.count == 1)
+        #expect(
+            await detail.saveTriage(
+                note: "Reproduced on 0.4.5.", issueURL: "https://github.com/Richard-Lynch/quickr/issues/1") == nil)
+        #expect(transport.requests.count == 1, "unchanged: nothing sent")
+    }
+
+    @Test func aFailedTriageSaveRollsBackAndAnInvalidLinkSendsNothing() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.failure(.timedOut(requestStarted: true)))
+        let service = Self.service(transport)
+        let detail = FeedbackDetailModel(
+            id: Self.id, item: Self.triaged(note: "Old", issueURL: nil), service: { service })
+        #expect(await detail.saveTriage(note: "Old", issueURL: "ftp://x") == FeedbackDetailModel.invalidIssueURLMessage)
+        #expect(transport.requests.isEmpty)
+        #expect(await detail.saveTriage(note: "New", issueURL: "") == FeedbackService.Failure.offline.message)
+        #expect(detail.item?.triage?.note == "Old" && !detail.isSaving)
     }
 
     @Test func aFilteredListDropsARowThatLeavesTheFilter() async throws {

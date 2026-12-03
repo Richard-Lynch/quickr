@@ -1,8 +1,8 @@
 import Foundation
 import QuickrCore
 
-/// TestFlight feedback for Settings ▸ Feedback (feedback.md §12.2): pages, one item, the status
-/// change, and screenshot bytes. Online only: nothing is stored, no outbox. Built per bind with the
+/// Feedback from every source for Settings ▸ Feedback (feedback.md §12.2): pages, one item, the
+/// triage PATCH (status, note, issue link), and screenshot bytes. Online only: nothing is stored, no outbox. Built per bind with the
 /// session's sender, so every request carries the Access credentials, `X-QuickR-Client` and the
 /// level gate, and is checked against the bound store's identity. Screenshots are kept in memory
 /// (`"<id>/<index>"`) for the life of the bind; another server is another service.
