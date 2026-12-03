@@ -17,6 +17,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
+from fastmcp.utilities.types import Image
 from pydantic import AwareDatetime, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +53,16 @@ from app.schemas.api import (
     VersionCreate,
 )
 from app.schemas.base import describe_issues, issues_from
+from app.schemas.feedback import (
+    FeedbackInclude,
+    FeedbackKind,
+    FeedbackOut,
+    FeedbackPage,
+    FeedbackSourceName,
+    FeedbackStatus,
+    FeedbackUpdate,
+    expand_include,
+)
 from app.schemas.questions import Timer
 from app.services import entries as entry_svc
 from app.services import run_backdate
@@ -59,6 +70,7 @@ from app.services import runs as run_svc
 from app.services import stats as stats_svc
 from app.services import topics as topic_svc
 from app.services.appearance import COLOR_NAMES, ColorName
+from app.services.feedback import queries as feedback_svc
 
 INSTRUCTIONS = """\
 trackR records structured answers ("entries") against config-driven "topics".
@@ -99,6 +111,14 @@ and `tags` on `create_topic`/`update_topic` (`clear_color`/`clear_icon` remove t
 `tags: []` clears the tags). Colours: {colors}. The emoji is
 one emoji (a flag or keycap counts as one); tags are short labels, unique ignoring case.
 `list_topics` with `tag` lists the topics holding that tag (exact spelling).
+
+Feedback arrives automatically from its sources (today `testflight`: testers' screenshots
+with a comment, and crash reports). `list_feedback` returns the basics (id, source, kind,
+submitted_at, status, summary); ask for more with `include` (comment, device, build, reporter,
+triage, screenshots, crash_log, ingest, source_data, or all). `get_feedback` with include
+["all"] shows one item in full, screenshots attached as images. Triage with
+`update_feedback`: status new → triaged → done (or wontfix), plus a note. Set `issue_url`
+only when the user asks you to link an issue.
 """.replace("{colors}", ", ".join(COLOR_NAMES))
 
 
@@ -542,3 +562,130 @@ async def edit_run_timing(
         return await entry_svc.update_entry(
             db, entry_id, EntryUpdate(timing=timing, expected_revision=expected_revision)
         )
+
+
+# --- feedback (docs/specs/feedback.md §10) -------------------------------------------------
+
+MCP_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+MCP_MAX_IMAGES = 10
+MCP_MAX_IMAGE_BYTES_TOTAL = 20 * 1024 * 1024
+MAX_LIMIT_WITH_SCREENSHOTS = 10
+# What MCP clients display; HEIC isn't one of them.
+MCP_IMAGE_FORMATS = {"image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp"}
+IncludeParam = Annotated[
+    list[FeedbackInclude],
+    Field(
+        description="Groups besides the basics: comment, device, build, reporter, triage, screenshots "
+        "(attached as images), crash_log, ingest, source_data, or all (every group but source_data)."
+    ),
+]
+
+
+async def _with_images(
+    db: AsyncSession, model: FeedbackPage | FeedbackOut, items: list[FeedbackOut]
+) -> ToolResult:
+    """The JSON first, then each available screenshot (label, then image), within the per-call
+    image limits; the others get a label saying where to fetch them."""
+    content: list[mt.ContentBlock] = [mt.TextContent(type="text", text=model.model_dump_json())]
+    attached = attached_bytes = 0
+    for item in items:
+        for shot in item.screenshots or []:
+            if not shot.available:
+                continue
+            label = f"feedback {item.id} screenshot {shot.index} ({shot.width}×{shot.height})"  # noqa: RUF001 - the spec's label
+            path = feedback_svc.screenshot_path(item.id, shot.index)
+            size = shot.byte_size or 0
+            image_format = MCP_IMAGE_FORMATS.get(shot.content_type or "")
+            reason = None
+            if image_format is None:
+                reason = (shot.content_type or "unknown type").removeprefix("image/")
+            elif size > MCP_IMAGE_MAX_BYTES:
+                reason = "too large"
+            elif attached >= MCP_MAX_IMAGES or attached_bytes + size > MCP_MAX_IMAGE_BYTES_TOTAL:
+                reason = "limit"
+            if reason is not None:
+                content.append(
+                    mt.TextContent(type="text", text=f"{label} not attached ({reason}): GET {path}")
+                )
+                continue
+            image = await feedback_svc.screenshot(db, item.id, shot.index)
+            attached, attached_bytes = attached + 1, attached_bytes + len(image.data)
+            content.append(mt.TextContent(type="text", text=label))
+            content.append(Image(data=image.data, format=image_format).to_image_content())
+    return ToolResult(structured_content=model.model_dump(mode="json"), content=content)
+
+
+@mcp.tool(output_schema=FeedbackPage.model_json_schema(mode="serialization"))
+async def list_feedback(
+    status: Annotated[list[FeedbackStatus] | None, Field(description="Any of these statuses.")] = None,
+    source: Annotated[FeedbackSourceName | None, Field(description="Only this source (testflight).")] = None,
+    kind: FeedbackKind | None = None,
+    build: Annotated[str | None, Field(max_length=64, description="The build number, exactly.")] = None,
+    since: Annotated[AwareDatetime | None, Field(description="Submitted at or after.")] = None,
+    include: IncludeParam = [],  # noqa: B006 - pydantic copies the default
+    cursor: Annotated[str | None, Field(description="A previous page's next_cursor.")] = None,
+    limit: Annotated[
+        int | None,
+        Field(
+            ge=1,
+            le=200,
+            description="Page size: default 20 (10 with screenshots); at most 10 with screenshots.",
+        ),
+    ] = None,
+) -> ToolResult:
+    """TestFlight feedback, newest first: the basics, plus the `include` groups. Pass the same
+    filters with `cursor` for the next page."""
+    with_images = bool({"screenshots", "all"} & set(include))
+    if limit is None:
+        limit = MAX_LIMIT_WITH_SCREENSHOTS if with_images else 20
+    elif with_images and limit > MAX_LIMIT_WITH_SCREENSHOTS:
+        raise ToolError(f"limit is at most {MAX_LIMIT_WITH_SCREENSHOTS} when include has screenshots or all")
+    async with _db() as db:
+        page = await feedback_svc.list_feedback(
+            db,
+            include=include,
+            statuses=status,
+            source=source,
+            kind=kind,
+            build=build,
+            since=since,
+            cursor=cursor,
+            limit=limit,
+        )
+        return await _with_images(db, page, page.items)
+
+
+@mcp.tool(output_schema=FeedbackOut.model_json_schema(mode="serialization"))
+async def get_feedback(feedback_id: UUID, include: IncludeParam = []) -> ToolResult:  # noqa: B006
+    """One feedback item: the basics, plus the `include` groups (["all"] for everything but source_data,
+    screenshots attached as images)."""
+    async with _db() as db:
+        item = await feedback_svc.get_feedback(db, feedback_id, include)
+        return await _with_images(db, item, [item] if "screenshots" in expand_include(include) else [])
+
+
+@mcp.tool
+async def update_feedback(
+    feedback_id: UUID,
+    status: FeedbackStatus | None = None,
+    note: Annotated[str | None, Field(max_length=4000, description="New triage note.")] = None,
+    clear_note: Annotated[bool, Field(description="Remove the note.")] = False,
+    issue_url: Annotated[str | None, Field(description="An http(s) link to an issue.")] = None,
+    clear_issue_url: Annotated[bool, Field(description="Remove the issue link.")] = False,
+) -> FeedbackOut:
+    """Triage one feedback item: status (new, triaged, done, wontfix) and a note. Set `issue_url`
+    only when the user asked you to link an issue in this conversation; never on your own.
+    Returns the basics and `triage`."""
+    if note is not None and clear_note:
+        raise ToolError("pass note or clear_note, not both")
+    if issue_url is not None and clear_issue_url:
+        raise ToolError("pass issue_url or clear_issue_url, not both")
+    fields: dict[str, object] = {}
+    if status is not None:
+        fields["status"] = status
+    if note is not None or clear_note:
+        fields["note"] = None if clear_note else note
+    if issue_url is not None or clear_issue_url:
+        fields["issue_url"] = None if clear_issue_url else issue_url
+    async with _db() as db:
+        return await feedback_svc.update_feedback(db, feedback_id, FeedbackUpdate.model_validate(fields))

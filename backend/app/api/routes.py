@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, Path, Query, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import AwareDatetime, TypeAdapter
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app import client_versions
 from app.api.identity import ExpectIdentity, identity_headers
 from app.db import get_db
+from app.errors import NotFound
 from app.models import Channel
 from app.schemas.api import (
     ApnsDeviceIn,
@@ -59,6 +60,15 @@ from app.schemas.api import (
     VersionCreate,
     VersionDraft,
 )
+from app.schemas.feedback import (
+    FeedbackInclude,
+    FeedbackKind,
+    FeedbackOut,
+    FeedbackPage,
+    FeedbackSourceName,
+    FeedbackStatus,
+    FeedbackUpdate,
+)
 from app.schemas.limits import MAX_TAG_LENGTH
 from app.schemas.questions import DoubleQuestion, EnumQuestion, IntQuestion, StrQuestion
 from app.services import changes as changes_svc
@@ -69,6 +79,7 @@ from app.services import stats as stats_svc
 from app.services import timing as timing_svc
 from app.services import topics as topic_svc
 from app.services.feed import FeedIdentity
+from app.services.feedback import queries as feedback_svc
 from app.services.push import live_activity
 
 Db = Annotated[AsyncSession, Depends(get_db)]
@@ -582,3 +593,100 @@ async def send_apns_test_push(db: Db, body: ApnsDeviceRef) -> PushTestResult:
     """Send a test notification to this one device ("Test this device"). 404 ``not_found`` for an
     unregistered token; 409 ``apns_disabled`` when APNs is not configured."""
     return await push_svc.send_test_to_device(db, body.token)
+
+
+# --- feedback (docs/specs/feedback.md §9) -------------------------------------------------
+
+Include = Annotated[
+    list[FeedbackInclude] | None,
+    Query(
+        description="Groups to fill besides the basics (repeat the parameter); "
+        "`all` = every group but source_data."
+    ),
+]
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/heic", "image/webp")
+IMAGE_CACHE_CONTROL = "private, max-age=31536000, immutable"
+
+
+@router.get("/feedback", tags=["feedback"], operation_id="listFeedback")
+async def list_feedback(
+    db: Db,
+    include: Include = None,
+    status: Annotated[list[FeedbackStatus] | None, Query(description="Any of these (repeat).")] = None,
+    source: Annotated[FeedbackSourceName | None, Query(description="Only this source.")] = None,
+    kind: FeedbackKind | None = None,
+    build: Annotated[str | None, Query(max_length=64, description="The build number, exactly.")] = None,
+    since: Annotated[AwareDatetime | None, Query(description="submitted_at >= since.")] = None,
+    cursor: Annotated[str | None, Query(max_length=200, description="A previous page's next_cursor.")] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> FeedbackPage:
+    """TestFlight feedback, newest first. Send the same filters with each cursor."""
+    return await feedback_svc.list_feedback(
+        db,
+        include=include,
+        statuses=status,
+        source=source,
+        kind=kind,
+        build=build,
+        since=since,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get("/feedback/{feedback_id}", tags=["feedback"], operation_id="getFeedback")
+async def get_feedback(db: Db, feedback_id: UUID, include: Include = None) -> FeedbackOut:
+    return await feedback_svc.get_feedback(db, feedback_id, include)
+
+
+@router.patch(
+    "/feedback/{feedback_id}",
+    tags=["feedback"],
+    operation_id="updateFeedback",
+    dependencies=[ExpectIdentity],
+)
+async def update_feedback(db: Db, feedback_id: UUID, body: FeedbackUpdate) -> FeedbackOut:
+    """Triage: status, note and issue URL (absent = unchanged). Answers the basics and `triage`."""
+    return await feedback_svc.update_feedback(db, feedback_id, body)
+
+
+@router.get(
+    "/feedback/{feedback_id}/screenshots/{index}",
+    tags=["feedback"],
+    operation_id="getFeedbackScreenshot",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The image bytes.",
+            "content": {t: {"schema": {"type": "string", "format": "binary"}} for t in IMAGE_TYPES},
+        }
+    },
+)
+async def get_feedback_screenshot(
+    db: Db,
+    feedback_id: UUID,
+    index: Annotated[int, Path(ge=0)],
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match", include_in_schema=False)] = None,
+) -> Response:
+    """One screenshot's bytes (stored once, never replaced: cacheable for ever)."""
+    try:
+        image = await feedback_svc.screenshot(db, feedback_id, index)
+    except NotFound as exc:
+        body = Problem(code=exc.code, detail=exc.detail)
+        return JSONResponse(
+            status_code=404, content=body.model_dump(mode="json"), headers={"Cache-Control": "no-store"}
+        )
+    etag = f'"{image.sha256}"'
+    cache = {"ETag": etag, "Cache-Control": IMAGE_CACHE_CONTROL}
+    if if_none_match is not None and etag in {t.strip() for t in if_none_match.split(",")}:
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=cache)
+    return Response(
+        content=image.data,
+        media_type=image.content_type,
+        headers={
+            **cache,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+            "Content-Disposition": f'inline; filename="{image.filename}"',
+        },
+    )

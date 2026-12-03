@@ -1,0 +1,87 @@
+{
+  "body": {
+    "build": {
+      "app_version": "0.4.5",
+      "build_number": "20261021.194105",
+      "bundle_id": "com.bahumia.quickr"
+    },
+    "comment": {
+      "text": "  The timer skips a lap  \nwhen the screen locks.\n\nSteps: start, lock, wait."
+    },
+    "crash_log": {
+      "text": null,
+      "truncated": false
+    },
+    "device": {
+      "app_platform": "IOS",
+      "app_uptime_ms": 5123456,
+      "architecture": "arm64e",
+      "battery_percent": 30,
+      "connection_type": "WIFI",
+      "disk_bytes_available": 69222400000,
+      "disk_bytes_total": 511414849536,
+      "family": "IPHONE",
+      "locale": "en-GB",
+      "model": "iPhone17_2",
+      "os_version": "27.2.1",
+      "paired_apple_watch": "Apple Watch Series 11",
+      "platform": "IOS",
+      "screen_height_pt": 956,
+      "screen_width_pt": 440,
+      "time_zone": "Europe/London"
+    },
+    "id": "00000000-0000-4000-8000-000000000013",
+    "ingest": {
+      "ingest_error": "screenshot 1",
+      "ingest_state": "partial",
+      "received_at": "2026-06-01T12:00:00.123456Z",
+      "source_id": "AD8JvKbr0BK0Cj9OnM6WO6I",
+      "webhook_event_id": null
+    },
+    "kind": "screenshot",
+    "reporter": {
+      "email": "tester@example.com",
+      "first_name": "Test",
+      "last_name": "Tester"
+    },
+    "screenshots": [
+      {
+        "available": true,
+        "byte_size": 73,
+        "content_type": "image/png",
+        "error": null,
+        "height": 2868,
+        "index": 0,
+        "url": "/api/v1/feedback/00000000-0000-4000-8000-000000000013/screenshots/0",
+        "width": 1320
+      },
+      {
+        "available": false,
+        "byte_size": null,
+        "content_type": null,
+        "error": "download_failed",
+        "height": 2868,
+        "index": 1,
+        "url": null,
+        "width": 1320
+      }
+    ],
+    "source": "testflight",
+    "source_data": null,
+    "status": "new",
+    "submitted_at": "2026-12-02T09:15:30.250000Z",
+    "summary": "The timer skips a lap",
+    "triage": {
+      "issue_url": null,
+      "note": null,
+      "updated_at": "2026-06-01T12:00:00.123456Z"
+    }
+  },
+  "operation_id": "getFeedback",
+  "request": {
+    "body": null,
+    "method": "GET",
+    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000013?include=all"
+  },
+  "status": 200
+}

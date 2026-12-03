@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,8 @@ os.environ.pop("QUICKR_VAPID_PRIVATE_KEY", None)
 os.environ.pop("QUICKR_VAPID_PUBLIC_KEY", None)
 for _name in [n for n in os.environ if n.startswith("QUICKR_APNS_")]:
     del os.environ[_name]  # APNs is off unless a test turns on the fake
+for _name in [n for n in os.environ if n.startswith(("QUICKR_ASC_", "QUICKR_FEEDBACK_"))]:
+    del os.environ[_name]  # feedback ingest is off unless a test turns on the fake
 
 import httpx  # noqa: E402
 from alembic.config import Config  # noqa: E402
@@ -37,8 +40,10 @@ from alembic import command  # noqa: E402
 from app.client_versions import API_LEVEL, CLIENT_HEADER  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import get_engine, get_sessionmaker  # noqa: E402
+from app.services.feedback.sources.testflight import asc  # noqa: E402
 from app.services.push import apns  # noqa: E402
 from tests.fake_apns import FakeApns  # noqa: E402
+from tests.fake_asc import FakeAsc  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 TABLES = (
@@ -56,6 +61,10 @@ TABLES = (
     "app_settings",
     "change_log",
     "deleted_ids",
+    "feedback",
+    "feedback_screenshots",
+    "feedback_crash_logs",
+    "feedback_webhook_events",
 )
 
 
@@ -133,3 +142,26 @@ def fake_apns(monkeypatch: pytest.MonkeyPatch) -> FakeApns:
     sender = fake.sender()
     monkeypatch.setattr(apns, "get_sender", lambda: sender)
     return fake
+
+
+@dataclass
+class AscOn:
+    """Feedback ingest switched on against :class:`FakeAsc`: ``client`` is the process-wide client."""
+
+    fake: FakeAsc
+    client: asc.AscClient
+
+
+@pytest.fixture
+async def fake_asc(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AscOn]:
+    """Feedback configured (webhook secret included), talking to a fake App Store Connect."""
+    from app.services.feedback.sources.testflight import webhook as webhooks
+
+    fake = FakeAsc.create()
+    client = fake.client()
+    monkeypatch.setattr(asc, "get_config", lambda: client.config)
+    monkeypatch.setattr(asc, "get_client", lambda: client)
+    monkeypatch.setattr(webhooks._Throttle, "scheduled", {})
+    yield AscOn(fake, client)
+    await client.aclose()
+    assert fake.violations == []

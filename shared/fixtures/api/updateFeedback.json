@@ -1,0 +1,34 @@
+{
+  "body": {
+    "build": null,
+    "comment": null,
+    "crash_log": null,
+    "device": null,
+    "id": "00000000-0000-4000-8000-000000000013",
+    "ingest": null,
+    "kind": "screenshot",
+    "reporter": null,
+    "screenshots": null,
+    "source": "testflight",
+    "source_data": null,
+    "status": "triaged",
+    "submitted_at": "2026-12-02T09:15:30.250000Z",
+    "summary": "The timer skips a lap",
+    "triage": {
+      "issue_url": "https://github.com/Richard-Lynch/quickr/issues/1",
+      "note": "Reproduced on 0.4.5.",
+      "updated_at": "2026-06-01T12:00:00.123456Z"
+    }
+  },
+  "operation_id": "updateFeedback",
+  "request": {
+    "body": {
+      "issue_url": "https://github.com/Richard-Lynch/quickr/issues/1",
+      "note": "Reproduced on 0.4.5.",
+      "status": "triaged"
+    },
+    "method": "PATCH",
+    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000013"
+  },
+  "status": 200
+}

@@ -41,7 +41,10 @@ import pytest
 
 from app.db import get_sessionmaker
 from app.models import Entry
+from app.services.feedback.sources.testflight.ingest import ingest
+from tests.conftest import AscOn
 from tests.fake_apns import FakeApns
+from tests.fake_asc import fixture as asc_fixture
 from tests.helpers import backdate_schedule, make_topic, record
 from tests.vectors import FIXTURES_DIR, check_or_write, dump_json, stale_message, updating
 
@@ -53,7 +56,15 @@ FROZEN_NOW = datetime(2026, 3, 4, 12, 0, 0, 500_000, tzinfo=UTC)
 SCHEDULE_SET_AT = datetime(2026, 1, 1, tzinfo=UTC)
 PINNED = frozenset({FROZEN_NOW, SCHEDULE_SET_AT})
 DB_CLOCK_KEYS = frozenset(
-    {"created_at", "updated_at", "schedule_updated_at", "archived_at", "deleted_at", "server_time"}
+    {
+        "created_at",
+        "updated_at",
+        "schedule_updated_at",
+        "archived_at",
+        "deleted_at",
+        "server_time",
+        "received_at",
+    }
 )
 # Where topics, entries and versions sit in a response body ("*" = any list index).
 RECORD_PATHS = frozenset(
@@ -72,6 +83,11 @@ RECORD_PATHS = frozenset(
         ("body", "last_entry"),
         ("body", "items", "*", "last_entry"),
         ("body", "items", "*", "topic", "last_entry"),
+        # Feedback (feedback.md §9.7): triage's updated_at, ingest's received_at.
+        ("body", "triage"),
+        ("body", "ingest"),
+        ("body", "items", "*", "triage"),
+        ("body", "items", "*", "ingest"),
     }
 )
 FIXED_PUBLIC_KEY = "B" + "A" * 86
@@ -96,6 +112,7 @@ APNS_DEVICE = {
 # Operations without a fixture. Each one says why.
 UNCOVERED_OPERATIONS = {
     "exportEntriesCsv": "text/csv, not JSON: the client saves the bytes and never decodes them",
+    "getFeedbackScreenshot": "image bytes, not JSON: the clients load them as images and never decode them",
 }
 
 ENTRY_IDS = [f"0f1e2d3c-4b5a-4968-8778-{n:012d}" for n in range(1, 6)]
@@ -244,7 +261,7 @@ class Recorder:
         return self.uuids[real]
 
 
-async def scenario(client: httpx.AsyncClient) -> dict[str, str]:
+async def scenario(client: httpx.AsyncClient, asc_on: AscOn) -> dict[str, str]:
     rec = Recorder(client)
 
     # --- meta -----------------------------------------------------------------
@@ -475,7 +492,63 @@ async def scenario(client: httpx.AsyncClient) -> dict[str, str]:
     await runs(client, rec)
     await live_activities(client, rec)
     await lap_types(client, rec)
+    await feedback(asc_on, rec)  # last: its new server ids don't renumber the others
     return rec.files
+
+
+async def feedback(on: AscOn, rec: Recorder) -> None:
+    """TestFlight feedback (feedback.md §9.7), seeded through the real ingest and the fake App Store
+    Connect: a crash with its log, and a newer screenshot submission whose second image failed
+    (``partial``)."""
+    fake = on.fake
+    crash = asc_fixture("crash_submission.json")
+    fake.add(crash)
+    fake.crash_logs[crash["data"]["id"]] = asc_fixture("crash_log.json")["data"]["attributes"]["logText"]
+    shot = asc_fixture("screenshot_submission.json")
+    fake.add(shot)
+    fake.fail(lambda r: r.url.path.endswith("/two/original.jpg"), 500)
+    await ingest(get_sessionmaker(), on.client, "crash", crash["data"]["id"])
+    await ingest(get_sessionmaker(), on.client, "screenshot", shot["data"]["id"])
+    page = await rec("listFeedback", "GET", "/feedback", status=200)
+    shot_id, crash_id = (i["id"] for i in page["items"])
+    await rec(
+        "listFeedback", "GET", "/feedback", status=200, variant="include_all", params={"include": "all"}
+    )
+    await rec("getFeedback", "GET", f"/feedback/{shot_id}", status=200, params={"include": "all"})
+    await rec(
+        "getFeedback",
+        "GET",
+        f"/feedback/{crash_id}",
+        status=200,
+        variant="source_data",
+        params={"include": "source_data"},
+    )
+    await rec(
+        "getFeedback",
+        "GET",
+        "/feedback/00000000-0000-4000-8000-0000000000f0",
+        status=404,
+        variant="not_found",
+    )
+    await rec(
+        "updateFeedback",
+        "PATCH",
+        f"/feedback/{shot_id}",
+        {
+            "status": "triaged",
+            "note": "Reproduced on 0.4.5.",
+            "issue_url": "https://github.com/Richard-Lynch/quickr/issues/1",
+        },
+        status=200,
+    )
+    await rec(
+        "updateFeedback",
+        "PATCH",
+        f"/feedback/{shot_id}",
+        {"issue_url": "ftp://example.com/1"},
+        status=422,
+        variant="invalid_request",
+    )
 
 
 async def lap_types(client: httpx.AsyncClient, rec: Recorder) -> None:
@@ -777,7 +850,7 @@ async def reopen_and_remove(client: httpx.AsyncClient, rec: Recorder, post: Any)
 
 
 async def test_api_fixtures_match_committed(
-    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, fake_apns: FakeApns
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, fake_apns: FakeApns, fake_asc: AscOn
 ) -> None:
     # Only the topic service still reads the Python clock (due computation); entry and
     # topic timestamps come from the database's now() and are normalised instead.
@@ -786,7 +859,7 @@ async def test_api_fixtures_match_committed(
     monkeypatch.setattr("app.services.runs.now", lambda: FROZEN_NOW)
     monkeypatch.setattr("app.schemas.api.datetime", FrozenDatetime)
     monkeypatch.setattr("app.services.push.web.deliver", lambda *_: None)
-    files = await scenario(client)
+    files = await scenario(client, fake_asc)
     existing = {p.name for p in API_DIR.glob("*.json")}
     if updating():
         for name in existing - files.keys():

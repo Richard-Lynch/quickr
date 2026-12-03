@@ -3,8 +3,8 @@
 import { type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { archiveTopic, checkTopicVersion, createEntry, createPushSubscription, createTopic, deleteApnsDevice, deleteEntry, deleteLiveActivity, deletePushSubscription, deleteTopic, exportEntriesCsv, getClientVersions, getEntry, getLimits, getPushConfig, getQuestionSeries, getRun, getTopic, getTopicStats, getTopicTiming, health, listChanges, listEntries, listQuestionTypes, listRuns, listTopics, listTopicVersions, type Options, publishTopicVersion, recordRunEvent, registerApnsDevice, registerLiveActivity, sendApnsTestPush, sendTestPush, unarchiveTopic, updateEntry, updateTopic } from '../sdk.gen';
-import type { ArchiveTopicData, ArchiveTopicError, ArchiveTopicResponse, CheckTopicVersionData, CheckTopicVersionError, CheckTopicVersionResponse, CreateEntryData, CreateEntryError, CreateEntryResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateTopicData, CreateTopicError, CreateTopicResponse, DeleteApnsDeviceData, DeleteApnsDeviceError, DeleteApnsDeviceResponse, DeleteEntryData, DeleteEntryError, DeleteEntryResponse, DeleteLiveActivityData, DeleteLiveActivityError, DeleteLiveActivityResponse, DeletePushSubscriptionData, DeletePushSubscriptionError, DeletePushSubscriptionResponse, DeleteTopicData, DeleteTopicError, DeleteTopicResponse, ExportEntriesCsvData, ExportEntriesCsvError, ExportEntriesCsvResponse, GetClientVersionsData, GetClientVersionsError, GetClientVersionsResponse, GetEntryData, GetEntryError, GetEntryResponse, GetLimitsData, GetLimitsError, GetLimitsResponse, GetPushConfigData, GetPushConfigError, GetPushConfigResponse, GetQuestionSeriesData, GetQuestionSeriesError, GetQuestionSeriesResponse, GetRunData, GetRunError, GetRunResponse, GetTopicData, GetTopicError, GetTopicResponse, GetTopicStatsData, GetTopicStatsError, GetTopicStatsResponse, GetTopicTimingData, GetTopicTimingError, GetTopicTimingResponse, HealthData, HealthError, HealthResponse, ListChangesData, ListChangesError, ListChangesResponse, ListEntriesData, ListEntriesError, ListEntriesResponse, ListQuestionTypesData, ListQuestionTypesError, ListQuestionTypesResponse, ListRunsData, ListRunsError, ListRunsResponse, ListTopicsData, ListTopicsError, ListTopicsResponse, ListTopicVersionsData, ListTopicVersionsError, ListTopicVersionsResponse, PublishTopicVersionData, PublishTopicVersionError, PublishTopicVersionResponse, RecordRunEventData, RecordRunEventError, RecordRunEventResponse, RegisterApnsDeviceData, RegisterApnsDeviceError, RegisterApnsDeviceResponse, RegisterLiveActivityData, RegisterLiveActivityError, RegisterLiveActivityResponse, SendApnsTestPushData, SendApnsTestPushError, SendApnsTestPushResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UnarchiveTopicData, UnarchiveTopicError, UnarchiveTopicResponse, UpdateEntryData, UpdateEntryError, UpdateEntryResponse, UpdateTopicData, UpdateTopicError, UpdateTopicResponse } from '../types.gen';
+import { archiveTopic, checkTopicVersion, createEntry, createPushSubscription, createTopic, deleteApnsDevice, deleteEntry, deleteLiveActivity, deletePushSubscription, deleteTopic, exportEntriesCsv, getClientVersions, getEntry, getFeedback, getFeedbackScreenshot, getLimits, getPushConfig, getQuestionSeries, getRun, getTopic, getTopicStats, getTopicTiming, health, listChanges, listEntries, listFeedback, listQuestionTypes, listRuns, listTopics, listTopicVersions, type Options, publishTopicVersion, recordRunEvent, registerApnsDevice, registerLiveActivity, sendApnsTestPush, sendTestPush, unarchiveTopic, updateEntry, updateFeedback, updateTopic } from '../sdk.gen';
+import type { ArchiveTopicData, ArchiveTopicError, ArchiveTopicResponse, CheckTopicVersionData, CheckTopicVersionError, CheckTopicVersionResponse, CreateEntryData, CreateEntryError, CreateEntryResponse, CreatePushSubscriptionData, CreatePushSubscriptionError, CreatePushSubscriptionResponse, CreateTopicData, CreateTopicError, CreateTopicResponse, DeleteApnsDeviceData, DeleteApnsDeviceError, DeleteApnsDeviceResponse, DeleteEntryData, DeleteEntryError, DeleteEntryResponse, DeleteLiveActivityData, DeleteLiveActivityError, DeleteLiveActivityResponse, DeletePushSubscriptionData, DeletePushSubscriptionError, DeletePushSubscriptionResponse, DeleteTopicData, DeleteTopicError, DeleteTopicResponse, ExportEntriesCsvData, ExportEntriesCsvError, ExportEntriesCsvResponse, GetClientVersionsData, GetClientVersionsError, GetClientVersionsResponse, GetEntryData, GetEntryError, GetEntryResponse, GetFeedbackData, GetFeedbackError, GetFeedbackResponse, GetFeedbackScreenshotData, GetFeedbackScreenshotError, GetFeedbackScreenshotResponse, GetLimitsData, GetLimitsError, GetLimitsResponse, GetPushConfigData, GetPushConfigError, GetPushConfigResponse, GetQuestionSeriesData, GetQuestionSeriesError, GetQuestionSeriesResponse, GetRunData, GetRunError, GetRunResponse, GetTopicData, GetTopicError, GetTopicResponse, GetTopicStatsData, GetTopicStatsError, GetTopicStatsResponse, GetTopicTimingData, GetTopicTimingError, GetTopicTimingResponse, HealthData, HealthError, HealthResponse, ListChangesData, ListChangesError, ListChangesResponse, ListEntriesData, ListEntriesError, ListEntriesResponse, ListFeedbackData, ListFeedbackError, ListFeedbackResponse, ListQuestionTypesData, ListQuestionTypesError, ListQuestionTypesResponse, ListRunsData, ListRunsError, ListRunsResponse, ListTopicsData, ListTopicsError, ListTopicsResponse, ListTopicVersionsData, ListTopicVersionsError, ListTopicVersionsResponse, PublishTopicVersionData, PublishTopicVersionError, PublishTopicVersionResponse, RecordRunEventData, RecordRunEventError, RecordRunEventResponse, RegisterApnsDeviceData, RegisterApnsDeviceError, RegisterApnsDeviceResponse, RegisterLiveActivityData, RegisterLiveActivityError, RegisterLiveActivityResponse, SendApnsTestPushData, SendApnsTestPushError, SendApnsTestPushResponse, SendTestPushData, SendTestPushError, SendTestPushResponse, UnarchiveTopicData, UnarchiveTopicError, UnarchiveTopicResponse, UpdateEntryData, UpdateEntryError, UpdateEntryResponse, UpdateFeedbackData, UpdateFeedbackError, UpdateFeedbackResponse, UpdateTopicData, UpdateTopicError, UpdateTopicResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -854,3 +854,112 @@ export const sendApnsTestPushMutation = (options?: Partial<Options<SendApnsTestP
     };
     return mutationOptions;
 };
+
+export const listFeedbackQueryKey = (options?: Options<ListFeedbackData>) => createQueryKey('listFeedback', options);
+
+/**
+ * List Feedback
+ *
+ * TestFlight feedback, newest first. Send the same filters with each cursor.
+ */
+export const listFeedbackOptions = (options?: Options<ListFeedbackData>) => queryOptions<ListFeedbackResponse, ListFeedbackError, ListFeedbackResponse, ReturnType<typeof listFeedbackQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listFeedback({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listFeedbackQueryKey(options)
+});
+
+export const listFeedbackInfiniteQueryKey = (options?: Options<ListFeedbackData>): QueryKey<Options<ListFeedbackData>> => createQueryKey('listFeedback', options, true);
+
+/**
+ * List Feedback
+ *
+ * TestFlight feedback, newest first. Send the same filters with each cursor.
+ */
+export const listFeedbackInfiniteOptions = (options?: Options<ListFeedbackData>) => {
+    const opts = infiniteQueryOptions<ListFeedbackResponse, ListFeedbackError, InfiniteData<ListFeedbackResponse>, QueryKey<Options<ListFeedbackData>>, string | null | Pick<QueryKey<Options<ListFeedbackData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<ListFeedbackData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await listFeedback({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: listFeedbackInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
+
+export const getFeedbackQueryKey = (options: Options<GetFeedbackData>) => createQueryKey('getFeedback', options);
+
+/**
+ * Get Feedback
+ */
+export const getFeedbackOptions = (options: Options<GetFeedbackData>) => queryOptions<GetFeedbackResponse, GetFeedbackError, GetFeedbackResponse, ReturnType<typeof getFeedbackQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getFeedback({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getFeedbackQueryKey(options)
+});
+
+/**
+ * Update Feedback
+ *
+ * Triage: status, note and issue URL (absent = unchanged). Answers the basics and `triage`.
+ */
+export const updateFeedbackMutation = (options?: Partial<Options<UpdateFeedbackData>>): UseMutationOptions<UpdateFeedbackResponse, UpdateFeedbackError, Options<UpdateFeedbackData>> => {
+    const mutationOptions: UseMutationOptions<UpdateFeedbackResponse, UpdateFeedbackError, Options<UpdateFeedbackData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateFeedback({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const getFeedbackScreenshotQueryKey = (options: Options<GetFeedbackScreenshotData>) => createQueryKey('getFeedbackScreenshot', options);
+
+/**
+ * Get Feedback Screenshot
+ *
+ * One screenshot's bytes (stored once, never replaced: cacheable for ever).
+ */
+export const getFeedbackScreenshotOptions = (options: Options<GetFeedbackScreenshotData>) => queryOptions<GetFeedbackScreenshotResponse, GetFeedbackScreenshotError, GetFeedbackScreenshotResponse, ReturnType<typeof getFeedbackScreenshotQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await getFeedbackScreenshot({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: getFeedbackScreenshotQueryKey(options)
+});

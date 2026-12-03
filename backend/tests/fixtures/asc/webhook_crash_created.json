@@ -1,0 +1,18 @@
+{
+  "data": {
+    "type": "betaFeedbackCrashSubmissionCreated",
+    "id": "c0ffee00-0000-4000-8000-000000000002",
+    "version": 1,
+    "attributes": {
+      "timestamp": "2026-12-02T09:15:31.000Z"
+    },
+    "relationships": {
+      "instance": {
+        "data": {
+          "type": "betaFeedbackCrashSubmissions",
+          "id": "AJkNqaay7hv3BBsG5EzEV_g"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "data": {
+    "type": "betaFeedbackCrashSubmissions",
+    "id": "AJkNqaay7hv3BBsG5EzEV_g",
+    "attributes": {
+      "createdDate": "2026-10-21T23:04:56.256Z",
+      "comment": "Crashed while in the background ",
+      "email": "tester@example.com",
+      "deviceModel": "iPhone17_2",
+      "osVersion": "27.2.1",
+      "locale": "en-GB",
+      "timeZone": "Europe/London",
+      "architecture": "arm64e",
+      "connectionType": "WIFI",
+      "pairedAppleWatch": "Apple Watch Series 11",
+      "appUptimeInMilliseconds": 5123456,
+      "diskBytesAvailable": 69222400000,
+      "diskBytesTotal": 511414849536,
+      "batteryPercentage": 30,
+      "screenWidthInPoints": 440,
+      "screenHeightInPoints": 956,
+      "appPlatform": "IOS",
+      "devicePlatform": "IOS",
+      "deviceFamily": "IPHONE",
+      "buildBundleId": "com.bahumia.quickr"
+    },
+    "relationships": {
+      "crashLog": {
+        "links": {
+          "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g/relationships/crashLog",
+          "related": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g/crashLog"
+        }
+      },
+      "build": {
+        "data": {
+          "type": "builds",
+          "id": "805114c2-ebdb-4656-9069-2ba424ae0a94"
+        }
+      },
+      "tester": {
+        "data": {
+          "type": "betaTesters",
+          "id": "5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70"
+        }
+      }
+    },
+    "links": {
+      "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g"
+    }
+  },
+  "included": [
+    {
+      "type": "builds",
+      "id": "805114c2-ebdb-4656-9069-2ba424ae0a94",
+      "attributes": {
+        "version": "20261021.194105"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/builds/805114c2-ebdb-4656-9069-2ba424ae0a94"
+      }
+    },
+    {
+      "type": "betaTesters",
+      "id": "5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70",
+      "attributes": {
+        "firstName": "Test",
+        "lastName": "Tester",
+        "email": "tester+included@example.com"
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "body": {
+    "items": [
+      {
+        "build": null,
+        "comment": null,
+        "crash_log": null,
+        "device": null,
+        "id": "00000000-0000-4000-8000-000000000013",
+        "ingest": null,
+        "kind": "screenshot",
+        "reporter": null,
+        "screenshots": null,
+        "source": "testflight",
+        "source_data": null,
+        "status": "new",
+        "submitted_at": "2026-12-02T09:15:30.250000Z",
+        "summary": "The timer skips a lap",
+        "triage": null
+      },
+      {
+        "build": null,
+        "comment": null,
+        "crash_log": null,
+        "device": null,
+        "id": "00000000-0000-4000-8000-000000000014",
+        "ingest": null,
+        "kind": "crash",
+        "reporter": null,
+        "screenshots": null,
+        "source": "testflight",
+        "source_data": null,
+        "status": "new",
+        "submitted_at": "2026-10-21T23:04:56.256000Z",
+        "summary": "Crashed while in the background",
+        "triage": null
+      }
+    ],
+    "next_cursor": null
+  },
+  "operation_id": "listFeedback",
+  "request": {
+    "body": null,
+    "method": "GET",
+    "path": "/api/v1/feedback"
+  },
+  "status": 200
+}

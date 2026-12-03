@@ -4,7 +4,8 @@ import QuickrUI
 import SwiftUI
 
 /// App settings (`/settings`): the server and switching it, the Cloudflare Access token, reminders,
-/// offline and sync, resetting this iPhone's copy, and about with the licences (`Settings/App`).
+/// offline and sync, resetting this iPhone's copy, feedback from every source (`Settings/Feedback`), and
+/// about with the licences (`Settings/App`).
 struct SettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var permission = NotificationPermission()
@@ -31,6 +32,12 @@ struct SettingsView: View {
             }
             AppSyncSection()
             if let reset { ResetSection(flow: reset) }
+            if let session = environment.session, session.feedback != nil {
+                Section("Feedback") {
+                    NavigationLink("Feedback") { FeedbackListView(session: session) }
+                        .accessibilityIdentifier("settings.feedback")
+                }
+            }
             AppAboutSection()
         }
         .listStyle(.insetGrouped)

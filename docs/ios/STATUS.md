@@ -412,13 +412,19 @@ in `docs/specs/`.
       (`docs/specs/client-versions.md`; spec review #80). TestFlight
       20261028.170408 listed (#95).
 - [ ] Timers device validation (timers-plan.md §13.5) on the phone.
-- [~] **trackR rename, themes and app icons, v0.4.5** (#339; `feat/trackr`,
+- [x] **trackR rename, themes and app icons, v0.4.5** (#339; `feat/trackr`,
       WPs #358 #359 #360 #362 #364 #365 #366 #367 #368 #370 #371): the
       visible name is trackR (machine ids stay `quickr`); Settings ▸ Appearance
       has a theme picker (19 themes, Cobalt default) and an app icon picker (8
       icons, Tally default); widgets and Live Activities follow the theme
       (`docs/specs/themes.md`). Device checks:
       [docs/trackr/device-checklist.md](../trackr/device-checklist.md).
+- [~] **Feedback inbox (TestFlight), v0.4.6** (#377; `feat/feedback`, PRs
+      #380 #381 #383 #382 #384): TestFlight screenshots, comments and crash
+      reports reach Postgres through an App Store Connect webhook plus a
+      reconcile poll, multi-source by design (`source`, `source_data`), exposed
+      on REST, MCP, the PWA and iOS (Settings ▸ Feedback) with triage
+      (`docs/specs/feedback.md`, `docs/hosting/testflight-feedback.md`).
 
 ## Log
 

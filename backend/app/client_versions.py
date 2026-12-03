@@ -194,7 +194,10 @@ class ClientVersionMiddleware:
     def __init__(self, app: ASGIApp, prefix: str = "/api/v1") -> None:
         self.app = app
         self.prefix = prefix
-        self.exempt = frozenset({f"{prefix}/health", f"{prefix}/client-versions"})
+        # The App Store Connect webhook is Apple, not a client (docs/specs/feedback.md §5).
+        self.exempt = frozenset(
+            {f"{prefix}/health", f"{prefix}/client-versions", f"{prefix}/webhooks/app-store-connect"}
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if (

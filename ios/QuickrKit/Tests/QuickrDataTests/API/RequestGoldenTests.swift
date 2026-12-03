@@ -29,6 +29,8 @@ import Testing
     static let runId = UUID(uuidString: "55555555-5555-4555-8555-000000000001")!
     static let eventIds = (1...10).map { String(format: "66666666-6666-4666-8666-%012d", $0) }
     static let device = RunEventInDTO.Device(apnsToken: apnsToken, liveActivity: false)
+    /// A feedback row the pytest replay inserts (feedback.md §12.4).
+    static let feedbackId = UUID(uuidString: "00000000-0000-4000-8000-0000000000f1")!
 
     static let directory = Fixtures.root.appendingPathComponent("requests", isDirectory: true)
 
@@ -322,6 +324,10 @@ import Testing
         },
         Case(name: "deleteLiveActivity") { client in
             _ = try await client.deleteLiveActivity(LiveActivityRefDTO(token: liveActivityToken))
+        },
+        // Feedback: the detail screen's status change, one PATCH `{status}` (feedback.md §12.3).
+        Case(name: "updateFeedback") { client in
+            _ = try await client.updateFeedback(id: feedbackId, FeedbackUpdateDTO(status: .triaged))
         },
     ]
 
