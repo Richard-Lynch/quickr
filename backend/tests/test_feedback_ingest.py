@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import itertools
+import logging
 from typing import Any
 
 import httpx
@@ -398,6 +399,10 @@ async def test_include_rejected_sets_the_flag(db: AsyncSession, fake_asc: AscOn)
     await run(fake_asc, "crash", CID, resource={"data": listed["data"][0], "included": listed["included"]})
     assert (await run(fake_asc, "crash", CID)).state == FeedbackIngestState.complete
     assert "include" not in fake.api_requests(f"/betaFeedbackCrashSubmissions/{CID}")[-1].url.params
+    # The retry's answer had no build or tester: the stored ones (and raw's) are kept.
+    r = await row(db, CID)
+    assert (r.tester_first_name, r.tester_last_name, r.build_number) == ("Test", "Tester", "20261021.194105")
+    assert [i["type"] for i in r.raw["included"]] == ["builds", "betaTesters"]
 
 
 async def test_concurrent_ingest_stores_one_row(db: AsyncSession, fake_asc: AscOn) -> None:
@@ -479,3 +484,14 @@ async def test_cdn_gets_no_authorization(fake_asc: AscOn) -> None:
     assert result.data == png_bytes()
     assert all("authorization" not in r.headers for r in fake_asc.fake.cdn_requests())
     await client.aclose()
+
+
+async def test_signed_urls_never_reach_the_logs(db: AsyncSession, fake_asc: AscOn, caplog: Any) -> None:
+    caplog.set_level(logging.DEBUG)
+    url = f"{CDN}/signed.png?Expires=1&Signature=SECRETSIG&p_sig=OTHER"
+    fake_asc.fake.add(submission("screenshot", "ASigned", "2026-12-01T00:00:00Z", images=[url]))
+    fake_asc.fake.fail(lambda r: r.url.path == "/signed.png", 500)
+    await run(fake_asc, "screenshot", "ASigned")
+    assert "signed.png" in caplog.text  # httpx logged the request...
+    assert "SECRETSIG" not in caplog.text  # ...without its signature
+    assert "OTHER" not in caplog.text

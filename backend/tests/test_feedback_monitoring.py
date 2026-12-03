@@ -304,3 +304,27 @@ def test_good_key_inline_and_file(tmp_path: Path) -> None:
     config = asc.load_config(Settings(**common, asc_key_p8_file=str(path), asc_webhook_secret="s"))
     assert config is not None
     assert config.webhook_enabled
+
+
+async def test_a_delivery_during_the_store_is_not_a_miss(
+    db: AsyncSession, fake_asc: AscOn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The webhook doesn't take the ingest lock: its event can commit after reconcile checked for
+    one. The count at the end of the run sees it."""
+    from app.services.feedback import ingest as ingest_module
+
+    reconciler = Reconciler(fake_asc.client)
+    await run(reconciler)
+    await after_backfill()
+    checked = ingest_module._is_missed
+
+    async def then_delivered(session: AsyncSession, asc_id: str, submitted_at: datetime) -> bool:
+        missed = await checked(session, asc_id, submitted_at)
+        await announce(asc_id, "late-event")
+        return missed
+
+    monkeypatch.setattr(ingest_module, "_is_missed", then_delivered)
+    fake_asc.fake.list_of(CRASHES, crashes(("R1", ago(minutes=30))))
+    result = await run(reconciler)
+    assert (result.found, result.missed, result.streak) == (1, 0, 0)
+    assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.asc_id == "R1")) is False

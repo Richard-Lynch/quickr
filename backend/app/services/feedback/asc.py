@@ -12,6 +12,7 @@ Nothing here logs the JWT, the key or a signed image URL (only its host).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -54,6 +55,28 @@ INCLUDE_PARAMS = {
     "fields[betaTesters]": "firstName,lastName,email",
     "include": "build,tester",
 }
+
+
+_URL_QUERY = re.compile(r"(https?://[^\s?#\"']+)\?[^\s\"']*")
+
+
+def redact_queries(text: str) -> str:
+    """``text`` with every URL's query string removed (a CDN URL's query is its signature)."""
+    return _URL_QUERY.sub(r"\1?<redacted>", text)
+
+
+class RedactSignedUrls(logging.Filter):
+    """Redacts query strings from httpx's ``HTTP Request: GET <url> ...`` lines, so a signed
+    screenshot URL never reaches the logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        if "?" in message and "apple.com" in message:
+            record.msg, record.args = redact_queries(message), None
+        return True
+
+
+logging.getLogger("httpx").addFilter(RedactSignedUrls())
 
 
 # --- errors (§3.4) ------------------------------------------------------------------------

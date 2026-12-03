@@ -231,6 +231,12 @@ class Submission:
     shots: list[Shot]
     build_id: str | None
     raw: dict[str, Any]
+    # False for a GET by id without include (§3.2): the build and tester columns are unknown.
+    has_included: bool = True
+
+
+# Columns that come from the included build and tester.
+_INCLUDED_COLUMNS = ("tester_first_name", "tester_last_name", "build_number")
 
 
 def _parse_date(value: object) -> datetime | None:
@@ -299,7 +305,13 @@ def map_submission(kind: Kind, doc: dict[str, Any]) -> Submission:
             if isinstance(item, dict) and "url" in item:
                 item["url"] = redact_url(item["url"])
     raw = _clean({"data": data, "included": [x for x in (build, tester) if x is not None]})
-    return Submission(columns=columns, shots=shots, build_id=build_ref[1] if build_ref else None, raw=raw)
+    return Submission(
+        columns=columns,
+        shots=shots,
+        build_id=build_ref[1] if build_ref else None,
+        raw=raw,
+        has_included="included" in doc,
+    )
 
 
 # --- the pipeline (§4.1) ----------------------------------------------------------------------
@@ -655,16 +667,16 @@ async def _update(
     error_text: str | None,
     attempts: int,
 ) -> None:
+    columns = dict(sub.columns)
+    if not sub.has_included:  # fetched without include: keep the stored build, tester and raw
+        for name in _INCLUDED_COLUMNS:
+            columns.pop(name, None)
+    else:
+        columns["raw"] = sub.raw
     await db.execute(
         update(Feedback)
         .where(Feedback.id == existing.id)
-        .values(
-            raw=sub.raw,
-            ingest_state=state,
-            ingest_error=error_text,
-            ingest_attempts=attempts,
-            **sub.columns,
-        )
+        .values(ingest_state=state, ingest_error=error_text, ingest_attempts=attempts, **columns)
     )
     for index, result in shots.items():
         if result.error == "download_failed":

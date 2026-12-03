@@ -115,6 +115,7 @@ async def test_bad_next_link_ends_the_listing(db: AsyncSession, fake_asc: AscOn,
     result = await Reconciler(fake_asc.client).run()
     assert result is not None
     assert result.ingested == 1
+    assert not result.success  # the listing was cut short
     assert not [r for r in fake_asc.fake.requests if r.url.host == "evil.example.net"]
     assert "error=bad_next_link" in caplog.text
     assert await monitoring.get_setting(db, monitoring.LAST_FULL_SWEEP_AT) is None

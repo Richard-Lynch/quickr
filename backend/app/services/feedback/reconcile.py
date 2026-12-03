@@ -60,6 +60,10 @@ REQUEST_MIN_INTERVAL_SECONDS = 60.0
 KINDS: tuple[Kind, ...] = ("screenshot", "crash")
 
 
+class ListingCut(Exception):
+    """A list page's ``links.next`` isn't on Apple's API host: the listing ends, the run fails."""
+
+
 @dataclass(slots=True)
 class RunResult:
     full_sweep: bool = False
@@ -147,6 +151,8 @@ class Reconciler:
             emit(logging.WARNING, "feedback.rate_limited", remaining=exc.remaining)
         except AscAuthError as exc:
             await monitoring.auth_failed(exc.status)
+        except ListingCut:
+            pass  # logged as feedback.fetch_failed error=bad_next_link
         except AscError as exc:  # a list page failed
             await monitoring.fetch_failed(
                 asc_id=None, kind=None, stage="list", http_status=exc.status, error=str(exc)
@@ -181,8 +187,9 @@ class Reconciler:
     async def _list(
         self, kind: Kind, started_at: datetime, result: RunResult, attempted: set[str], backfill_done: bool
     ) -> bool:
-        """List ``kind`` newest first and ingest what's missing. True when the listing ended
-        normally (its last page, or the incremental stop); False when capped or cut short."""
+        """List ``kind`` newest first and ingest what's missing. True when it walked every page
+        (or hit the page cap); False after the incremental stop. Raises :class:`ListingCut` on a
+        ``links.next`` outside Apple's API (already logged): the run fails."""
         next_url: str | None = None
         for _page in range(MAX_PAGES):
             doc = await self.client.list_page(kind, next_url)
@@ -226,7 +233,7 @@ class Reconciler:
                 attempted.add(asc_id)
                 await self._ingest(kind, asc_id, {"data": item, "included": included}, result)
             if stop and not result.full_sweep:
-                return True
+                return False
             link = (doc.get("links") or {}).get("next") if isinstance(doc.get("links"), dict) else None
             if not link:
                 return True
@@ -234,10 +241,11 @@ class Reconciler:
                 await monitoring.fetch_failed(
                     asc_id=None, kind=kind, stage="list", http_status=None, error="bad_next_link"
                 )
-                return False
+                raise ListingCut(kind)
             next_url = link
+        # A deliberate limit (§6.2): the history past it isn't imported, and the sweep still counts.
         emit(logging.WARNING, "feedback.reconcile_capped", kind=kind, pages=MAX_PAGES)
-        return False
+        return True
 
     async def _ingest(
         self, kind: Kind, asc_id: str, resource: dict[str, Any] | None, result: RunResult
@@ -292,6 +300,16 @@ class Reconciler:
                         db, monitoring.BACKFILL_COMPLETED_AT, started_at.isoformat(), only_if_missing=True
                     )
                     self.swept_since_start = True
+                # A delivery that arrived while reconcile was storing the item (after its check)
+                # still counts as delivered: the webhook doesn't take the ingest lock.
+                announced = select(FeedbackWebhookEvent.event_id).where(
+                    FeedbackWebhookEvent.asc_id == Feedback.asc_id
+                )
+                await db.execute(
+                    update(Feedback)
+                    .where(Feedback.missed_delivery, Feedback.missed_counted_at.is_(None), announced.exists())
+                    .values(missed_delivery=False, updated_at=Feedback.updated_at)
+                )
                 missed = (
                     await db.scalars(
                         update(Feedback)
