@@ -35,6 +35,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -42,7 +43,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import LiveActivityToken
+from app.models import Feedback, FeedbackKind, FeedbackSourceName, LiveActivityToken
 from app.schemas.api import (
     ApnsDeviceIn,
     ApnsDeviceRef,
@@ -58,6 +59,7 @@ from app.schemas.api import (
     VersionCreate,
     VersionDraft,
 )
+from app.schemas.feedback import FeedbackUpdate
 from tests.fake_apns import FakeApns
 from tests.vectors import FIXTURES_DIR, dump_json
 
@@ -69,6 +71,7 @@ SERVER_ID = "11111111-1111-4111-8111-111111111111"
 EPOCH = "22222222-2222-4222-8222-222222222222"
 TOPIC_ID = "33333333-3333-4333-8333-333333333333"
 ENTRY_1 = "44444444-4444-4444-8444-000000000001"
+FEEDBACK_ID = "00000000-0000-4000-8000-0000000000f1"
 # X-QuickR-Client's placeholders (docs/specs/client-versions.md §6): the level replayed is this
 # commit's api_level, or QUICKR_REPLAY_CLIENT_LEVEL (a listed client's level, compat/).
 LEVEL_PLACEHOLDER = "<level>"
@@ -103,6 +106,7 @@ REQUEST_MODELS: dict[str, type[BaseModel]] = {
     "recordRunEvent": RunEventIn,
     "registerLiveActivity": LiveActivityIn,
     "deleteLiveActivity": LiveActivityRef,
+    "updateFeedback": FeedbackUpdate,
 }
 
 # The status each golden gets from a server in the state its setup builds.
@@ -149,6 +153,7 @@ EXPECTED: dict[str, int] = {
     "registerLiveActivity.start": 201,
     "registerLiveActivity.update": 201,  # for the open run
     "deleteLiveActivity": 204,
+    "updateFeedback": 200,  # the detail screen's status change (feedback.md §12.4)
 }
 
 
@@ -184,7 +189,7 @@ def test_goldens_exist_and_have_expectations() -> None:
 
 
 # Mutations the Swift client doesn't send yet. Each one says when it will.
-NO_GOLDEN_YET: dict[str, str] = {"updateFeedback": "the iOS WP adds it (feedback.md §12.4)"}
+NO_GOLDEN_YET: dict[str, str] = {}
 
 
 def test_every_mutation_has_a_golden() -> None:
@@ -309,6 +314,22 @@ async def live_activity(client: httpx.AsyncClient) -> None:
     await ok(client, "registerLiveActivity.start", 201)
 
 
+async def feedback(client: httpx.AsyncClient) -> None:
+    """A feedback row with the golden's id: inserted directly (no ingest), as nothing else writes one."""
+    async with get_sessionmaker()() as db:
+        db.add(
+            Feedback(
+                id=UUID(FEEDBACK_ID),
+                source=FeedbackSourceName.testflight,
+                source_id="golden-feedback",
+                kind=FeedbackKind.screenshot,
+                submitted_at=datetime(2026, 12, 2, 9, 15, tzinfo=UTC),
+                source_data={},
+            )
+        )
+        await db.commit()
+
+
 # By golden name, else by operation.
 SETUP: dict[str, Setup] = {
     **{name: run_until(name) for name, _ in RUN_TAPS},
@@ -335,6 +356,7 @@ SETUP: dict[str, Setup] = {
     "registerLiveActivity.start": nothing,
     "registerLiveActivity.update": run_until("recordRunEvent.next"),  # an open run
     "deleteLiveActivity": live_activity,
+    "updateFeedback": feedback,
 }
 
 
@@ -427,6 +449,10 @@ async def test_golden_replays(name: str, replay: tuple[httpx.AsyncClient, Substi
         icon = {"kind": "emoji", "value": "🚬"}
         assert r.json()["appearance"] == {"color": "amber", "icon": icon, "tags": ["Habit", "Health"]}, r.text
     # end T2-M3
+    if name == "updateFeedback":  # only the status changed; triage stays empty
+        assert r.json()["status"] == "triaged", r.text
+        assert r.json()["triage"]["note"] is None, r.text
+        assert r.json()["triage"]["issue_url"] is None, r.text
     if name == "registerLiveActivity.update":  # kept: its run is open
         async with get_sessionmaker()() as db:
             kinds = (await db.execute(select(LiveActivityToken.kind))).scalars().all()

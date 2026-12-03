@@ -91,6 +91,8 @@ public final class AppSession {
     public private(set) var scheduler: OutboxFlushScheduler?
     /// The bound store's stats and series (STATS): fetched online, cached in that store.
     public private(set) var stats: StatsLoader?
+    /// Feedback from every source (feedback.md §12.2): online only, with the bound server's sender.
+    public private(set) var feedback: FeedbackService?
     public private(set) var syncStatus: SyncStatus
 
     @ObservationIgnored private let bridge: OutboxFlushBridge
@@ -385,6 +387,7 @@ public final class AppSession {
         outbox = nil
         scheduler = nil
         stats = nil
+        feedback = nil
         binding = nil
     }
 
@@ -582,6 +585,9 @@ public final class AppSession {
             stats = StatsLoader(
                 store: store, client: sender, requestSync: { _ = await coordinator.sync(reason: .requested) },
                 now: { [wall = configuration.wallClock] in wall.now() })
+            feedback = FeedbackService(
+                client: sender, identity: { try? await store.requestContext().identity },
+                requestSync: { _ = await coordinator.sync(reason: .requested) })
             self.scheduler = scheduler
             binding = next
             phase = .ready
@@ -607,6 +613,7 @@ public final class AppSession {
         outbox = nil
         scheduler = nil
         stats = nil
+        feedback = nil
         binding = nil
         self.phase = phase
     }

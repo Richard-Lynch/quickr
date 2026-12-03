@@ -458,7 +458,7 @@ private struct CaughtUp: View {
     }
 }
 
-private struct EmptyStateView<Action: View>: View {
+struct EmptyStateView<Action: View>: View {
     let icon: QIcon
     let title: String
     let message: String
