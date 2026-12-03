@@ -271,7 +271,11 @@ class FakeAsc:
             return httpx.Response(200, json={"data": self.webhooks})
         if request.method == "POST" and path == "webhooks":
             attrs = {k: v for k, v in body["data"]["attributes"].items() if k != "secret"}
-            hook = {"type": "webhooks", "id": f"wh{len(self.webhooks) + 1}", "attributes": attrs}
+            hook: dict[str, Any] = {
+                "type": "webhooks",
+                "id": f"wh{len(self.webhooks) + 1}",
+                "attributes": attrs,
+            }
             self.webhooks.append(hook)
             return httpx.Response(201, json={"data": hook})
         if request.method == "PATCH" and len(parts) == 3 and parts[1] == "webhooks":
