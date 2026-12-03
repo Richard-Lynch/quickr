@@ -169,19 +169,19 @@ _METRICS = (
     _Metric(
         "quickr_feedback_reconcile_last_run_timestamp_seconds",
         "gauge",
-        "When the last reconcile run ended; 0 before the first.",
+        "When the last reconcile run ended (0: never).",
     ),
     _Metric(
         "quickr_feedback_reconcile_last_run_success",
         "gauge",
-        "1 if the last reconcile run completed, 0 if it failed or stopped.",
+        "1 if the last reconcile run completed, else 0.",
     ),
     _Metric("quickr_feedback_reconcile_last_run_found", "gauge", "New feedback rows the last run stored."),
     _Metric("quickr_feedback_reconcile_last_run_missed", "gauge", "Missed deliveries the last run counted."),
     _Metric(
         "quickr_feedback_reconcile_missed_consecutive_runs",
         "gauge",
-        "Consecutive completed reconcile runs that each counted a missed delivery.",
+        "Consecutive completed runs that each counted a miss.",
     ),
     _Metric("quickr_feedback_missed_items_total", "counter", "Missed webhook deliveries ever counted."),
     _Metric("quickr_feedback_fetch_failures_total", "counter", "feedback.fetch_failed events ever."),
