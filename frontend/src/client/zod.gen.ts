@@ -380,6 +380,32 @@ export const zFeedbackDevice = z.object({
 });
 
 /**
+ * FeedbackIngest
+ */
+export const zFeedbackIngest = z.object({
+    source_id: z.string(),
+    received_at: z.iso.datetime({ offset: true }),
+    ingest_state: z.enum([
+        'complete',
+        'partial',
+        'failed'
+    ]),
+    ingest_error: z.string().nullable(),
+    webhook_event_id: z.string().nullable()
+});
+
+/**
+ * FeedbackReporter
+ *
+ * Who sent it (TestFlight: the tester).
+ */
+export const zFeedbackReporter = z.object({
+    email: z.string().nullable(),
+    first_name: z.string().nullable(),
+    last_name: z.string().nullable()
+});
+
+/**
  * FeedbackScreenshot
  */
 export const zFeedbackScreenshot = z.object({
@@ -398,30 +424,6 @@ export const zFeedbackScreenshot = z.object({
 });
 
 /**
- * FeedbackSource
- */
-export const zFeedbackSource = z.object({
-    asc_id: z.string(),
-    received_at: z.iso.datetime({ offset: true }),
-    ingest_state: z.enum([
-        'complete',
-        'partial',
-        'failed'
-    ]),
-    ingest_error: z.string().nullable(),
-    webhook_event_id: z.string().nullable()
-});
-
-/**
- * FeedbackTester
- */
-export const zFeedbackTester = z.object({
-    email: z.string().nullable(),
-    first_name: z.string().nullable(),
-    last_name: z.string().nullable()
-});
-
-/**
  * FeedbackTriage
  */
 export const zFeedbackTriage = z.object({
@@ -437,6 +439,7 @@ export const zFeedbackTriage = z.object({
  */
 export const zFeedbackOut = z.object({
     id: z.uuid(),
+    source: z.literal('testflight'),
     kind: z.enum(['screenshot', 'crash']),
     submitted_at: z.iso.datetime({ offset: true }),
     status: z.enum([
@@ -449,12 +452,12 @@ export const zFeedbackOut = z.object({
     comment: zFeedbackComment.nullable(),
     device: zFeedbackDevice.nullable(),
     build: zFeedbackBuild.nullable(),
-    tester: zFeedbackTester.nullable(),
+    reporter: zFeedbackReporter.nullable(),
     triage: zFeedbackTriage.nullable(),
     screenshots: z.array(zFeedbackScreenshot).nullable(),
     crash_log: zFeedbackCrashLog.nullable(),
-    source: zFeedbackSource.nullable(),
-    raw: z.record(z.string(), z.unknown()).nullable()
+    ingest: zFeedbackIngest.nullable(),
+    source_data: z.record(z.string(), z.unknown()).nullable()
 });
 
 /**
@@ -2248,12 +2251,12 @@ export const zListFeedbackQuery = z.object({
         'comment',
         'device',
         'build',
-        'tester',
+        'reporter',
         'triage',
         'screenshots',
         'crash_log',
-        'source',
-        'raw',
+        'ingest',
+        'source_data',
         'all'
     ])).nullish(),
     status: z.array(z.enum([
@@ -2262,6 +2265,7 @@ export const zListFeedbackQuery = z.object({
         'done',
         'wontfix'
     ])).nullish(),
+    source: z.literal('testflight').nullish(),
     kind: z.enum(['screenshot', 'crash']).nullish(),
     build: z.string().max(64).nullish(),
     since: z.iso.datetime({ offset: true }).nullish(),
@@ -2283,12 +2287,12 @@ export const zGetFeedbackQuery = z.object({
         'comment',
         'device',
         'build',
-        'tester',
+        'reporter',
         'triage',
         'screenshots',
         'crash_log',
-        'source',
-        'raw',
+        'ingest',
+        'source_data',
         'all'
     ])).nullish()
 });

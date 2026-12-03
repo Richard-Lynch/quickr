@@ -33,8 +33,19 @@
           "time_zone": "Europe/London"
         },
         "id": "00000000-0000-4000-8000-000000000013",
+        "ingest": {
+          "ingest_error": "screenshot 1",
+          "ingest_state": "partial",
+          "received_at": "2026-06-01T12:00:00.123456Z",
+          "source_id": "AD8JvKbr0BK0Cj9OnM6WO6I",
+          "webhook_event_id": null
+        },
         "kind": "screenshot",
-        "raw": null,
+        "reporter": {
+          "email": "tester@example.com",
+          "first_name": "Test",
+          "last_name": "Tester"
+        },
         "screenshots": [
           {
             "available": true,
@@ -57,21 +68,11 @@
             "width": 1320
           }
         ],
-        "source": {
-          "asc_id": "AD8JvKbr0BK0Cj9OnM6WO6I",
-          "ingest_error": "screenshot 1",
-          "ingest_state": "partial",
-          "received_at": "2026-06-01T12:00:00.123456Z",
-          "webhook_event_id": null
-        },
+        "source": "testflight",
+        "source_data": null,
         "status": "new",
         "submitted_at": "2026-12-02T09:15:30.250000Z",
         "summary": "The timer skips a lap",
-        "tester": {
-          "email": "tester@example.com",
-          "first_name": "Test",
-          "last_name": "Tester"
-        },
         "triage": {
           "issue_url": null,
           "note": null,
@@ -110,24 +111,25 @@
           "time_zone": "Europe/London"
         },
         "id": "00000000-0000-4000-8000-000000000014",
-        "kind": "crash",
-        "raw": null,
-        "screenshots": [],
-        "source": {
-          "asc_id": "AJkNqaay7hv3BBsG5EzEV_g",
+        "ingest": {
           "ingest_error": null,
           "ingest_state": "complete",
           "received_at": "2026-06-01T12:00:00.123456Z",
+          "source_id": "AJkNqaay7hv3BBsG5EzEV_g",
           "webhook_event_id": null
         },
-        "status": "new",
-        "submitted_at": "2026-10-21T23:04:56.256000Z",
-        "summary": "Crashed while in the background",
-        "tester": {
+        "kind": "crash",
+        "reporter": {
           "email": "tester@example.com",
           "first_name": "Test",
           "last_name": "Tester"
         },
+        "screenshots": [],
+        "source": "testflight",
+        "source_data": null,
+        "status": "new",
+        "submitted_at": "2026-10-21T23:04:56.256000Z",
+        "summary": "Crashed while in the background",
         "triage": {
           "issue_url": null,
           "note": null,

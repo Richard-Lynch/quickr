@@ -83,11 +83,11 @@ RECORD_PATHS = frozenset(
         ("body", "last_entry"),
         ("body", "items", "*", "last_entry"),
         ("body", "items", "*", "topic", "last_entry"),
-        # Feedback (feedback.md §9.7): triage's updated_at, source's received_at.
+        # Feedback (feedback.md §9.7): triage's updated_at, ingest's received_at.
         ("body", "triage"),
-        ("body", "source"),
+        ("body", "ingest"),
         ("body", "items", "*", "triage"),
-        ("body", "items", "*", "source"),
+        ("body", "items", "*", "ingest"),
     }
 )
 FIXED_PUBLIC_KEY = "B" + "A" * 86
@@ -516,7 +516,12 @@ async def feedback(on: AscOn, rec: Recorder) -> None:
     )
     await rec("getFeedback", "GET", f"/feedback/{shot_id}", status=200, params={"include": "all"})
     await rec(
-        "getFeedback", "GET", f"/feedback/{crash_id}", status=200, variant="raw", params={"include": "raw"}
+        "getFeedback",
+        "GET",
+        f"/feedback/{crash_id}",
+        status=200,
+        variant="source_data",
+        params={"include": "source_data"},
     )
     await rec(
         "getFeedback",

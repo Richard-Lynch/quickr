@@ -5,9 +5,38 @@
     "crash_log": null,
     "device": null,
     "id": "00000000-0000-4000-8000-000000000014",
+    "ingest": null,
     "kind": "crash",
-    "raw": {
-      "data": {
+    "reporter": null,
+    "screenshots": null,
+    "source": "testflight",
+    "source_data": {
+      "asc_build_id": "00000000-0000-4000-8000-000000000016",
+      "included": [
+        {
+          "attributes": {
+            "version": "20261021.194105"
+          },
+          "id": "00000000-0000-4000-8000-000000000016",
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/builds/00000000-0000-4000-8000-000000000016"
+          },
+          "type": "builds"
+        },
+        {
+          "attributes": {
+            "email": "tester+included@example.com",
+            "firstName": "Test",
+            "lastName": "Tester"
+          },
+          "id": "00000000-0000-4000-8000-000000000017",
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/00000000-0000-4000-8000-000000000017"
+          },
+          "type": "betaTesters"
+        }
+      ],
+      "resource": {
         "attributes": {
           "appPlatform": "IOS",
           "appUptimeInMilliseconds": 5123456,
@@ -55,45 +84,18 @@
           }
         },
         "type": "betaFeedbackCrashSubmissions"
-      },
-      "included": [
-        {
-          "attributes": {
-            "version": "20261021.194105"
-          },
-          "id": "00000000-0000-4000-8000-000000000016",
-          "links": {
-            "self": "https://api.appstoreconnect.apple.com/v1/builds/00000000-0000-4000-8000-000000000016"
-          },
-          "type": "builds"
-        },
-        {
-          "attributes": {
-            "email": "tester+included@example.com",
-            "firstName": "Test",
-            "lastName": "Tester"
-          },
-          "id": "00000000-0000-4000-8000-000000000017",
-          "links": {
-            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/00000000-0000-4000-8000-000000000017"
-          },
-          "type": "betaTesters"
-        }
-      ]
+      }
     },
-    "screenshots": null,
-    "source": null,
     "status": "new",
     "submitted_at": "2026-10-21T23:04:56.256000Z",
     "summary": "Crashed while in the background",
-    "tester": null,
     "triage": null
   },
   "operation_id": "getFeedback",
   "request": {
     "body": null,
     "method": "GET",
-    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000014?include=raw"
+    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000014?include=source_data"
   },
   "status": 200
 }
