@@ -2,6 +2,8 @@
 
 **Status:** accepted for implementation (revision 1, 2026-12-03). **Issue:** #377 (design, research answers and the owner's decisions). **Applies to:** the backend (tables, App Store Connect client, webhook, reconcile job, REST, MCP), the PWA, the iOS app, and IaaC (Cloudflare Access, secrets, webhook registration, alerts). **API:** additive, **no `api_level` bump** ([client-versions.md](client-versions.md) §2). **Branch:** `feat/feedback`; one WP branch `feedback/<wp>` each (§15).
 
+**App Store Connect access:** the existing Team key and app are documented in the `app-store-connect` skill (`.claude/skills/app-store-connect/SKILL.md`, branch `chore/asc-key-skill`): key `269M6QBDLK` (role **Admin**), issuer `d667922c-512c-42aa-92ff-ea48737b9153`, app id `6825448752` ("trackR App", bundle `com.bahumia.quickr`), 1Password item `service/quickr/asc-api-key` in `Ansible-Homelab-Secrets`. Ad-hoc scripts against it MUST use `uv run --no-project --with …`: `uv run --with …` inside `backend/` re-syncs and strips `backend/.venv`.
+
 **Normative language.** **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow RFC 2119. **[be]**, **[pwa]**, **[ios]** and **[iaac]** mark who implements a rule.
 
 ## Purpose
@@ -34,7 +36,7 @@ The webhook only says "submission X was created"; the backend always fetches the
 
 ## 2. Data model [be]
 
-One Alembic migration, `backend/alembic/versions/20261203_a8b5c1d6e437_feedback.py`, `revision = "a8b5c1d6e437"`, `down_revision = "f7a4b0c5d326"` (topic appearance, the current head). It creates three tables and three native enums, and its downgrade drops them. ORM models go in `backend/app/models.py`; `test_migrations` (models match migrations) MUST pass.
+One Alembic migration, `backend/alembic/versions/20261203_a8b5c1d6e437_feedback.py`, `revision = "a8b5c1d6e437"`, `down_revision = "f7a4b0c5d326"` (topic appearance, the current head). It creates four tables (§2.1–§2.4) and three native enums, and its downgrade drops them. ORM models go in `backend/app/models.py`; `test_migrations` (models match migrations) MUST pass.
 
 ### 2.1 `feedback`: one row per Apple submission
 
@@ -53,6 +55,8 @@ One Alembic migration, `backend/alembic/versions/20261203_a8b5c1d6e437_feedback.
 | `submitted_at` | `timestamptz NOT NULL` | `createdDate` |
 | `received_at` | `timestamptz NOT NULL` | server default `now()` |
 | `raw` | `jsonb NOT NULL` | §4.2: Apple's resource and the included build and tester, as received, with the signed screenshot URLs redacted |
+| `missed_delivery` | `boolean NOT NULL` | default false; §6.3: reconcile stored it and the webhook never announced it |
+| `missed_counted_at` | `timestamptz NULL` | §6.3: when a completed run counted that miss; null until then |
 | `webhook_event_id` | `text NULL` | the Apple event id of the delivery that first announced it; null when reconcile found it first |
 | `ingest_state` | enum `feedback_ingest_state` (`complete`, `partial`, `failed`) | `NOT NULL`, default `complete`; §4.4 |
 | `ingest_attempts` | `integer NOT NULL` | default 1 |
@@ -88,6 +92,17 @@ Indexes: `ix_feedback_submitted` on `(submitted_at, id)` (the list order, scanne
 | `fetched_at` | `timestamptz NOT NULL` | default `now()` |
 
 Only `kind = crash` rows have one. Apple keeps crash logs for **120 days**, so they MUST be fetched at ingest (§4.1).
+
+### 2.4 `feedback_webhook_events`: what the webhook announced
+
+| column | type | notes |
+| --- | --- | --- |
+| `event_id` | `text` PK | Apple's event id (`data.id`); a redelivery repeats it |
+| `asc_id` | `text NOT NULL` | the announced submission |
+| `event_type` | `text NOT NULL` | `data.type` |
+| `received_at` | `timestamptz NOT NULL` | default `now()` |
+
+Index `ix_feedback_webhook_events_asc_id` on `asc_id`. One row per signed submission event (pings and ignored types are not stored), inserted `ON CONFLICT (event_id) DO NOTHING` by the webhook before it answers (§5.1 step 6). It is the record of which submissions the webhook delivered, whatever then happened to their ingest, and it is how reconcile tells a **missed delivery** from a failed fetch (§6.3).
 
 **Retention:** unlimited. trackR never deletes anything at Apple (Apple itself drops crash logs after 120 days and drops a tester's feedback when the tester is deleted; our copy stays). Feedback is not part of the change feed (`change_log`) and is never synced into the iOS store.
 
@@ -128,7 +143,9 @@ Marketing versions are cached in-process by build id (a dict, no expiry: a build
 
 The image `url` is a signed CDN URL. It is fetched with a **separate** client that MUST NOT send the `Authorization` header (the JWT must never reach the CDN) and streams with the size cap: the download stops at `MAX_SCREENSHOT_BYTES + 1` bytes and records `too_large`.
 
-**Destination checks (SSRF):** the URL and every redirect target MUST be `https`, without userinfo, on port 443, and every address its host resolves to MUST be global (`ipaddress.ip_address(a).is_global`; no private, loopback, link-local or reserved address). The connection MUST go to an address that was checked (no second DNS lookup, so DNS rebinding can't swap in a private address): resolve once, check, then request `https://<checked IP literal>/<path>?<query>` with the header `Host: <host>` and the httpx request extension `sni_hostname=<host>`, which makes TLS send SNI for, and verify the certificate against, the original host name. Redirects are followed by hand, at most 3, each resolved, checked and pinned the same way; a failed check records `download_failed` and logs `feedback.fetch_failed stage=screenshot error=blocked_destination host=<host>`. The host is not allow-listed (Apple doesn't document the CDN), but `feedback.ingested` logs the image hosts seen, so one can be added later.
+**Destination checks (SSRF):** the URL and every redirect target MUST be `https`, without userinfo, on port 443, and every address its host resolves to MUST be global (`ipaddress.ip_address(a).is_global`; no private, loopback, link-local or reserved address). The connection MUST go to an address that was checked (no second DNS lookup, so DNS rebinding can't swap in a private address): resolve once, check, then request `https://<checked IP literal>/<path>?<query>` with the header `Host: <host>` and the httpx request extension `sni_hostname=<host>`, which makes TLS send SNI for, and verify the certificate against, the original host name. Redirects are followed by hand, at most 3, each resolved, checked and pinned the same way; a failed check records `download_failed` and logs `feedback.fetch_failed stage=screenshot error=blocked_destination host=<host>`. The host is not allow-listed (Apple doesn't document the CDN; the one observed is `tf-feedback.itunes.apple.com`), but `feedback.ingested` logs the image hosts seen, so one can be added later.
+
+Observed 2026-12-03: one screenshot, `image/jpeg`, 232 KB, 1320×2868, fetched without any auth header; `expirationDate` was `2026-12-09T00:00:00Z`, about 5¼ days after the fetch (it looks rounded to a day). Downloading at ingest stays the rule.
 
 Apple doesn't document the URLs' lifetime, so: when `expirationDate` is in the past, or the download answers 401, 403, 404 or 410, the client fetches the submission again by id (fresh URLs, matched by array index) and retries that image once. Any other failure (timeout, 5xx, a second failure) records `download_failed`.
 
@@ -142,7 +159,7 @@ Apple doesn't document the URLs' lifetime, so: when `expirationDate` is in the p
 | 429 `RATE_LIMIT_EXCEEDED` | `AscRateLimited` | the reconcile run stops at once; webhook ingests are retried by the next reconcile; `feedback.rate_limited` |
 | 5xx, timeout, transport error | `AscUnavailable` | the ingest fails (§4.4); retried by reconcile |
 
-The client logs `X-Rate-Limit` (`user-hour-rem`) at debug level. Errors MUST NOT log the JWT, the key or a signed image URL (log the host only).
+The client logs the rate-limit header at debug level. Observed form (2026-12-03): `x-rate-limit: user-hour-lim:3600;user-hour-rem:<n>`; parse `user-hour-rem` leniently (absent or malformed → unknown, never an error). Errors MUST NOT log the JWT, the key or a signed image URL (log the host only).
 
 ## 4. Ingest pipeline [be]
 
@@ -180,6 +197,8 @@ The client logs `X-Rate-Limit` (`user-hour-rem`) at debug level. Errors MUST NOT
 | crash log `logText` | `feedback_crash_logs.log_text` | `crash_log` |
 | everything | `raw` = `{"data": <resource>, "included": [<its build>, <its tester>]}`, where each `data.attributes.screenshots[i].url` is cut to its scheme, host and path (the query string, which holds the signature, and any fragment are removed) | `raw` |
 
+**Observed shapes (real responses, 2026-12-03):** a screenshot submission came back with `relationships.build = {"data": null}` and no `builds` in `included`: a submission may have **no build**. That is not an error and not `partial`: the build columns stay null and no marketing-version lookup happens. `appUptimeInMilliseconds` and `pairedAppleWatch` were `null`. `deviceModel` is Apple's machine id (`iPhone17_2`), not a marketing name. The crash submission's `crashLog` relationship has only `links` (fetch it with §3.2's request). The included build carried `version` (`20261021.194105`) and a `preReleaseVersion` relationship.
+
 Unknown or missing attributes map to null; an attribute of the wrong JSON type is stored as null and logged once (`feedback.unexpected_field`, with the name, never the value). `raw` keeps it either way. `submitted_at` missing or unparsable is the only fatal mapping error (the row isn't stored; `feedback.fetch_failed stage=map`).
 
 ### 4.3 Accepted image types
@@ -209,8 +228,8 @@ A failure **before** a row exists (the submission GET fails) stores nothing; rec
 | 3 | the signature doesn't verify (§5.2) | **401** Problem `invalid_signature`; log `feedback.signature_rejected` with `reason` (`missing`, `malformed`, `mismatch`), `cf_connecting_ip`, `bytes` |
 | 4 | the body isn't JSON or has no `data.type` string | **400** Problem `invalid_payload` |
 | 5 | `data.type` contains `ping` (case-insensitive; `webhookPingCreated` is the expected value, but Apple doesn't document it) | **200** `{"status": "pong"}`; log `feedback.webhook_ping` with `event_id`, `event_type`, `cf_connecting_ip`, `client_ip` |
-| 6 | `data.type` is `betaFeedbackScreenshotSubmissionCreated` or `betaFeedbackCrashSubmissionCreated` with a non-empty `data.relationships.instance.data.id` | **200** `{"status": "accepted"}` (or `{"status": "duplicate"}` when a `complete`/`failed` row has that `asc_id`); log `feedback.webhook_received` with `event_id`, `event_type`, `asc_id`, `cf_connecting_ip`; schedule the ingest (§5.3) unless duplicate |
-| 7 | one of those two types without an instance id | **400** Problem `invalid_payload` |
+| 6 | `data.type` is `betaFeedbackScreenshotSubmissionCreated` or `betaFeedbackCrashSubmissionCreated` with a non-empty `data.relationships.instance.data.id` | **200** `{"status": "accepted"}` (or `{"status": "duplicate"}` when a `complete`/`failed` row has that `asc_id`); insert the `feedback_webhook_events` row (§2.4) first; log `feedback.webhook_received` with `event_id`, `event_type`, `asc_id`, `cf_connecting_ip`; schedule the ingest (§5.3) unless duplicate |
+| 7 | one of those two types without a non-empty string `data.id` (the event id) or instance id | **400** Problem `invalid_payload` |
 | 8 | any other `data.type` | **200** `{"status": "ignored"}`; log `feedback.webhook_ignored` with `event_id`, `event_type`, `cf_connecting_ip` |
 
 The payload's `data.type` is camelCase (`betaFeedbackScreenshotSubmissionCreated`), while subscriptions use the upper-snake `WebhookEventType` names (`BETA_FEEDBACK_SCREENSHOT_SUBMISSION_CREATED`). The kind comes from `data.type`, not from `relationships.instance.data.type`, but the two MUST agree (`betaFeedbackScreenshotSubmissions` / `betaFeedbackCrashSubmissions`), or it is a 400. `data.id` is the Apple event id (a redelivery repeats it). Success bodies are tiny JSON (`application/json`), which Apple stores in its delivery log. Problems use the usual envelope (`app.schemas.base.Problem`) via new `DomainError` subclasses `FeedbackDisabled` (503), `InvalidSignature` (401), `InvalidPayload` (400) and `PayloadTooLarge` (413) in `app/errors.py`.
@@ -252,7 +271,7 @@ Step 6 adds `ingest(kind, asc_id, event_id=…)` to FastAPI's `BackgroundTasks`,
 A run keeps a set `attempted` of the `asc_id`s it has ingested or retried, so no row is tried twice in one run. For each kind (screenshots, then crashes):
 
 1. List newest first (§3.2), page by page.
-2. For each item not in `attempted`: unknown `asc_id` → `ingest(resource=item)`; `partial` → retry (§4.4); `complete`/`failed` → known. Add it to `attempted` (unless known).
+2. For each item not in `attempted`: unknown `asc_id` → `ingest(resource=item)`, except that (once the backfill boundary of §6.3 is set; never during the first full sweep) an item with no `feedback_webhook_events` row and a `createdDate` later than `run_started_at − 10 min` (the **grace**, for a delivery still in flight) is **deferred** to the next run, untouched; `partial` → retry (§4.4); `complete`/`failed` → known. Add it to `attempted` (unless known or deferred).
 3. **Incremental stop:** after the page on which an item is known **and** its `createdDate` is older than `now − 48 h` (the overlap window), or when there is no `links.next`.
 
 The overlap means everything from the last 48 hours is re-listed on every run (one or two cheap list calls), so a submission whose webhook ingest failed before storing anything is picked up within one interval.
@@ -261,7 +280,26 @@ The overlap means everything from the last 48 hours is re-listed on every run (o
 
 Then retry the `partial` rows of both kinds that are not in `attempted` (`ingest_attempts < 10`, oldest `submitted_at` first, at most 20 per run).
 
-A 429 or auth error stops the run (both kinds) at once, and a stopped full sweep doesn't count as completed. The run ends with `feedback.reconcile_finished` (`full_sweep`, `listed`, `ingested`, `retried`, `failed`, `pages`, `duration_ms`). At about 12 list calls an hour, plus one sweep a day and one call per new item, it stays far below Apple's 3500 an hour.
+A 429 or auth error stops the run (both kinds) at once, and a stopped full sweep doesn't count as completed. A run ends with `feedback.reconcile_found` (§6.3), then `feedback.reconcile_finished` (`full_sweep`, `listed`, `ingested`, `retried`, `deferred`, `failed`, `pages`, `duration_ms`, `success`). At about 12 list calls an hour, plus one sweep a day and one call per new item, it stays far below Apple's 3500 an hour.
+
+### 6.3 Missed deliveries
+
+The owner wants to know when reconcile finds feedback the webhook didn't deliver. All state below lives in Postgres (`app_settings` and the `feedback` row), so restarts change nothing.
+
+- **Webhook expected:** the webhook secret is configured (§7) **and** `app_settings["feedback.webhook_active_since"]` is set. The webhook route sets that key, once, to the time of the first delivery whose signature verified (a ping included).
+- **Backfill boundary:** `app_settings["feedback.backfill_completed_at"]`, set when the first full sweep (§6.2) completes. Until it is set, **nothing is ever classed as missed**, whatever the order of registration, ping and first run.
+- **Missed item:** when reconcile stores a **new** row (not a retry), inside the store transaction (§4.1 step 6) it sets `missed_delivery = true` if all hold: the webhook is expected, the backfill boundary is set, `submitted_at >= max(webhook_active_since, backfill_completed_at)`, and no `feedback_webhook_events` row exists for the `asc_id` (read in that same transaction). The grace (§6.2 step 2) means the item is at least 10 minutes old; a delivery later than that is reported as a miss, which is the intent (a webhook that slow is not doing its job).
+- An item the webhook announced but whose ingest failed (and that reconcile then stored) is **not** a miss: the delivery worked. It shows as a fetch failure (§8.2).
+- **Counting:** when a run completes, one transaction runs `UPDATE feedback SET missed_counted_at = now() WHERE missed_delivery AND missed_counted_at IS NULL RETURNING asc_id`; the rows returned are the run's `missed`. Every miss is counted exactly once, by the first completed run after it was stored, so a miss stored by a run that later failed is counted by the next completed run, never lost. Each counted miss also adds 1 to the persisted counter `feedback.missed_items_total` (§8.2).
+- **Streak:** `app_settings["feedback.reconcile_missed_streak"]`. A completed run sets it to `streak + 1` when `missed >= 1`, else 0. A failed or stopped run sets it to **0** (it didn't establish a miss, and `QuickrFeedbackReconcileFailing` covers failing runs), so the streak only counts runs that each completed and each found a miss.
+
+Every run, completed or not, logs:
+
+```
+feedback.reconcile_found found=2 missed=1 missed_asc_ids=AG1fQ4ZrmjbT6owipICGlzQ webhook_expected=true backfill_done=true streak=1 full_sweep=false success=true
+```
+
+`found` counts new rows the run stored, `missed` as above, and `missed_asc_ids` lists up to 20 (comma-separated). The same values go to the metrics file (§8.2).
 
 ## 7. Configuration [be]
 
@@ -276,6 +314,7 @@ New fields on `Settings` (`app/config.py`, prefix `QUICKR_`):
 | `QUICKR_ASC_APP_ID` | str | unset | Apple's numeric app id (the list endpoints and the webhook script need it) |
 | `QUICKR_ASC_WEBHOOK_SECRET` | str | unset | the shared HMAC secret |
 | `QUICKR_FEEDBACK_RECONCILE_INTERVAL_SECONDS` | float | 600 | §6.1 |
+| `QUICKR_FEEDBACK_METRICS_DIR` | str | unset | where to write `quickr_feedback.prom` (§8.2); unset writes nothing (dev, tests) |
 
 - **Ingest is configured** when the key id, the issuer id, a key (inline or file) and the app id are all set. The **webhook** additionally needs the secret.
 - **Disabled when unset:** with none of them set, nothing logs and nothing runs: the webhook answers 503 `feedback_disabled` and reconcile doesn't start. Dev, test and CI stacks need no Apple key.
@@ -283,7 +322,9 @@ New fields on `Settings` (`app/config.py`, prefix `QUICKR_`):
 - **Bad key** (unreadable file, not a P-256 PKCS#8 PEM): log an error once, `feedback.config_invalid`; treated as unset.
 - The read endpoints (REST, MCP) never depend on configuration: they read Postgres.
 
-## 8. Logs and alerts [be] [iaac]
+## 8. Logs, metrics and alerts [be] [iaac]
+
+### 8.1 Log events
 
 The backend logs plain text today, and the Loki rules match text. Feedback lines therefore start with a stable **event name**, followed by `key=value` pairs, and pass the same fields as `extra={"event": …, …}` so a future JSON formatter emits them as fields (the owner's JSON-logs standard) without changing the rules, which match the event name:
 
@@ -302,18 +343,68 @@ feedback.ingested asc_id=AD8JvKbr0BK0Cj9OnM6WO6I kind=screenshot screenshots=2 s
 | `feedback.fetch_failed` | warning | `asc_id`, `kind`, `stage` (`submission`, `list`, `crash_log`, `app_version`, `screenshot`, `map`), `http_status`, `error` |
 | `feedback.auth_failed` | error | `status` |
 | `feedback.rate_limited` | warning | `remaining` |
+| `feedback.reconcile_found` | info (warning when `missed > 0`) | §6.3 |
 | `feedback.reconcile_finished` | info | §6.2 |
+| `feedback.metrics_write_failed` | warning | `error` |
 | `feedback.reconcile_failed` | error | traceback |
 | `feedback.reconcile_capped` | warning | `kind`, `pages` |
 | `feedback.unexpected_field` | warning | `field` |
 | `feedback.config_incomplete` | warning | `missing` |
 | `feedback.config_invalid` | error | `error` (no key material) |
 
-**Alerts [iaac]**, LogQL rules beside the existing quickR ones in `024-quickr/main.yml` (same shape, `alert_source: loki`), with cases in `tests/quickr_alerts_test.yml`:
+### 8.2 Metrics for monitoring
 
-- `QuickrFeedbackFetchFailing`: `|= "feedback.fetch_failed"` ≥ 3 in 1 h.
-- `QuickrFeedbackSignatureRejected`: `|= "feedback.signature_rejected"` ≥ 5 in 1 h (a probe, or a secret out of step with Apple).
-- `QuickrFeedbackMisconfigured`: `|~ "feedback.config_invalid|feedback.config_incomplete|feedback.auth_failed"` > 0 in 6 h (the same "resolved doesn't mean fixed" note as `QuickrPushMisconfigured`).
+quickR exports no scrape endpoint; its existing Prometheus signal is a **textfile-collector file** (the nightly dump's `quickr_pgdump.prom`, read by the guest's Alloy). Feedback follows the same convention, which is also what makes the alerts testable with promtool.
+
+When `QUICKR_FEEDBACK_METRICS_DIR` is set, the backend writes `quickr_feedback.prom` there: at startup, after every reconcile run (completed or not), after a counter changes (debounced: at most once per 10 s, always followed by a trailing write), and as a heartbeat every 5 minutes. Each write goes to a temporary file in the same directory (`.quickr_feedback.prom.<pid>`), mode 0644, then `os.replace` onto the final name, so the collector never reads a half-written file. A failed write logs `feedback.metrics_write_failed` (warning) and is retried at the next trigger; it never affects ingest. Every value is read from Postgres at write time, so the file is a view of persisted state, not of process memory.
+
+| metric | type | source | meaning |
+| --- | --- | --- | --- |
+| `quickr_feedback_metrics_written_timestamp_seconds` | gauge | clock | when this file was written (the heartbeat) |
+| `quickr_feedback_ingest_configured` | gauge | settings | 1 when ingest is configured (§7), else 0 |
+| `quickr_feedback_webhook_expected` | gauge | §6.3 | 1 when the webhook is expected |
+| `quickr_feedback_backfill_completed` | gauge | §6.3 | 1 once the first full sweep completed |
+| `quickr_feedback_reconcile_last_run_timestamp_seconds` | gauge | `app_settings["feedback.last_run"]` | when the last run ended; 0 before the first |
+| `quickr_feedback_reconcile_last_run_success` | gauge | same | 1 if the last run completed, 0 if it failed or stopped |
+| `quickr_feedback_reconcile_last_run_found` | gauge | same | new rows the last run stored |
+| `quickr_feedback_reconcile_last_run_missed` | gauge | same | missed items the last run counted |
+| `quickr_feedback_reconcile_missed_consecutive_runs` | gauge | §6.3 streak | consecutive completed runs that each counted a miss |
+| `quickr_feedback_missed_items_total` | counter | `app_settings` | missed items ever counted |
+| `quickr_feedback_fetch_failures_total` | counter | `app_settings` | `feedback.fetch_failed` events ever |
+| `quickr_feedback_signature_rejections_total` | counter | `app_settings` | `feedback.signature_rejected` events ever |
+| `quickr_feedback_auth_failures_total` | counter | `app_settings` | `feedback.auth_failed` events ever |
+| `quickr_feedback_partial_items` | gauge | `feedback` | rows in `partial` state |
+
+`feedback.last_run` is one JSON value (`{ended_at, success, found, missed}`) written at the end of every run. The four counters are persisted in `app_settings` (incremented with `UPDATE … SET value = (value::bigint + 1)::text` in a short transaction of their own, created at 0), so they only ever increase, survive restarts, and lose nothing between scrapes; they reset only with the database. Each metric gets `# HELP` and `# TYPE` lines and no labels (Alloy adds `instance` and `job`, `integrations/unix` like `quickr_pgdump.prom`). Without a metrics dir (dev, tests, CI) nothing is written and nothing else changes.
+
+### 8.3 Alerts [iaac]
+
+Prometheus rules on these series, in the existing `quickr` group of `024-quickr/main.yml` (beside `QuickrBackupFailed`; same `config_alerts` shape), each with promtool cases in `tests/quickr_alerts_test.yml`, which `maintenance/test_alerts.yml` runs:
+
+Every selector below carries `{instance="quickr", job="integrations/unix"}` (written `{Q}`); conditions joined with `and on(instance)` aggregate their right-hand side with `max by (instance)`, so a duplicate series can't make the match many-to-many.
+
+| alert | severity | expr | for |
+| --- | --- | --- | --- |
+| `QuickrFeedbackWebhookMissed` | warning | `increase(quickr_feedback_missed_items_total{Q}[30m]) > 0` | 0m |
+| `QuickrFeedbackWebhookMissedRepeatedly` | critical | `quickr_feedback_reconcile_missed_consecutive_runs{Q} >= 3` | 0m |
+| `QuickrFeedbackFetchFailing` | warning | `increase(quickr_feedback_fetch_failures_total{Q}[1h]) >= 3` | 0m |
+| `QuickrFeedbackSignatureRejected` | warning | `increase(quickr_feedback_signature_rejections_total{Q}[1h]) >= 5` | 0m |
+| `QuickrFeedbackAuthFailing` | warning | `increase(quickr_feedback_auth_failures_total{Q}[1h]) > 0` | 0m |
+| `QuickrFeedbackReconcileFailing` | warning | `quickr_feedback_reconcile_last_run_success{Q} == 0 and on(instance) max by (instance) (quickr_feedback_ingest_configured{Q}) == 1` | 30m |
+| `QuickrFeedbackReconcileStale` | warning | `(time() - quickr_feedback_reconcile_last_run_timestamp_seconds{Q}) > 2700 and on(instance) max by (instance) (quickr_feedback_ingest_configured{Q}) == 1` | 5m |
+| `QuickrFeedbackMetricsStale` | warning | `(time() - quickr_feedback_metrics_written_timestamp_seconds{Q}) > 1800` | 0m |
+| `QuickrFeedbackNotConfigured` | warning | `quickr_feedback_ingest_configured{Q} == 0` | 1h |
+| `QuickrFeedbackMetricsMissing` | warning | `absent(quickr_feedback_ingest_configured{Q}) and on() (up{instance="quickr", job="integrations/unix"} == 1)` | 1h |
+
+Why each shape:
+
+- **Missed (warning)** is on the persisted counter, not on the last-run gauge, so a later clean run overwriting the gauge before a scrape can't hide a miss; it resolves 30 minutes after the last counted miss. No separate `webhook_expected` condition is needed: the counter only moves when the webhook is expected and the backfill is done (§6.3), which is also why **the backfill can never fire it**.
+- **Missed repeatedly (critical)** reads the streak, which only counts consecutive completed runs that each found a miss (§6.3).
+- **Metrics stale** catches a dead backend or a failing file write (the collector would keep serving the old file): the heartbeat stops moving. **Metrics missing** follows `QuickrBackupNeverRecorded`: it only fires while the guest's own exporter is up, so a down guest is `QuickrGuestDown`'s job, not this one's.
+
+N = 3 consecutive runs (30 minutes at the default interval) for the critical alert: one or two misses can be a blip at Apple, three in a row means the webhook path (Access, tunnel, HMAC secret, registration) is broken. The warning fires on every run with a miss and resolves at the next run without one. Each annotation names the log event to query (`feedback.reconcile_found`, `feedback.fetch_failed`, …) and the runbook in `docs/hosting/testflight-feedback.md`.
+
+Promtool cases, at least: `missed_items_total` +1 → warning, flat for 31 min → resolved; flat → silent; streak 2 → silent, 3 → critical, back to 0 → resolved; fetch failures +3 within an hour → fires, +2 → silent, a counter reset (restart) alone → silent; signature rejections +5 → fires; last-run success 0 for 20m → silent, 40m → fires; last-run timestamp 46 min old → stale (and silent when not configured); heartbeat 31 min old → metrics stale; not configured for 2h → fires; no series for 2h with `up == 1` → missing, with `up == 0` → silent. Use the real labels (`instance="quickr", job="integrations/unix"`) in every input series, and add one duplicate-series case (a second `job`) to prove the `max by` matching.
 
 ## 9. REST API [be]
 
@@ -523,17 +614,18 @@ Plays in `/Users/richie/code/IaaC`; the role `richard_lynch.services.service_qui
 
 | what | where | how it gets there |
 | --- | --- | --- |
-| the `.p8` | 1Password `service/quickr/asc-api-key`, field `password` (vault `Ansible-Homelab-Secrets`) | new `024-quickr/maintenance/store_asc_key.yml`, a copy of `store_apns_key.yml` (no argv, never printed, `ensure` never overwrites) |
+| the `.p8`, key id, issuer id | 1Password `service/quickr/asc-api-key` (item id `mny6wooli3iwi5daaa3ws56gju`, vault `Ansible-Homelab-Secrets`), fields `credential` (the `.p8` PEM), `key_id`, `issuer_id` (and `role`, informational) | **already stored** (2026-12-03); the deploy play reads all three fields from the item, by item id, so key id and issuer id are never copied into host_vars |
 | the webhook secret | 1Password `service/quickr/asc-webhook-secret`, field `password` | generated by the same `ensure` mechanism as `service/quickr/postgres-password` (≥ 48 random alphanumerics) |
-| key id, issuer id, app id | `inventories/host_vars/quickr.yml`: `quickr_asc_key_id`, `quickr_asc_issuer_id`, `quickr_asc_app_id` | identifiers, not secrets (like `quickr_apns_key_id`) |
+| app id | `inventories/host_vars/quickr.yml`: `quickr_asc_app_id: "6825448752"` | an identifier, not a secret |
 
-The deploy play reads both items (`onepassword_cached`, the same quote-stripping as the APNs key) and passes `quickr_asc_private_key` and `quickr_asc_webhook_secret` to the role. The role:
+The deploy play reads both items (`onepassword_cached`, the same quote-stripping as the APNs key) and passes `quickr_asc_key_id`, `quickr_asc_issuer_id`, `quickr_asc_private_key` and `quickr_asc_webhook_secret` to the role. The role:
 
 - adds the five variables to `argument_specs.py` (empty defaults) and an all-or-nothing gate like `_quickr_apns_enabled` (half-configured fails the play, naming what's missing; the key must be a PKCS#8 PEM);
 - writes the key to `{{ quickr_config_dir }}/secrets/asc.p8` (0440, group-owned by the backend's uid, like `apns.p8`);
-- renders into `settings.j2`, when enabled: `QUICKR_ASC_KEY_ID`, `QUICKR_ASC_ISSUER_ID`, `QUICKR_ASC_KEY_P8_FILE=/run/secrets/quickr/asc.p8`, `QUICKR_ASC_APP_ID`, `QUICKR_ASC_WEBHOOK_SECRET`.
+- renders into `settings.j2`, when enabled: `QUICKR_ASC_KEY_ID`, `QUICKR_ASC_ISSUER_ID`, `QUICKR_ASC_KEY_P8_FILE=/run/secrets/quickr/asc.p8`, `QUICKR_ASC_APP_ID`, `QUICKR_ASC_WEBHOOK_SECRET`, and always `QUICKR_FEEDBACK_METRICS_DIR=/run/quickr-metrics`;
+- **metrics file (§8.2):** creates `{{ quickr_config_dir }}/metrics` (0755, owned by the backend's uid), bind-mounts it read-write into the backend at `/run/quickr-metrics`, and links `{{ quickr_backup_metrics_dir }}/quickr_feedback.prom` → `{{ quickr_config_dir }}/metrics/quickr_feedback.prom` (a symlink, so the backend never needs write access to the collector directory, and its atomic rename stays inside its own directory). The WP MUST confirm on the guest that Alloy's textfile collector follows the link (the series appear in Prometheus); if it doesn't, use a systemd `.path` unit whose service copies the file to a temporary name in the collector directory and renames it over `quickr_feedback.prom` (atomic), copies once at boot, and removes the target when the source is gone (stale content is caught by the heartbeat alert, `QuickrFeedbackMetricsStale`); say so in the PR.
 
-**Key choice:** a **new** Team key ("trackR feedback", role **App Manager**), not the TestFlight upload key, so either can be revoked alone. App Manager is the lowest role that can create webhooks (Account Holder, Admin, App Manager); Developer can read feedback but not create webhooks.
+**Key choice (decided):** the existing Team key `269M6QBDLK`, role **Admin**, already in 1Password. Admin can both read feedback and create webhooks (creating webhooks needs Account Holder, Admin or App Manager). A narrower key can come later; the backend only needs the item's fields.
 
 ### 13.2 Access path app
 
@@ -594,13 +686,14 @@ In all cases the IP is evidence for the Access rule only; it authorises nothing 
 
 ### 14.1 Backend [be]
 
-- **Fixtures:** `backend/tests/fixtures/asc/`, JSON shaped exactly like Apple's documented responses (DocC examples and attribute lists): `screenshot_submission.json` (two screenshots, included build and tester), `crash_submission.json`, `crash_log.json`, `list_screenshots.page1.json` (with `links.next`) and `.page2.json`, `list_crash.json`, `pre_release_version.json`, `webhook_screenshot_created.json`, `webhook_crash_created.json`, `webhook_ping.json`, `error_429.json`. A `README.md` there says they are synthesised from the docs. Real recordings come later, in FB-FIXTURES (§15): GET-by-id, list pages and a crash log, redacted (tester names and email replaced, image URLs' query strings removed), as `*.recorded.json`, with the mapping tests run over both sets. Test images are generated in the test (a 2×2 PNG and JPEG via raw bytes; no Pillow dependency).
+- **Fixtures:** `backend/tests/fixtures/asc/`. The list fixtures are **derived from the real responses** saved at `/private/tmp/claude-501/-Users-richie-code-quickr/33a89465-f367-4301-88f7-7cffae5845b0/scratchpad/asc-probe/` (`betaFeedbackScreenshotSubmissions.json`, `betaFeedbackCrashSubmissions.json`, and the JPEG), sanitised: **both** emails (the submission's `attributes.email` and the included `betaTesters` `email`), the testers' `firstName`/`lastName`, and the `appDevices` details replaced with fixed fakes, the comment text replaced, image URL query strings replaced with `?sig=test`. Keep the real shapes as they are (the null build relationship, the null attributes, the `included` testers' extra attributes). The rest are shaped exactly like Apple's documented responses (DocC examples and attribute lists): `screenshot_submission.json` (two screenshots, included build and tester), `crash_submission.json`, `crash_log.json`, `list_screenshots.page1.json` (with `links.next`) and `.page2.json`, `list_crash.json`, `pre_release_version.json`, `webhook_screenshot_created.json`, `webhook_crash_created.json`, `webhook_ping.json`, `error_429.json`. A `README.md` there says which are derived from real responses and which are synthesised from the docs. The remaining real recordings come later, in FB-FIXTURES (§15): GET-by-id, a crash log and the webhook payloads, redacted the same way as the derived list fixtures (both emails, tester names and `appDevices` replaced; image URLs' query strings removed), as `*.recorded.json`, with the mapping tests run over both sets. Test images are generated in the test (a 2×2 PNG and JPEG via raw bytes; no Pillow dependency).
 - **Fake ASC:** `backend/tests/fake_asc.py`, an `httpx.MockTransport` app like `fake_apns.py`: serves the fixtures by path, serves images from a fake CDN host, records requests, and **verifies each JWT** (decodes with the public key: `alg` ES256, `kid`, `iss`, `aud == "appstoreconnect-v1"`, `exp − iat ≤ 1200`), and asserts no `Authorization` header reaches the CDN host. Knobs: expire an image once, 429, 401 once, 404, an oversize image, an HTML body as an "image".
 - `test_feedback_webhook.py`: Apple's HMAC vector; valid, missing, malformed, mismatched (one byte of body changed), uppercase hex accepted; 503 when disabled (and when only the secret is missing); 413; 400 cases; ping → 200 `pong`, nothing stored, log line has `cf_connecting_ip`; unknown type → `ignored`; created → 200 then the row exists (`BackgroundTasks` run in the ASGI test client); the same delivery twice → one row, second answer `duplicate`; a replay for a missing `asc_id` within 60 s schedules no second ingest; an outdated `X-QuickR-Client` header is not 426; the route is absent from `app.openapi()`.
 - `test_feedback_ingest.py`: every mapping row of §4.2 (screenshot and crash); `raw`, with the screenshot URLs' query strings gone; the SSRF checks (an `http://` URL, a redirect to `127.0.0.1`, a host resolving to `10.0.0.1`: all `download_failed`, no request made to them; an allowed download goes to the checked IP literal with `Host` and `sni_hostname` set to the original host); `links.next` to another host is not followed; a stored screenshot's bytes are never replaced by a retry; the GET-by-id 400 fallback (flag set, reconcile requested); the expired-URL refetch; `too_large`, `unsupported_type` (HTML bytes); crash log 404 → complete without a log; crash log 500 → partial, retried to complete; 10 failures → failed; `AscGone`; concurrent ingest of one `asc_id` → one row; ingest never touches status, note or issue URL.
 - `test_feedback_reconcile.py`: empty table → backfills every page; stops on a known item older than 48 h but not on one inside the window; the daily full sweep finds a missing item behind a known old one, and records `feedback.last_full_sweep_at` only when it completes; retries partial rows, each at most once per run; uses lock `0x716B7203` and never `FEED_LOCK_ID`; 429 stops the run; a held advisory lock skips the run; not started when unconfigured.
 - `test_api_feedback.py`: default list returns basics with every group `null`; each group alone; `all` (no `raw`); `raw`; unknown include → 422; filters (`status` repeated, `kind`, `build`, `since`); cursor: two pages, a row inserted at the head between them neither repeats nor is skipped, a bad cursor → 422; get 404; PATCH absent/null/empty semantics, invalid status, `ftp://` URL → 422, `{}` no-op, the F10 precondition (409 `server_mismatch`); screenshot headers (type, length, cache-control, ETag, nosniff), 304 on `If-None-Match`, 404 when unavailable; list queries never select `data` (assert with a SQLAlchemy `before_cursor_execute` listener).
 - `test_mcp.py` additions: the three tools listed with typed output schemas; `include` behaviour; image blocks only with `screenshots`; HEIC → text note; limit > 10 with screenshots → ToolError; `clear_note`/`clear_issue_url`; INSTRUCTIONS mentions `list_feedback`.
+- `test_feedback_monitoring.py`: missed accounting (§6.3): no webhook active → backfill of 3 items gives `missed=0`, streak 0; a ping **before** the first full sweep completes, then the sweep finds an item submitted after the ping → still `missed=0` (backfill boundary); after the boundary, an unannounced item older than the grace → `missed=1`, streak 1, then 2; a run that stores a miss and then fails → streak 0, and the next completed run counts the miss; a failed run between two missing runs resets the streak; an announced item whose ingest failed → not missed; an unannounced item inside the grace → deferred, not ingested, not missed; an item submitted before `webhook_active_since` found by a full sweep → not missed; an empty run resets the streak; a failed run leaves it; the `feedback.reconcile_found` line's fields. The metrics file: exact text (HELP/TYPE lines, values) after a run, atomic replace (no temp file left), counters move on fetch failures, signature rejections and auth failures and keep their values across an app restart (they are in `app_settings`), the heartbeat timestamp moves, nothing written without `QUICKR_FEEDBACK_METRICS_DIR`, a write error logs `feedback.metrics_write_failed` and doesn't fail the run.
 - `test_config` (or within the above): partial configuration logs `feedback.config_incomplete` and disables; a bad PEM logs `feedback.config_invalid`.
 - Existing suites stay green: `test_migrations`, `test_openapi`, `test_api_fixtures` (new records), `test_request_goldens` (with `NO_GOLDEN_YET`).
 
@@ -614,7 +707,7 @@ Vitest with the existing fake server (`src/test/fakeQuickrServer.ts`, extended w
 
 ### 14.4 IaaC [iaac]
 
-`ansible-lint` and the repo's `make test` for the changed plays; the role's molecule scenario (if it has one) with ASC enabled and disabled; the alert rule tests; dry runs of §13.2 and §13.4 printing the plan; then applied, and `verify_quickr_published.yml` passing all legs.
+`ansible-lint` and the repo's `make test` for the changed plays; the role's molecule scenario (if it has one) with ASC enabled and disabled, and the metrics directory, mount and link; the promtool cases of §8.3 (`maintenance/test_alerts.yml`), green; dry runs of §13.2 and §13.4 printing the plan; then applied, and `verify_quickr_published.yml` passing all legs.
 
 ### 14.5 End-to-end acceptance (owner and team-lead, after deploy)
 
@@ -622,7 +715,7 @@ Pre-conditions: `feat/feedback` merged to `main`, released and deployed (server 
 
 | id | step | pass when |
 | --- | --- | --- |
-| E1 | backend starts with ASC configured | no `feedback.config_*` line; within ~1 min a `feedback.reconcile_finished` line (the backfill) |
+| E1 | backend starts with ASC configured | no `feedback.config_*` line; within ~1 min `feedback.reconcile_found found=2 missed=0 webhook_expected=false` (the backfill: the existing screenshot and crash submissions) |
 | E2 | `register_asc_webhook.yml` applied | webhook `created`, ping logged with `cf_connecting_ip` in 17/8 (or §13.5 followed and recorded) |
 | E3 | the owner sends TestFlight feedback from an iPhone: a screenshot, a comment of two lines | within a minute: `feedback.webhook_received` then `feedback.ingested state=complete source=webhook` |
 | E4 | PWA ▸ Settings ▸ Feedback | the item is first, with its thumbnail, the comment's first line, status New; the detail shows the full screenshot |
@@ -630,7 +723,8 @@ Pre-conditions: `feat/feedback` merged to `main`, released and deployed (server 
 | E6 | MCP: `list_feedback`, then `get_feedback(id, include=["all"])` | the agent sees the image content and the comment; `issue_url` is null |
 | E7 | the Apple delivery log (`asc_webhook.py deliveries`) | the E3 delivery `SUCCEEDED` with 200 |
 | E8 | redeliver the E3 event from App Store Connect | 200 `duplicate`, still one row |
-| E9 | (optional) a crash report from a TestFlight build | a `crash` item whose detail shows the crash log |
+| E9 | the crash submission of 2026-10-21 (`AJkNqaay7hv3BBsG5EzEV_g`), imported by the E1 backfill | a `crash` item whose detail shows the crash log (within Apple's 120 days) |
+| E10 | Prometheus after E2 | `quickr_feedback_webhook_expected == 1`, `quickr_feedback_reconcile_missed_consecutive_runs == 0`, and no feedback alert firing (the E1 backfill did not alert) |
 
 ## 15. Plan
 
@@ -640,7 +734,7 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 
 ### FB-BE · backend · be · L
 
-- **Scope:** §2–§10: models and migration; `services/feedback/` (`asc.py`, `ingest.py`, `reconcile.py`, `queries.py`); `api/webhooks.py`; routes; `schemas/feedback.py`; errors; config; MCP tools and INSTRUCTIONS; `scripts/asc_webhook.py`; the contract artefacts of §9.7; the docs: `docs/hosting/testflight-feedback.md` (new: what it does, the env vars, the key, registration, rotation, the 17/8 note, troubleshooting by log event) and a short section in `docs/hosting/cloudflare-access.md` beside the AASA one.
+- **Scope:** §2–§10: models and migration (four tables); the missed-delivery accounting and the metrics file (§6.3, §8.2); `services/feedback/` (`asc.py`, `ingest.py`, `reconcile.py`, `queries.py`); `api/webhooks.py`; routes; `schemas/feedback.py`; errors; config; MCP tools and INSTRUCTIONS; `scripts/asc_webhook.py`; the contract artefacts of §9.7; the docs: `docs/hosting/testflight-feedback.md` (new: what it does, the env vars, the key, registration, rotation, the 17/8 note, troubleshooting by log event) and a short section in `docs/hosting/cloudflare-access.md` beside the AASA one.
 - **Areas:** `backend/` (app, alembic, scripts, tests), `openapi.json`, `frontend/src/client` (regenerated only), `shared/fixtures/api`, `docs/hosting/`.
 - **Depends on:** this spec.
 - **Acceptance:** §14.1 green; `make check` (backend + frontend) green. `make check-ios` is not expected to pass (§15 above).
@@ -661,9 +755,9 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 
 ### FB-IAAC · IaaC · iaac · M
 
-- **Scope:** §8 alerts, §13.1–§13.4 (plays, role, verify legs, registration play), §13.5 documented in the plays' headers.
+- **Scope:** §8.3 alert rules and their promtool tests, §13.1–§13.4 (plays, role incl. the metrics mount and link, verify legs, registration play), §13.5 documented in the plays' headers. The Loki rules for feedback are not needed: every feedback alert is a Prometheus rule on §8.2's metrics.
 - **Areas:** IaaC `007-cloudflare/`, `024-quickr/` (main, maintenance, tests), `inventories/host_vars/quickr.yml`; `ansible-collection-services` `roles/service_quickr`.
-- **Depends on:** nothing for the Access app, secrets, role and alerts; FB-BE deployed for the registration play and E1–E8.
+- **Depends on:** nothing for the Access app, secrets, role and alerts (the metric names and semantics are fixed by §8.2); FB-BE deployed for the registration play, the textfile check, and E1–E10.
 - **Acceptance:** §14.4; the plays' dry runs reviewed by the owner before any apply (applying touches the real Cloudflare account and server: owner's go only).
 
 ### FB-E2E · team-lead and owner · S
@@ -684,7 +778,9 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 | Apple's webhook timeout, retries, ordering | answer within milliseconds (ingest in the background); any order is fine (dedupe by `asc_id`); reconcile covers missed ones |
 | Apple's source IPs (17/8 likely, unpublished) | 17/8 only, proven by the ping (§13.4); fallback §13.5 |
 | the ping payload's `data.type` (`webhookPingCreated` assumed) | any type containing `ping` is a `pong`; any other unknown type is `ignored` with 200. Registration accepts either log line, and `deliveries` prints the real payload type (§13.4) |
-| screenshot URL lifetime and format | download at ingest; refetch on expiry (§3.3); type sniffed from the bytes (§4.3) |
+| screenshot URL lifetime and format | observed ~5 days and JPEG; still download at ingest, refetch on expiry (§3.3), sniff the type (§4.3) |
+| whether a submission always has a build | it doesn't (observed `build.data: null`): build columns stay null, not an error (§4.2) |
+| whether Alloy's textfile collector follows a symlink | IaaC verifies on the guest; fallback is a copying `.path` unit (§13.1) |
 | image size | 10 MiB cap per image (`too_large` beyond it) |
 | whether internal testers' feedback comes through | nothing assumes either way; E3 uses the owner's own (internal) account and will tell |
 | GET-by-id query parameters | send `include`/`fields`; on a 400, stop fetching new submissions by id and request a reconcile run instead (§3.2); FB-FIXTURES settles it with real recordings, so until then production mapping rests on the documented shapes |
@@ -698,4 +794,6 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 - **`app_version`** comes from the build's pre-release version (one cached call per build), since the submission only carries the build number.
 - **Reconcile every 10 minutes** (the research comment's figure), with a 48-hour overlap and partial-row retries, instead of "stop at the first stored id", which would never retry an older failure.
 - **Ingest states** (`complete`, `partial`, `failed`) so a row with a failed image is visible at once and completed later.
+- **Monitoring (owner requirement, 2026-12-03):** a `feedback_webhook_events` table, missed-delivery accounting with a persisted streak, a textfile metrics file, and Prometheus alerts with promtool tests (§2.4, §6.3, §8.2, §8.3) replace the Loki-only alerts.
+- **Key:** the existing Admin Team key, not a new App Manager key (§13.1).
 - **The webhook route is not in `openapi.json`,** so no client, golden or endpoint table has to know about it.
