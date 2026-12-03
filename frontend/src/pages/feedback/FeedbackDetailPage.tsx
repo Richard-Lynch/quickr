@@ -155,7 +155,8 @@ function changes(
   form: { status: FeedbackStatus; note: string; issueUrl: string },
 ): FeedbackUpdate {
   const body: FeedbackUpdate = {};
-  const note = form.note.trim();
+  // The note is compared as typed: the stored one keeps its whitespace (§9.3).
+  const note = form.note;
   const url = form.issueUrl.trim();
   if (form.status !== item.status) body.status = form.status;
   if (note !== (item.triage?.note ?? '')) body.note = note || null;
@@ -180,7 +181,11 @@ function Triage({ item }: { item: FeedbackOut }) {
     update.mutate(
       { path: { feedback_id: item.id }, body },
       {
-        onSuccess: () => {
+        onSuccess: (saved) => {
+          // The saved values become the form's; a refetch alone never resets a draft.
+          setStatus(saved.status);
+          setNote(saved.triage?.note ?? '');
+          setIssueUrl(saved.triage?.issue_url ?? '');
           toast({ title: 'Feedback saved', tone: 'ok' });
           void invalidateOperations(qc, ['listFeedback', 'getFeedback']);
         },
@@ -277,11 +282,7 @@ export function FeedbackDetailPage() {
             <Screenshots item={item} />
             {item.kind === 'crash' ? <CrashLog log={item.crash_log} /> : null}
 
-            {/* Keyed by what the server holds, so a saved change resets the form to it. */}
-            <Triage
-              key={`${item.status}|${item.triage?.note ?? ''}|${item.triage?.issue_url ?? ''}`}
-              item={item}
-            />
+            <Triage key={item.id} item={item} />
 
             <Section title="Details">
               <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">

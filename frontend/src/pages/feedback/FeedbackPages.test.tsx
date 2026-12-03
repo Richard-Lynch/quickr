@@ -102,7 +102,8 @@ const crash = item(CRASH, {
 let server: FakeQuickrServer;
 let qc: QueryClient;
 
-function renderAt(path: string) {
+/** `staleTime: Infinity` makes a refetch prove an invalidation (a remount alone won't refetch). */
+function renderAt(path: string, staleTime = 0) {
   const router = createMemoryRouter(
     [
       { path: '/settings/feedback', element: <FeedbackListPage /> },
@@ -110,7 +111,7 @@ function renderAt(path: string) {
     ],
     { initialEntries: [path] },
   );
-  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
   render(
     <QueryClientProvider client={qc}>
       <ToastProvider>
@@ -317,6 +318,57 @@ describe('feedback detail', () => {
       ).toBeChecked(),
     );
     expect(server.feedback.find((f) => f.id === BARE)?.status).toBe('done');
+  });
+});
+
+describe('feedback triage', () => {
+  it('invalidates the list after a save, so it shows the new status', async () => {
+    const router = renderAt('/settings/feedback', Infinity);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'The timer skips a lap' }));
+    await user.click(
+      within(await screen.findByRole('radiogroup', { name: 'Status' })).getByLabelText('Done'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Feedback saved')).toBeInTheDocument();
+    const lists = gets('/api/v1/feedback').length;
+
+    await router.navigate(-1);
+    await waitFor(() => expect(gets('/api/v1/feedback').length).toBeGreaterThan(lists));
+    const [row] = await screen.findAllByRole('listitem');
+    await waitFor(() => expect(row).toHaveTextContent('Done'));
+  });
+
+  it('keeps a draft when the item is refetched with someone else’s change', async () => {
+    renderAt(`/settings/feedback/${SHOT}`);
+    const user = userEvent.setup();
+    const note = await screen.findByLabelText(/Note/);
+    await user.type(note, 'My draft');
+
+    const stored = server.feedback.find((f) => f.id === SHOT);
+    if (!stored) throw new Error('no item');
+    stored.status = 'triaged';
+    await qc.refetchQueries();
+    await waitFor(() => expect(screen.getAllByText('Triaged').length).toBeGreaterThan(1));
+    expect(screen.getByLabelText(/Note/)).toHaveValue('My draft');
+  });
+
+  it('leaves a stored note’s whitespace alone when only the status changes', async () => {
+    server.feedback.push(
+      item(BARE, {
+        triage: { note: '  indented\n', issue_url: null, updated_at: '2026-12-01T10:00:00Z' },
+      }),
+    );
+    renderAt(`/settings/feedback/${BARE}`);
+    const user = userEvent.setup();
+    await user.click(
+      within(await screen.findByRole('radiogroup', { name: 'Status' })).getByLabelText('Triaged'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(server.requests.filter((r) => r.method === 'PATCH')).toHaveLength(1),
+    );
+    expect(server.requests.find((r) => r.method === 'PATCH')?.body).toEqual({ status: 'triaged' });
   });
 });
 
