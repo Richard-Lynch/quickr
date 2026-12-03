@@ -6,6 +6,8 @@ import QuickrCore
 /// `@RequiredKey` and a missing key fails.
 public struct FeedbackDTO: Codable, Sendable, Hashable, WireResponse {
     public var id: String
+    /// Open strings: an unknown source or kind maps to `.other` (feedback.md §18).
+    public var source: String
     public var kind: String
     public var submittedAt: Date
     public var status: String
@@ -13,27 +15,29 @@ public struct FeedbackDTO: Codable, Sendable, Hashable, WireResponse {
     @RequiredKey public var comment: FeedbackCommentDTO?
     @RequiredKey public var device: FeedbackDeviceDTO?
     @RequiredKey public var build: FeedbackBuildDTO?
-    @RequiredKey public var tester: FeedbackTesterDTO?
+    @RequiredKey public var reporter: FeedbackReporterDTO?
     @RequiredKey public var triage: FeedbackTriageDTO?
     @RequiredKey public var screenshots: [FeedbackScreenshotDTO]?
     @RequiredKey public var crashLog: FeedbackCrashLogDTO?
-    @RequiredKey public var source: FeedbackSourceDTO?
-    /// Free-form: its own keys are Apple's and none is required.
-    @RequiredKey public var raw: JSONValue?
+    @RequiredKey public var ingest: FeedbackIngestDTO?
+    /// Free-form: its keys are the source's and none is required.
+    @RequiredKey public var sourceData: JSONValue?
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, status, summary, comment, device, build, tester, triage, screenshots, source, raw
+        case id, source, kind, status, summary, comment, device, build, reporter, triage, screenshots, ingest
         case submittedAt = "submitted_at"
         case crashLog = "crash_log"
+        case sourceData = "source_data"
     }
 
     public func toDomain() throws -> Feedback {
         Feedback(
-            id: try .wire(id, "feedback.id"), kind: try wireEnum(kind, "feedback.kind"), submittedAt: submittedAt,
-            status: try wireEnum(status, "feedback.status"), summary: summary, comment: comment?.toDomain(),
-            device: device?.toDomain(), build: build?.toDomain(), tester: tester?.toDomain(),
-            triage: triage?.toDomain(), screenshots: try screenshots?.toDomain(), crashLog: crashLog?.toDomain(),
-            source: try source?.toDomain(), raw: raw)
+            id: try .wire(id, "feedback.id"), source: FeedbackSource(rawValue: source),
+            kind: FeedbackKind(rawValue: kind), submittedAt: submittedAt,
+            status: try wireEnum(status, "feedback.status"),
+            summary: summary, comment: comment?.toDomain(), device: device?.toDomain(), build: build?.toDomain(),
+            reporter: reporter?.toDomain(), triage: triage?.toDomain(), screenshots: try screenshots?.toDomain(),
+            crashLog: crashLog?.toDomain(), ingest: try ingest?.toDomain(), sourceData: sourceData)
     }
 }
 
@@ -117,7 +121,7 @@ public struct FeedbackBuildDTO: Codable, Sendable, Hashable, DomainConvertible {
     }
 }
 
-public struct FeedbackTesterDTO: Codable, Sendable, Hashable, DomainConvertible {
+public struct FeedbackReporterDTO: Codable, Sendable, Hashable, DomainConvertible {
     @RequiredKey public var email: String?
     @RequiredKey public var firstName: String?
     @RequiredKey public var lastName: String?
@@ -128,8 +132,8 @@ public struct FeedbackTesterDTO: Codable, Sendable, Hashable, DomainConvertible 
         case lastName = "last_name"
     }
 
-    public func toDomain() -> Feedback.Tester {
-        Feedback.Tester(email: email, firstName: firstName, lastName: lastName)
+    public func toDomain() -> Feedback.Reporter {
+        Feedback.Reporter(email: email, firstName: firstName, lastName: lastName)
     }
 }
 
@@ -179,24 +183,24 @@ public struct FeedbackCrashLogDTO: Codable, Sendable, Hashable, DomainConvertibl
     public func toDomain() -> Feedback.CrashLog { Feedback.CrashLog(text: text, truncated: truncated) }
 }
 
-public struct FeedbackSourceDTO: Codable, Sendable, Hashable, DomainConvertible {
-    public var ascId: String
+public struct FeedbackIngestDTO: Codable, Sendable, Hashable, DomainConvertible {
+    public var sourceId: String
     public var receivedAt: Date
     public var ingestState: String
     @RequiredKey public var ingestError: String?
     @RequiredKey public var webhookEventId: String?
 
     enum CodingKeys: String, CodingKey {
-        case ascId = "asc_id"
+        case sourceId = "source_id"
         case receivedAt = "received_at"
         case ingestState = "ingest_state"
         case ingestError = "ingest_error"
         case webhookEventId = "webhook_event_id"
     }
 
-    public func toDomain() throws -> Feedback.Source {
-        Feedback.Source(
-            ascId: ascId, receivedAt: receivedAt, ingestState: try wireEnum(ingestState, "source.ingest_state"),
+    public func toDomain() throws -> Feedback.Ingest {
+        Feedback.Ingest(
+            sourceId: sourceId, receivedAt: receivedAt, ingestState: try wireEnum(ingestState, "ingest.ingest_state"),
             ingestError: ingestError, webhookEventId: webhookEventId)
     }
 }

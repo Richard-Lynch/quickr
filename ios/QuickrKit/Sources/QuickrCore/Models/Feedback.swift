@@ -1,9 +1,53 @@
 import Foundation
 
-/// TestFlight feedback (feedback.md §9): a tester's screenshots with a comment, or a crash report.
-/// Online only: never synced into the store.
-public enum FeedbackKind: String, Sendable, Hashable, CaseIterable {
+/// Feedback (feedback.md §9): from TestFlight today, a tester's screenshots with a comment or a crash
+/// report. Online only: never synced into the store.
+///
+/// Where it came from. Open: a source this build doesn't know decodes as `other` and shows its
+/// name (feedback.md §18).
+public enum FeedbackSource: Sendable, Hashable {
+    case testflight
+    case other(String)
+
+    public init(rawValue: String) {
+        self = rawValue == "testflight" ? .testflight : .other(rawValue)
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .testflight: "testflight"
+        case .other(let name): name
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .testflight: "TestFlight"
+        case .other(let name): name.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+}
+
+/// What it is. Open: a source may add kinds (`text`, `review`, …) without breaking this build.
+public enum FeedbackKind: Sendable, Hashable {
     case screenshot, crash
+    case other(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "screenshot": self = .screenshot
+        case "crash": self = .crash
+        default: self = .other(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .screenshot: "screenshot"
+        case .crash: "crash"
+        case .other(let name): name
+        }
+    }
 }
 
 /// Triage status: new → triaged → done (or won't fix).
@@ -23,10 +67,11 @@ public enum FeedbackStatus: String, Sendable, Hashable, CaseIterable, Identifiab
 }
 
 /// A field group asked for with `include` (§9.2). By default only the basics come back; `all` is
-/// every group except `raw`.
+/// every group except `source_data`.
 public enum FeedbackInclude: String, Sendable, Hashable, CaseIterable {
-    case comment, device, build, tester, triage, screenshots, source, raw, all
+    case comment, device, build, reporter, triage, screenshots, ingest, all
     case crashLog = "crash_log"
+    case sourceData = "source_data"
 }
 
 /// How far the server got fetching a submission from Apple (§4.4).
@@ -44,6 +89,7 @@ public enum FeedbackScreenshotError: String, Sendable, Hashable, CaseIterable {
 /// One feedback item: the basics, and each group that was asked for (nil otherwise).
 public struct Feedback: Sendable, Hashable, Identifiable {
     public var id: UUID
+    public var source: FeedbackSource
     public var kind: FeedbackKind
     public var submittedAt: Date
     public var status: FeedbackStatus
@@ -52,22 +98,24 @@ public struct Feedback: Sendable, Hashable, Identifiable {
     public var comment: Comment?
     public var device: Device?
     public var build: Build?
-    public var tester: Tester?
+    public var reporter: Reporter?
     public var triage: Triage?
     /// By index; empty for a crash.
     public var screenshots: [Screenshot]?
     public var crashLog: CrashLog?
-    public var source: Source?
-    /// Apple's resource as stored, passed through as is (no screen shows it).
-    public var raw: JSONValue?
+    public var ingest: Ingest?
+    /// The source's own document (its shape depends on `source`), passed through as is; no
+    /// screen shows it.
+    public var sourceData: JSONValue?
 
     public init(
-        id: UUID, kind: FeedbackKind, submittedAt: Date, status: FeedbackStatus, summary: String,
-        comment: Comment? = nil, device: Device? = nil, build: Build? = nil, tester: Tester? = nil,
-        triage: Triage? = nil, screenshots: [Screenshot]? = nil, crashLog: CrashLog? = nil, source: Source? = nil,
-        raw: JSONValue? = nil
+        id: UUID, source: FeedbackSource = .testflight, kind: FeedbackKind, submittedAt: Date,
+        status: FeedbackStatus, summary: String, comment: Comment? = nil, device: Device? = nil,
+        build: Build? = nil, reporter: Reporter? = nil, triage: Triage? = nil, screenshots: [Screenshot]? = nil,
+        crashLog: CrashLog? = nil, ingest: Ingest? = nil, sourceData: JSONValue? = nil
     ) {
         self.id = id
+        self.source = source
         self.kind = kind
         self.submittedAt = submittedAt
         self.status = status
@@ -75,12 +123,12 @@ public struct Feedback: Sendable, Hashable, Identifiable {
         self.comment = comment
         self.device = device
         self.build = build
-        self.tester = tester
+        self.reporter = reporter
         self.triage = triage
         self.screenshots = screenshots
         self.crashLog = crashLog
-        self.source = source
-        self.raw = raw
+        self.ingest = ingest
+        self.sourceData = sourceData
     }
 
     public struct Comment: Sendable, Hashable {
@@ -156,7 +204,8 @@ public struct Feedback: Sendable, Hashable, Identifiable {
         }
     }
 
-    public struct Tester: Sendable, Hashable {
+    /// Who sent it (TestFlight: the tester).
+    public struct Reporter: Sendable, Hashable {
         public var email: String?
         public var firstName: String?
         public var lastName: String?
@@ -225,18 +274,20 @@ public struct Feedback: Sendable, Hashable, Identifiable {
         }
     }
 
-    public struct Source: Sendable, Hashable {
-        public var ascId: String
+    /// How the server got it from its source.
+    public struct Ingest: Sendable, Hashable {
+        /// The source's own id for it (TestFlight: Apple's submission id).
+        public var sourceId: String
         public var receivedAt: Date
         public var ingestState: FeedbackIngestState
         public var ingestError: String?
         public var webhookEventId: String?
 
         public init(
-            ascId: String, receivedAt: Date, ingestState: FeedbackIngestState, ingestError: String?,
+            sourceId: String, receivedAt: Date, ingestState: FeedbackIngestState, ingestError: String?,
             webhookEventId: String?
         ) {
-            self.ascId = ascId
+            self.sourceId = sourceId
             self.receivedAt = receivedAt
             self.ingestState = ingestState
             self.ingestError = ingestError

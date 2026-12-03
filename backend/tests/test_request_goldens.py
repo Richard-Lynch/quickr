@@ -43,7 +43,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.db import get_sessionmaker
-from app.models import Feedback, FeedbackKind, LiveActivityToken
+from app.models import Feedback, FeedbackKind, FeedbackSourceName, LiveActivityToken
 from app.schemas.api import (
     ApnsDeviceIn,
     ApnsDeviceRef,
@@ -320,10 +320,11 @@ async def feedback(client: httpx.AsyncClient) -> None:
         db.add(
             Feedback(
                 id=UUID(FEEDBACK_ID),
-                asc_id="golden-feedback",
+                source=FeedbackSourceName.testflight,
+                source_id="golden-feedback",
                 kind=FeedbackKind.screenshot,
                 submitted_at=datetime(2026, 12, 2, 9, 15, tzinfo=UTC),
-                raw={},
+                source_data={},
             )
         )
         await db.commit()

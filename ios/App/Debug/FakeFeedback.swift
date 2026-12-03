@@ -8,7 +8,7 @@ import UIKit
 /// The fake server's TestFlight feedback (`-QuickrUITest`, feedback.md §9): three items, newest
 /// first (a screenshot with one of its two images missing, a triaged crash with its log, a done
 /// screenshot), the status PATCH (`FeedbackUITests`), and generated PNG screenshots. Every group
-/// but `raw` is always filled, whatever `include` asked for; one page, no cursor.
+/// but `source_data` is always filled, whatever `include` asked for; one page, no cursor.
 enum FakeFeedback {
     static let screenshotId = UUID(uuidString: "00000000-0000-4000-8000-0000000000c1")!
     static let crashId = UUID(uuidString: "00000000-0000-4000-8000-0000000000c2")!
@@ -43,7 +43,7 @@ enum FakeFeedback {
                 statuses.withLock { $0[id] = status }
                 object["status"] = status
             }
-            for group in ["comment", "device", "build", "tester", "screenshots", "crash_log", "source"] {
+            for group in ["comment", "device", "build", "reporter", "screenshots", "crash_log", "ingest"] {
                 object[group] = NSNull()
             }
             return json(200, object)
@@ -58,7 +58,7 @@ enum FakeFeedback {
         return notFound
     }
 
-    /// The item with every group but `raw`.
+    /// The item with every group but `source_data`.
     private static func item(_ id: UUID) -> [String: Any]? {
         guard let status = statuses.withLock({ $0[id] }) else { return nil }
         let now = Date()
@@ -78,9 +78,10 @@ enum FakeFeedback {
             "screen_width_pt": 440, "screen_height_pt": 956, "app_uptime_ms": 754_000,
             "disk_bytes_available": 69_222_400_000, "disk_bytes_total": 511_414_849_536,
         ]
-        let tester: [String: Any] = ["email": "tester@example.com", "first_name": "Test", "last_name": "Tester"]
+        let reporter: [String: Any] = ["email": "tester@example.com", "first_name": "Test", "last_name": "Tester"]
         var object: [String: Any] = [
-            "id": id.wireString, "status": status, "device": device, "tester": tester, "raw": NSNull(),
+            "id": id.wireString, "status": status, "source": "testflight", "device": device, "reporter": reporter,
+            "source_data": NSNull(),
             "build": ["app_version": "0.4.5", "build_number": "20261201.092155", "bundle_id": "com.bahumia.quickr"],
         ]
         let (comment, submitted, note, issue): (String, Double, Any, Any)
@@ -114,8 +115,8 @@ enum FakeFeedback {
         object["summary"] = comment.split(separator: "\n").first.map(String.init) ?? ""
         object["comment"] = ["text": comment]
         object["triage"] = ["note": note, "issue_url": issue, "updated_at": ago(1)]
-        object["source"] = [
-            "asc_id": "AD8JvKbr0BK0Cj9OnM6WO6I", "received_at": ago(submitted), "ingest_state": "complete",
+        object["ingest"] = [
+            "source_id": "AD8JvKbr0BK0Cj9OnM6WO6I", "received_at": ago(submitted), "ingest_state": "complete",
             "ingest_error": NSNull(), "webhook_event_id": NSNull(),
         ]
         return object

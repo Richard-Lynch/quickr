@@ -82,7 +82,7 @@ struct FeedbackListView: View {
             EmptyStateView(
                 icon: .info, title: model.filter == nil ? "No feedback yet" : "Nothing here",
                 message: model.filter == nil
-                    ? "Screenshots and crash reports sent from TestFlight show up here."
+                    ? "Feedback from your testers (TestFlight screenshots and crash reports) shows up here."
                     : "No feedback has the status “\(model.filter?.label ?? "")”.",
                 identifier: "feedback.empty")
         } else {
@@ -133,8 +133,8 @@ struct FeedbackListView: View {
     }
 }
 
-/// One row: the first screenshot (or a crash symbol), the summary, the status, the build, the
-/// device and when.
+/// One row: the first screenshot (or a crash symbol), the summary, the status, the build, then the
+/// source, the device and when.
 private struct FeedbackRow: View {
     let item: Feedback
     let service: FeedbackService?
@@ -165,7 +165,7 @@ private struct FeedbackRow: View {
     }
 
     private var meta: String {
-        [item.device?.model, item.submittedAt.formatted(.relative(presentation: .named))]
+        [item.source.label, item.device?.model, item.submittedAt.formatted(.relative(presentation: .named))]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -179,6 +179,15 @@ private struct FeedbackRow: View {
                     .foregroundStyle(item.kind == .crash ? Color.qr.danger : Color.qr.muted)
             }
         }
+    }
+}
+
+/// Where an item came from, as a quiet capsule ("TestFlight"; an unknown source by its name).
+struct FeedbackSourceChip: View {
+    let source: FeedbackSource
+
+    var body: some View {
+        QuickrBadge(source.label, tone: .neutral).accessibilityIdentifier("feedback.source.\(source.rawValue)")
     }
 }
 

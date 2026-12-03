@@ -81,6 +81,7 @@ struct FeedbackDetailView: View {
             LabeledContent("Submitted") {
                 Text(item.submittedAt.formatted(date: .abbreviated, time: .shortened))
             }
+            LabeledContent("Source") { FeedbackSourceChip(source: item.source) }
         } header: {
             Text(item.summary.isEmpty ? "No comment" : item.summary).textCase(nil).lineLimit(2)
         }
@@ -252,8 +253,8 @@ enum FeedbackMetadata {
         func add(_ label: String, _ value: String?) {
             if let value, !value.isEmpty { rows.append(Row(label: label, value: value)) }
         }
-        add("Tester", item.tester?.displayName)
-        if let email = item.tester?.email, email != item.tester?.displayName { add("Email", email) }
+        add("Reporter", item.reporter?.displayName)
+        if let email = item.reporter?.email, email != item.reporter?.displayName { add("Email", email) }
         add("Build", item.build?.label)
         add("Bundle", item.build?.bundleId)
         if let device = item.device {
@@ -271,12 +272,12 @@ enum FeedbackMetadata {
             }
             add("Watch", device.pairedAppleWatch)
         }
-        if let source = item.source {
-            add("Received", source.receivedAt.formatted(date: .abbreviated, time: .shortened))
-            if source.ingestState != .complete {
+        if let ingest = item.ingest {
+            add("Received", ingest.receivedAt.formatted(date: .abbreviated, time: .shortened))
+            if ingest.ingestState != .complete {
                 add(
                     "Import",
-                    [source.ingestState.rawValue.capitalized, source.ingestError].compactMap { $0 }.joined(
+                    [ingest.ingestState.rawValue.capitalized, ingest.ingestError].compactMap { $0 }.joined(
                         separator: ": "))
             }
         }

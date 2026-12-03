@@ -479,10 +479,11 @@ public struct APIClient: Sendable {
     /// One page of TestFlight feedback, newest first (feedback.md §9.1). `include`, `statuses`:
     /// one query item per value. Pass the previous page's `nextCursor` with the same filters.
     public func listFeedback(
-        statuses: [FeedbackStatus] = [], kind: FeedbackKind? = nil, include: [FeedbackInclude] = [],
-        cursor: String? = nil, limit: Int? = nil, options: RequestOptions = .init()
+        statuses: [FeedbackStatus] = [], source: FeedbackSource? = nil, kind: FeedbackKind? = nil,
+        include: [FeedbackInclude] = [], cursor: String? = nil, limit: Int? = nil, options: RequestOptions = .init()
     ) async throws -> APIResponse<FeedbackPage> {
         let items: [URLQueryItem?] = [
+            source.map { URLQueryItem(name: "source", value: $0.rawValue) },
             kind.map { URLQueryItem(name: "kind", value: $0.rawValue) },
             cursor.map { URLQueryItem(name: "cursor", value: $0) },
             limit.map { URLQueryItem(name: "limit", value: String($0)) },

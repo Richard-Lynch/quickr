@@ -108,11 +108,12 @@ import Testing
     /// purpose: the v2 ids and lap types of a stored timing are absent on a pre-v2 one
     /// (timers2.md §3.3: "iOS decodes all four as plain optionals"), and a `Timer`'s v2 lists
     /// default to `[]` for the v1 shape (§1.4). A `RunState`'s own fields stay required. A
-    /// feedback item's `raw` is Apple's resource, free-form: its keys aren't (feedback.md §12.1).
+    /// feedback item's `source_data` is the source's own document, free-form: its keys aren't
+    /// (feedback.md §12.1).
     static func optionalOnTheWire(_ path: String) -> Bool {
         let patterns = [
             #"/segments/\d+/(lap_type|event_id|opened_by)$"#, #"/pauses/\d+/id$"#, #"/timing/terminal_id$"#,
-            #"/timer/(laps|variables)$"#, #"/timer/(steps|laps)/\d+/alerts$"#, #"/raw/.+"#,
+            #"/timer/(laps|variables)$"#, #"/timer/(steps|laps)/\d+/alerts$"#, #"/source_data/.+"#,
         ]
         return patterns.contains { path.range(of: $0, options: .regularExpression) != nil }
     }
@@ -126,10 +127,10 @@ import Testing
         #expect(!Self.optionalOnTheWire("/run/state/next_lap_type"))
         #expect(!Self.optionalOnTheWire("/run/state/open/lap_type"))
         #expect(!Self.optionalOnTheWire("/run/state/segments/1/label"))
-        #expect(Self.optionalOnTheWire("/raw/data/attributes/comment"))
-        #expect(Self.optionalOnTheWire("/items/0/raw/included"))
-        #expect(!Self.optionalOnTheWire("/raw"))
-        #expect(!Self.optionalOnTheWire("/items/0/raw"))
+        #expect(Self.optionalOnTheWire("/source_data/resource/attributes/comment"))
+        #expect(Self.optionalOnTheWire("/items/0/source_data/included"))
+        #expect(!Self.optionalOnTheWire("/source_data"))
+        #expect(!Self.optionalOnTheWire("/items/0/source_data"))
     }
 
     private static let freeFormMaps: Set<String> = ["meta", "option_counts", "json_schema", "effects"]

@@ -151,8 +151,8 @@ public enum Endpoints {
     public static let sendApnsTestPush = Endpoint<ApnsDeviceRefDTO, PushTestResultDTO>(
         "sendApnsTestPush", .post, "/api/v1/push/apns/devices/test")
 
-    /// TestFlight feedback (feedback.md §9). Online only. Query `include` (repeated) on list and
-    /// get; list also `status` (repeated), `kind`, `cursor`, `limit`.
+    /// Feedback (feedback.md §9). Online only. Query `include` (repeated) on list and get; list
+    /// also `status` (repeated), `source`, `kind`, `cursor`, `limit`.
     public static let listFeedback = Endpoint<EmptyBody, FeedbackPageDTO>("listFeedback", .get, "/api/v1/feedback")
     public static let getFeedback = Endpoint<EmptyBody, FeedbackDTO>(
         "getFeedback", .get, "/api/v1/feedback/{feedback_id}")

@@ -14,14 +14,15 @@ import Testing
     @Test func listSendsOneQueryItemPerIncludeAndStatus() async throws {
         let transport = FakeTransport()
         _ = try await APITest.client(transport).listFeedback(
-            statuses: [.new, .wontfix], kind: .crash, include: [.build, .device, .screenshots], cursor: "WyIy",
+            statuses: [.new, .wontfix], source: .testflight, kind: .crash, include: [.build, .device, .screenshots],
+            cursor: "WyIy",
             limit: 30)
         _ = try await APITest.client(transport).listFeedback()
         let query = try #require(transport.requests.first?.url.query(percentEncoded: true))
         #expect(
             query
-                == "include=build&include=device&include=screenshots&status=new&status=wontfix&kind=crash"
-                + "&cursor=WyIy&limit=30")
+                == "include=build&include=device&include=screenshots&status=new&status=wontfix&source=testflight"
+                + "&kind=crash&cursor=WyIy&limit=30")
         #expect(transport.requests[1].url.query() == nil, "no include: the basics only")
         #expect(transport.requests[1].url.path() == "/api/v1/feedback")
     }
@@ -29,10 +30,10 @@ import Testing
     @Test func getSendsIncludeAll() async throws {
         let transport = FakeTransport()
         _ = try await APITest.client(transport).getFeedback(id: Self.id, include: [.all])
-        _ = try await APITest.client(transport).getFeedback(id: Self.id, include: [.crashLog, .raw])
+        _ = try await APITest.client(transport).getFeedback(id: Self.id, include: [.crashLog, .sourceData])
         #expect(transport.requests[0].url.path() == "/api/v1/feedback/\(Self.id.wireString)")
         #expect(transport.requests[0].url.query() == "include=all")
-        #expect(transport.requests[1].url.query() == "include=crash_log&include=raw")
+        #expect(transport.requests[1].url.query() == "include=crash_log&include=source_data")
     }
 
     @Test func updateEncodesOnlyTheFieldsSet() throws {
@@ -92,26 +93,42 @@ import Testing
     @Test func theFixturesMapToTheDomain() throws {
         let detail = try #require(try Self.decode(Endpoints.getFeedback, "getFeedback") as? Feedback)
         #expect(detail.id == Self.id && detail.kind == .screenshot && detail.status == .new)
+        #expect(detail.source == .testflight)
         #expect(detail.summary == "The timer skips a lap")
         #expect(detail.comment?.text?.hasPrefix("  The timer skips a lap  \n") == true, "kept as stored")
         #expect(detail.build?.label == "0.4.5 (20261021.194105)")
         #expect(detail.device?.model == "iPhone17_2" && detail.device?.diskBytesTotal == 511_414_849_536)
-        #expect(detail.tester?.displayName == "Test Tester")
+        #expect(detail.reporter?.displayName == "Test Tester")
         #expect(detail.screenshots?.map(\.available) == [true, false])
         #expect(detail.screenshots?.last?.error == .downloadFailed)
-        #expect(detail.source?.ingestState == .partial)
-        #expect(detail.raw == nil && detail.triage?.issueURL == nil)
+        #expect(detail.ingest?.ingestState == .partial && detail.ingest?.sourceId == "AD8JvKbr0BK0Cj9OnM6WO6I")
+        #expect(detail.sourceData == nil && detail.triage?.issueURL == nil)
 
         let list = try #require(try Self.decode(Endpoints.listFeedback, "listFeedback") as? FeedbackPage)
         #expect(list.items.map(\.kind) == [.screenshot, .crash] && list.nextCursor == nil)
         #expect(list.items.allSatisfy { $0.comment == nil && $0.screenshots == nil && $0.device == nil })
 
-        let raw = try #require(try Self.decode(Endpoints.getFeedback, "getFeedback.raw") as? Feedback)
-        guard case .object(let object)? = raw.raw else {
-            Issue.record("raw is carried through as JSON")
+        let data = try #require(try Self.decode(Endpoints.getFeedback, "getFeedback.source_data") as? Feedback)
+        guard case .object(let object)? = data.sourceData else {
+            Issue.record("source_data is carried through as JSON")
             return
         }
-        #expect(object.keys.sorted() == ["data", "included"])
+        #expect(object.keys.sorted() == ["asc_build_id", "included", "resource"])
+    }
+
+    /// A new source or kind (feedback.md §18) decodes; only the status is closed.
+    @Test func anUnknownSourceOrKindStillDecodes() throws {
+        let body = try #require(try Fixtures.api("getFeedback").body)
+        var object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        object["source"] = "play_store"
+        object["kind"] = "review"
+        let data = try JSONSerialization.data(withJSONObject: object)
+        let item = try #require(try Endpoints.getFeedback.erased.decodeResponse(data) as? Feedback)
+        #expect(item.source == .other("play_store") && item.source.label == "Play Store")
+        #expect(item.kind == .other("review") && item.kind.rawValue == "review")
+        #expect(
+            FeedbackSource(rawValue: "testflight") == .testflight && FeedbackSource.testflight.label == "TestFlight")
+        #expect(FeedbackKind(rawValue: "crash") == .crash)
     }
 
     @Test func anUnknownStatusIsAContractError() throws {
@@ -275,7 +292,7 @@ import Testing
     /// A listFeedback page of basics-only items, all `new` screenshots.
     static func page(_ ids: [UUID], next: String?) -> HTTPResponse {
         let items = ids.map { id in
-            #"{"id": "\#(id.wireString)", "kind": "screenshot", "submitted_at": "2026-12-02T09:15:30Z", "status": "new", "summary": "", "comment": null, "device": null, "build": null, "tester": null, "triage": null, "screenshots": null, "crash_log": null, "source": null, "raw": null}"#
+            #"{"id": "\#(id.wireString)", "source": "testflight", "kind": "screenshot", "submitted_at": "2026-12-02T09:15:30Z", "status": "new", "summary": "", "comment": null, "device": null, "build": null, "reporter": null, "triage": null, "screenshots": null, "crash_log": null, "ingest": null, "source_data": null}"#
         }
         let cursor = next.map { "\"\($0)\"" } ?? "null"
         return APITest.response(
