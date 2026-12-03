@@ -87,6 +87,8 @@ const NO_CACHE = [
   // Runs change by the second: a stale list would reopen stopped runs. The persisted
   // query cache covers offline (timers.md §7.3).
   new RegExp(`^${API_PREFIX}/runs(/|$)`),
+  // Feedback is online-only, and its screenshots are large and private (feedback.md §11).
+  new RegExp(`^${API_PREFIX}/feedback(/|$)`),
 ];
 
 /**

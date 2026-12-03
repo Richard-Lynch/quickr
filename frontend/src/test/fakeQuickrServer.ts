@@ -12,10 +12,15 @@
  * on a known run is applied. An event whose id is in `unavailable` gets a 503.
  * `GET /runs/{id}` (an alias resolves) and `GET /entries/{id}` read them back; a read of an
  * id in `unavailableReads` gets a 503.
+ * Feedback (feedback.md §9): `GET /feedback` (the `include` groups, `status`, `kind`, `source`, a cursor
+ * and `limit`, newest first), `GET /feedback/{id}`, `PATCH /feedback/{id}` (only the fields
+ * sent; basics and `triage` back) and the screenshot bytes, over the full items in `feedback`.
  * Every response carries the identity and level headers (`apiLevel`, `minWebLevel`). A
  * request whose `X-QuickR-Client` level is below `minWebLevel` gets 426 `client_outdated`
  * before any effect (client-versions.md §3.3). Requests are recorded.
  */
+import type { FeedbackOut, FeedbackUpdate } from '../client';
+
 export interface FakeEntry {
   id: string;
   topic_id: string;
@@ -48,6 +53,8 @@ export interface FakeRun {
 }
 
 export interface FakeQuickrServer {
+  /** Feedback items with every group filled; responses keep only the requested ones. */
+  feedback: FeedbackOut[];
   serverId: string;
   topics: Map<string, { status: 'active' | 'archived'; untimed?: boolean }>;
   entries: Map<string, FakeEntry>;
@@ -80,8 +87,16 @@ export function fakeQuickrServer(serverId: string, topicIds: string[]): FakeQuic
     offline: false,
     apiLevel: __API_LEVEL__,
     minWebLevel: 0,
+    feedback: [],
     requests: [],
-    fetch: (input, init) => Promise.resolve(handle(server, input, init)),
+    fetch: async (input, init) => {
+      // The generated client sends one `Request`; read its method, headers and body.
+      if (input instanceof Request && init === undefined) {
+        const text = await input.text();
+        init = { method: input.method, headers: input.headers, ...(text ? { body: text } : {}) };
+      }
+      return handle(server, input, init);
+    },
   };
   return server;
 }
@@ -122,7 +137,10 @@ function handle(server: FakeQuickrServer, input: RequestInfo | URL, init?: Reque
   if (method !== 'GET' && expected !== undefined && expected !== server.serverId) {
     return respond(server, 409, problem('server_mismatch', 'Expected another server'));
   }
-  const path = new URL(url, 'https://q.test').pathname;
+  const parsed = new URL(url, 'https://q.test');
+  const path = parsed.pathname;
+  if (path === '/api/v1/feedback' || path.startsWith('/api/v1/feedback/'))
+    return feedbackRoute(server, method, parsed, body);
   const read = /^\/api\/v1\/(runs|entries)\/([^/]+)$/.exec(path);
   if (method === 'GET' && read)
     return get(server, read[1] ?? '', decodeURIComponent(read[2] ?? ''));
@@ -273,4 +291,80 @@ function runEvent(server: FakeQuickrServer, runId: string, body: unknown): Respo
   };
   server.runs.set(runId, created);
   return respond(server, 201, result(created, 'applied'));
+}
+
+const FEEDBACK_GROUPS = [
+  'comment',
+  'device',
+  'build',
+  'reporter',
+  'triage',
+  'screenshots',
+  'crash_log',
+  'ingest',
+] as const;
+
+/** An item as the API answers it: the basics, and each group only when requested. */
+function feedbackOut(item: FeedbackOut, include: readonly string[]): FeedbackOut {
+  const all = include.includes('all');
+  const out: FeedbackOut = {
+    ...item,
+    source_data: include.includes('source_data') ? item.source_data : null,
+  };
+  for (const g of FEEDBACK_GROUPS) if (!all && !include.includes(g)) out[g] = null;
+  return out;
+}
+
+function feedbackRoute(
+  server: FakeQuickrServer,
+  method: string,
+  url: URL,
+  body: unknown,
+): Response {
+  const include = url.searchParams.getAll('include');
+  const parts = url.pathname.split('/').slice(4).map(decodeURIComponent);
+  if (parts.length === 0 && method === 'GET') {
+    const statuses = url.searchParams.getAll('status');
+    const kind = url.searchParams.get('kind');
+    const sources = url.searchParams.getAll('source');
+    const limit = Number(url.searchParams.get('limit') ?? 50);
+    const cursor = url.searchParams.get('cursor');
+    const sorted = server.feedback
+      .filter((f) => statuses.length === 0 || statuses.includes(f.status))
+      .filter((f) => kind === null || f.kind === kind)
+      .filter((f) => sources.length === 0 || sources.includes(f.source))
+      .sort((a, b) =>
+        a.submitted_at === b.submitted_at
+          ? b.id.localeCompare(a.id)
+          : b.submitted_at.localeCompare(a.submitted_at),
+      );
+    // The cursor is the last listed id (opaque to the client, as the server's is).
+    const start = cursor === null ? 0 : sorted.findIndex((f) => `c:${f.id}` === cursor) + 1;
+    const page = sorted.slice(start, start + limit);
+    const last = page.at(-1);
+    return respond(server, 200, {
+      items: page.map((f) => feedbackOut(f, include)),
+      next_cursor: start + limit < sorted.length && last ? `c:${last.id}` : null,
+    });
+  }
+  const item = server.feedback.find((f) => f.id === parts[0]);
+  if (!item) return respond(server, 404, problem('not_found', 'Feedback not found'));
+  if (parts.length === 1 && method === 'GET')
+    return respond(server, 200, feedbackOut(item, include));
+  if (parts.length === 1 && method === 'PATCH') {
+    const patch = body as FeedbackUpdate;
+    const triage = item.triage ?? { note: null, issue_url: null, updated_at: item.submitted_at };
+    if (patch.status !== undefined) item.status = patch.status;
+    if (patch.note !== undefined) triage.note = patch.note || null;
+    if (patch.issue_url !== undefined) triage.issue_url = patch.issue_url;
+    item.triage = triage;
+    return respond(server, 200, feedbackOut(item, ['triage']));
+  }
+  const shot = item.screenshots?.find((s) => String(s.index) === parts[2]);
+  if (parts[1] === 'screenshots' && method === 'GET' && shot?.available)
+    return new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), {
+      status: 200,
+      headers: { 'Content-Type': 'image/png' },
+    });
+  return respond(server, 404, problem('not_found', 'Not found'));
 }
