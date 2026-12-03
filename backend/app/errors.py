@@ -133,3 +133,32 @@ class RunTooManyEvents(DomainError):
 
     status_code = 422
     code = "run_too_many_events"
+
+
+# --- TestFlight feedback webhook (docs/specs/feedback.md §5.1) --------------------------
+
+
+class FeedbackDisabled(DomainError):
+    """Feedback ingest isn't configured, or the webhook secret is unset."""
+
+    status_code = 503
+    code = "feedback_disabled"
+
+
+class InvalidSignature(DomainError):
+    """The ``x-apple-signature`` HMAC is missing, malformed or doesn't match the body."""
+
+    status_code = 401
+    code = "invalid_signature"
+
+
+class InvalidPayload(DomainError):
+    """A signed body that isn't the JSON event the webhook expects."""
+
+    status_code = 400
+    code = "invalid_payload"
+
+
+class PayloadTooLarge(DomainError):
+    status_code = 413
+    code = "payload_too_large"

@@ -37,6 +37,19 @@ class Settings(BaseSettings):
     # Where the iOS "Update required" screen sends the user (itms-beta:// opens TestFlight).
     ios_update_url: str = "itms-beta://"
 
+    # TestFlight feedback (docs/specs/feedback.md §7). Ingest is off unless the key id, the issuer
+    # id, a key (inline or file) and the app id are all set; the webhook also needs the secret.
+    asc_key_id: str | None = None
+    asc_issuer_id: str | None = None
+    # The .p8 key: PEM text (literal "\n" escapes allowed) or a path to the file.
+    asc_key_p8: str | None = None
+    asc_key_p8_file: str | None = None
+    asc_app_id: str | None = None  # Apple's numeric app id
+    asc_webhook_secret: str | None = None  # the webhook's shared HMAC secret
+    feedback_reconcile_interval_seconds: float = 600.0
+    # Where quickr_feedback.prom is written (§8.2); unset writes nothing.
+    feedback_metrics_dir: str | None = None
+
     # Background task that sends "topic due" notifications.
     scheduler_enabled: bool = True
     scheduler_interval_seconds: float = 60.0

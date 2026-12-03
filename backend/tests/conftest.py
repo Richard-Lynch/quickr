@@ -56,6 +56,10 @@ TABLES = (
     "app_settings",
     "change_log",
     "deleted_ids",
+    "feedback",
+    "feedback_screenshots",
+    "feedback_crash_logs",
+    "feedback_webhook_events",
 )
 
 
