@@ -64,6 +64,12 @@ import Testing
         #expect(throws: (any Error).self) { try decode(#"{"issue_url": "https://"}"#) }
         #expect(FeedbackUpdateDTO.isValidIssueURL("http://example.com/issues/1"))
         #expect(!FeedbackUpdateDTO.isValidIssueURL("HTTPS://example.com"), "the server's pattern is lowercase")
+        // Lengths are code points, as the server counts: "e" + U+0301 is one Character, two scalars.
+        let accent = "e\u{0301}"
+        let long = "https://x.test/" + String(repeating: accent, count: 1017)  // 15 + 2034 = 2049 scalars
+        #expect(long.count == 1032 && !FeedbackUpdateDTO.isValidIssueURL(long))
+        let note = String(repeating: accent, count: 2001)  // 2001 characters, 4002 scalars
+        #expect(throws: (any Error).self) { try decode(#"{"note": "\#(note)"}"#) }
     }
 
     /// Not `AsyncImage`: the bytes come through the client, with the Access headers.

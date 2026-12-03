@@ -20,7 +20,9 @@ struct FeedbackDetailView: View {
     @State private var issueDraft = ""
     /// Whether the drafts hold the loaded triage (the list's basics have none).
     @State private var draftsLoaded = false
-    @FocusState private var editingTriage: Bool
+    @FocusState private var focused: TriageField?
+
+    private enum TriageField: Hashable { case note, issueURL }
 
     private struct ViewedScreenshot: Identifiable {
         var index: Int
@@ -61,6 +63,7 @@ struct FeedbackDetailView: View {
         .refreshable { await model.load() }
         .task { await model.load() }
         // Another server (or a reset): this item belongs to the old one.
+        .onChange(of: model.item?.triage) { old, new in reconcile(old, new) }
         .onChange(of: session.binding) { _, now in if now != binding { dismiss() } }
         .fullScreenCover(item: $viewing) { shot in
             if let service = service {
@@ -201,10 +204,14 @@ struct FeedbackDetailView: View {
                 TextField("Note", text: $noteDraft, axis: .vertical)
                     .lineLimit(3...8)
                     .font(.qr(.body))
-                    .focused($editingTriage)
+                    .focused($focused, equals: .note)
+                    .disabled(model.isSaving)
                     .onChange(of: noteDraft) { _, text in
-                        if text.count > FeedbackUpdateDTO.maxNoteLength {
-                            noteDraft = String(text.prefix(FeedbackUpdateDTO.maxNoteLength))
+                        // The server's limit counts code points, as `String.unicodeScalars` does.
+                        let scalars = text.unicodeScalars
+                        if scalars.count > FeedbackUpdateDTO.maxNoteLength {
+                            noteDraft = String(
+                                String.UnicodeScalarView(scalars.prefix(FeedbackUpdateDTO.maxNoteLength)))
                         }
                     }
                     .accessibilityIdentifier("feedback.note")
@@ -214,7 +221,8 @@ struct FeedbackDetailView: View {
                     .textContentType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .focused($editingTriage)
+                    .focused($focused, equals: .issueURL)
+                    .disabled(model.isSaving)
                     .accessibilityIdentifier("feedback.issueURL")
                 if change == .invalidIssueURL {
                     Text(FeedbackDetailModel.invalidIssueURLMessage)
@@ -242,6 +250,17 @@ struct FeedbackDetailView: View {
         }
     }
 
+    /// The stored triage changed (a load, a status change's answer, a save, a rollback): a field
+    /// still showing the old stored value follows the new one; one the reader edited keeps the
+    /// edit. So a failed save shows the rolled-back values, and a refresh never leaves a clean
+    /// field stale (where saving another field would overwrite the newer value).
+    private func reconcile(_ old: Feedback.Triage?, _ new: Feedback.Triage?) {
+        guard draftsLoaded else { return resetDrafts(new) }
+        guard let new else { return }
+        if noteDraft == (old?.note ?? "") { noteDraft = new.note ?? "" }
+        if issueDraft == (old?.issueURL ?? "") { issueDraft = new.issueURL ?? "" }
+    }
+
     private func isChange(_ change: FeedbackDetailModel.TriageChange) -> Bool {
         if case .change = change { return true }
         return false
@@ -254,7 +273,7 @@ struct FeedbackDetailView: View {
     }
 
     private func saveTriage() async {
-        editingTriage = false
+        focused = nil
         if let message = await model.saveTriage(note: noteDraft, issueURL: issueDraft) {
             _ = environment.toasts.show(Toast("Couldn’t save", message: message, tone: .danger))
         } else {

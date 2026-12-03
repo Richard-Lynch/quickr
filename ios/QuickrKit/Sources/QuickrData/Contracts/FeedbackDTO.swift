@@ -244,7 +244,7 @@ public struct FeedbackUpdateDTO: Codable, Sendable, Hashable {
         }
         note = try container.decodeNullable(String.self, forKey: .note)
         issueURL = try container.decodeNullable(String.self, forKey: .issueURL)
-        if case .value(let text) = note, text.count > Self.maxNoteLength {
+        if case .value(let text) = note, text.unicodeScalars.count > Self.maxNoteLength {
             throw DecodingError.dataCorruptedError(forKey: .note, in: container, debugDescription: "note too long")
         }
         if case .value(let url) = issueURL, !Self.isValidIssueURL(url) {
@@ -260,9 +260,12 @@ public struct FeedbackUpdateDTO: Codable, Sendable, Hashable {
         try container.encode(issueURL, forKey: .issueURL)
     }
 
-    /// The server's rule: `https?://\S+` (lowercase scheme), at most 2048 characters.
+    /// The server's rule: `https?://\S+` (lowercase scheme), at most 2048 code points (Python's
+    /// `len`, not Swift's grapheme count).
     public static func isValidIssueURL(_ text: String) -> Bool {
-        guard text.count <= maxIssueURLLength, !text.contains(where: \.isWhitespace) else { return false }
+        guard text.unicodeScalars.count <= maxIssueURLLength, !text.contains(where: \.isWhitespace) else {
+            return false
+        }
         return ["http://", "https://"].contains { text.hasPrefix($0) && text.count > $0.count }
     }
 }
