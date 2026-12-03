@@ -11,12 +11,14 @@ from fastmcp.utilities.lifespan import combine_lifespans
 from app import client_versions
 from app.api.identity import EPOCH_HEADER, SERVER_ID_HEADER, SERVER_TIME_HEADER, IdentityHeadersMiddleware
 from app.api.routes import router, unchecked_router
+from app.api.webhooks import webhook_router
 from app.client_versions import API_LEVEL_HEADER, MIN_CLIENT_LEVEL_HEADER, ClientVersionMiddleware
 from app.config import get_settings
 from app.errors import DomainError
 from app.mcp_server import mcp
 from app.schemas.base import FieldIssue, Problem, error_loc, error_message
 from app.services import scheduler
+from app.services.feedback import reconcile as feedback_reconcile
 from app.services.push import apns
 
 
@@ -33,7 +35,9 @@ def create_app() -> FastAPI:
         version="1.0.0",
         description="Config-driven topics, questions and answer entries.",
         # Entered in order, exited in reverse: the scheduler stops before APNs closes.
-        lifespan=combine_lifespans(apns.lifespan, scheduler.lifespan, mcp_app.lifespan),
+        lifespan=combine_lifespans(
+            apns.lifespan, scheduler.lifespan, feedback_reconcile.lifespan, mcp_app.lifespan
+        ),
         generate_unique_id_function=_operation_id,
     )
     # Innermost first. Feed pages and entry lists are large, repetitive JSON (~10x smaller
@@ -77,6 +81,7 @@ def create_app() -> FastAPI:
 
     app.include_router(unchecked_router, prefix="/api/v1")
     app.include_router(router, prefix="/api/v1")
+    app.include_router(webhook_router, prefix="/api/v1")
     app.mount("/mcp", mcp_app)
     return app
 

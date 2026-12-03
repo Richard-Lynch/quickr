@@ -1,0 +1,15 @@
+{
+  "data": {
+    "type": "betaCrashLogs",
+    "id": "b2a1c3d4-0000-4000-8000-00000000c001",
+    "attributes": {
+      "logText": "Incident Identifier: 00000000-0000-4000-8000-000000000000\nHardware Model: iPhone17,2\nProcess: quickR [1234]\nException Type: EXC_CRASH (SIGABRT)\n\nThread 0 Crashed:\n0   libsystem_kernel.dylib  0x0000000100000000 __pthread_kill + 8\n"
+    },
+    "links": {
+      "self": "https://api.appstoreconnect.apple.com/v1/betaCrashLogs/b2a1c3d4-0000-4000-8000-00000000c001"
+    }
+  },
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g/crashLog"
+  }
+}
