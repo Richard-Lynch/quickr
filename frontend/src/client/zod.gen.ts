@@ -334,6 +334,155 @@ export const zFeedDeletion = z.object({
 });
 
 /**
+ * FeedbackBuild
+ */
+export const zFeedbackBuild = z.object({
+    app_version: z.string().nullable(),
+    build_number: z.string().nullable(),
+    bundle_id: z.string().nullable()
+});
+
+/**
+ * FeedbackComment
+ */
+export const zFeedbackComment = z.object({
+    text: z.string().nullable()
+});
+
+/**
+ * FeedbackCrashLog
+ */
+export const zFeedbackCrashLog = z.object({
+    text: z.string().nullable(),
+    truncated: z.boolean()
+});
+
+/**
+ * FeedbackDevice
+ */
+export const zFeedbackDevice = z.object({
+    model: z.string().nullable(),
+    family: z.string().nullable(),
+    platform: z.string().nullable(),
+    app_platform: z.string().nullable(),
+    os_version: z.string().nullable(),
+    architecture: z.string().nullable(),
+    locale: z.string().nullable(),
+    time_zone: z.string().nullable(),
+    connection_type: z.string().nullable(),
+    paired_apple_watch: z.string().nullable(),
+    battery_percent: z.int().nullable(),
+    screen_width_pt: z.int().nullable(),
+    screen_height_pt: z.int().nullable(),
+    app_uptime_ms: z.int().nullable(),
+    disk_bytes_available: z.int().nullable(),
+    disk_bytes_total: z.int().nullable()
+});
+
+/**
+ * FeedbackScreenshot
+ */
+export const zFeedbackScreenshot = z.object({
+    index: z.int(),
+    available: z.boolean(),
+    url: z.string().nullable(),
+    width: z.int().nullable(),
+    height: z.int().nullable(),
+    content_type: z.string().nullable(),
+    byte_size: z.int().nullable(),
+    error: z.enum([
+        'too_large',
+        'unsupported_type',
+        'download_failed'
+    ]).nullable()
+});
+
+/**
+ * FeedbackSource
+ */
+export const zFeedbackSource = z.object({
+    asc_id: z.string(),
+    received_at: z.iso.datetime({ offset: true }),
+    ingest_state: z.enum([
+        'complete',
+        'partial',
+        'failed'
+    ]),
+    ingest_error: z.string().nullable(),
+    webhook_event_id: z.string().nullable()
+});
+
+/**
+ * FeedbackTester
+ */
+export const zFeedbackTester = z.object({
+    email: z.string().nullable(),
+    first_name: z.string().nullable(),
+    last_name: z.string().nullable()
+});
+
+/**
+ * FeedbackTriage
+ */
+export const zFeedbackTriage = z.object({
+    note: z.string().nullable(),
+    issue_url: z.string().nullable(),
+    updated_at: z.iso.datetime({ offset: true })
+});
+
+/**
+ * FeedbackOut
+ *
+ * One feedback item: the basics, and each group null unless requested with ``include``.
+ */
+export const zFeedbackOut = z.object({
+    id: z.uuid(),
+    kind: z.enum(['screenshot', 'crash']),
+    submitted_at: z.iso.datetime({ offset: true }),
+    status: z.enum([
+        'new',
+        'triaged',
+        'done',
+        'wontfix'
+    ]),
+    summary: z.string(),
+    comment: zFeedbackComment.nullable(),
+    device: zFeedbackDevice.nullable(),
+    build: zFeedbackBuild.nullable(),
+    tester: zFeedbackTester.nullable(),
+    triage: zFeedbackTriage.nullable(),
+    screenshots: z.array(zFeedbackScreenshot).nullable(),
+    crash_log: zFeedbackCrashLog.nullable(),
+    source: zFeedbackSource.nullable(),
+    raw: z.record(z.string(), z.unknown()).nullable()
+});
+
+/**
+ * FeedbackPage
+ */
+export const zFeedbackPage = z.object({
+    items: z.array(zFeedbackOut),
+    next_cursor: z.string().nullable()
+});
+
+/**
+ * FeedbackUpdate
+ *
+ * Triage. Absent fields are unchanged; ``note`` null or "" clears it, ``issue_url`` null
+ * clears it. Set ``issue_url`` only when a person asks for it.
+ */
+export const zFeedbackUpdate = z.object({
+    status: z.enum([
+        'new',
+        'triaged',
+        'done',
+        'wontfix'
+    ]).optional(),
+    note: z.string().max(4000).nullish(),
+    issue_url: z.string().max(2048).nullish()
+});
+
+/**
  * FieldIssue
  */
 export const zFieldIssue = z.object({
@@ -2093,3 +2242,84 @@ export const zSendApnsTestPushHeaders = z.object({
  * Successful Response
  */
 export const zSendApnsTestPushResponse = zPushTestResult;
+
+export const zListFeedbackQuery = z.object({
+    include: z.array(z.enum([
+        'comment',
+        'device',
+        'build',
+        'tester',
+        'triage',
+        'screenshots',
+        'crash_log',
+        'source',
+        'raw',
+        'all'
+    ])).nullish(),
+    status: z.array(z.enum([
+        'new',
+        'triaged',
+        'done',
+        'wontfix'
+    ])).nullish(),
+    kind: z.enum(['screenshot', 'crash']).nullish(),
+    build: z.string().max(64).nullish(),
+    since: z.iso.datetime({ offset: true }).nullish(),
+    cursor: z.string().max(200).nullish(),
+    limit: z.int().gte(1).lte(200).optional().default(50)
+});
+
+/**
+ * Successful Response
+ */
+export const zListFeedbackResponse = zFeedbackPage;
+
+export const zGetFeedbackPath = z.object({
+    feedback_id: z.uuid()
+});
+
+export const zGetFeedbackQuery = z.object({
+    include: z.array(z.enum([
+        'comment',
+        'device',
+        'build',
+        'tester',
+        'triage',
+        'screenshots',
+        'crash_log',
+        'source',
+        'raw',
+        'all'
+    ])).nullish()
+});
+
+/**
+ * Successful Response
+ */
+export const zGetFeedbackResponse = zFeedbackOut;
+
+export const zUpdateFeedbackBody = zFeedbackUpdate;
+
+export const zUpdateFeedbackHeaders = z.object({
+    'X-QuickR-Expect-Server-Id': z.string().nullish(),
+    'X-QuickR-Expect-Epoch': z.string().nullish()
+});
+
+export const zUpdateFeedbackPath = z.object({
+    feedback_id: z.uuid()
+});
+
+/**
+ * Successful Response
+ */
+export const zUpdateFeedbackResponse = zFeedbackOut;
+
+export const zGetFeedbackScreenshotPath = z.object({
+    feedback_id: z.uuid(),
+    index: z.int().gte(0)
+});
+
+/**
+ * The image bytes.
+ */
+export const zGetFeedbackScreenshotResponse = z.string();

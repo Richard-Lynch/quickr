@@ -1085,6 +1085,310 @@ export type FeedVersion = {
 };
 
 /**
+ * FeedbackBuild
+ */
+export type FeedbackBuild = {
+    /**
+     * App Version
+     */
+    app_version: string | null;
+    /**
+     * Build Number
+     */
+    build_number: string | null;
+    /**
+     * Bundle Id
+     */
+    bundle_id: string | null;
+};
+
+/**
+ * FeedbackComment
+ */
+export type FeedbackComment = {
+    /**
+     * Text
+     */
+    text: string | null;
+};
+
+/**
+ * FeedbackCrashLog
+ */
+export type FeedbackCrashLog = {
+    /**
+     * Text
+     *
+     * Null for screenshots, or when Apple no longer had the log.
+     */
+    text: string | null;
+    /**
+     * Truncated
+     */
+    truncated: boolean;
+};
+
+/**
+ * FeedbackDevice
+ */
+export type FeedbackDevice = {
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Family
+     */
+    family: string | null;
+    /**
+     * Platform
+     */
+    platform: string | null;
+    /**
+     * App Platform
+     */
+    app_platform: string | null;
+    /**
+     * Os Version
+     */
+    os_version: string | null;
+    /**
+     * Architecture
+     */
+    architecture: string | null;
+    /**
+     * Locale
+     */
+    locale: string | null;
+    /**
+     * Time Zone
+     */
+    time_zone: string | null;
+    /**
+     * Connection Type
+     */
+    connection_type: string | null;
+    /**
+     * Paired Apple Watch
+     */
+    paired_apple_watch: string | null;
+    /**
+     * Battery Percent
+     */
+    battery_percent: number | null;
+    /**
+     * Screen Width Pt
+     */
+    screen_width_pt: number | null;
+    /**
+     * Screen Height Pt
+     */
+    screen_height_pt: number | null;
+    /**
+     * App Uptime Ms
+     */
+    app_uptime_ms: number | null;
+    /**
+     * Disk Bytes Available
+     */
+    disk_bytes_available: number | null;
+    /**
+     * Disk Bytes Total
+     */
+    disk_bytes_total: number | null;
+};
+
+/**
+ * FeedbackOut
+ *
+ * One feedback item: the basics, and each group null unless requested with ``include``.
+ */
+export type FeedbackOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Kind
+     */
+    kind: 'screenshot' | 'crash';
+    /**
+     * Submitted At
+     */
+    submitted_at: string;
+    /**
+     * Status
+     */
+    status: 'new' | 'triaged' | 'done' | 'wontfix';
+    /**
+     * Summary
+     *
+     * The comment's first non-blank line, at most 140 characters (+ '…').
+     */
+    summary: string;
+    comment: FeedbackComment | null;
+    device: FeedbackDevice | null;
+    build: FeedbackBuild | null;
+    tester: FeedbackTester | null;
+    triage: FeedbackTriage | null;
+    /**
+     * Screenshots
+     */
+    screenshots: Array<FeedbackScreenshot> | null;
+    crash_log: FeedbackCrashLog | null;
+    source: FeedbackSource | null;
+    /**
+     * Raw
+     *
+     * Apple's resource as received (include=raw only).
+     */
+    raw: {
+        [key: string]: unknown;
+    } | null;
+};
+
+/**
+ * FeedbackPage
+ */
+export type FeedbackPage = {
+    /**
+     * Items
+     */
+    items: Array<FeedbackOut>;
+    /**
+     * Next Cursor
+     *
+     * Pass as `cursor` for the next page; null on the last.
+     */
+    next_cursor: string | null;
+};
+
+/**
+ * FeedbackScreenshot
+ */
+export type FeedbackScreenshot = {
+    /**
+     * Index
+     */
+    index: number;
+    /**
+     * Available
+     */
+    available: boolean;
+    /**
+     * Url
+     *
+     * Same-origin path of the image (GET returns its bytes); null when not available.
+     */
+    url: string | null;
+    /**
+     * Width
+     */
+    width: number | null;
+    /**
+     * Height
+     */
+    height: number | null;
+    /**
+     * Content Type
+     */
+    content_type: string | null;
+    /**
+     * Byte Size
+     */
+    byte_size: number | null;
+    /**
+     * Error
+     */
+    error: 'too_large' | 'unsupported_type' | 'download_failed' | null;
+};
+
+/**
+ * FeedbackSource
+ */
+export type FeedbackSource = {
+    /**
+     * Asc Id
+     */
+    asc_id: string;
+    /**
+     * Received At
+     */
+    received_at: string;
+    /**
+     * Ingest State
+     */
+    ingest_state: 'complete' | 'partial' | 'failed';
+    /**
+     * Ingest Error
+     */
+    ingest_error: string | null;
+    /**
+     * Webhook Event Id
+     */
+    webhook_event_id: string | null;
+};
+
+/**
+ * FeedbackTester
+ */
+export type FeedbackTester = {
+    /**
+     * Email
+     */
+    email: string | null;
+    /**
+     * First Name
+     */
+    first_name: string | null;
+    /**
+     * Last Name
+     */
+    last_name: string | null;
+};
+
+/**
+ * FeedbackTriage
+ */
+export type FeedbackTriage = {
+    /**
+     * Note
+     */
+    note: string | null;
+    /**
+     * Issue Url
+     */
+    issue_url: string | null;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * FeedbackUpdate
+ *
+ * Triage. Absent fields are unchanged; ``note`` null or "" clears it, ``issue_url`` null
+ * clears it. Set ``issue_url`` only when a person asks for it.
+ */
+export type FeedbackUpdate = {
+    /**
+     * Status
+     */
+    status?: 'new' | 'triaged' | 'done' | 'wontfix';
+    /**
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Issue Url
+     *
+     * An http(s) URL.
+     */
+    issue_url?: string | null;
+};
+
+/**
  * FieldIssue
  */
 export type FieldIssue = {
@@ -5488,3 +5792,246 @@ export type SendApnsTestPushResponses = {
 };
 
 export type SendApnsTestPushResponse = SendApnsTestPushResponses[keyof SendApnsTestPushResponses];
+
+export type ListFeedbackData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Include
+         *
+         * Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.
+         */
+        include?: Array<'comment' | 'device' | 'build' | 'tester' | 'triage' | 'screenshots' | 'crash_log' | 'source' | 'raw' | 'all'> | null;
+        /**
+         * Status
+         *
+         * Any of these (repeat).
+         */
+        status?: Array<'new' | 'triaged' | 'done' | 'wontfix'> | null;
+        /**
+         * Kind
+         */
+        kind?: 'screenshot' | 'crash' | null;
+        /**
+         * Build
+         *
+         * The build number, exactly.
+         */
+        build?: string | null;
+        /**
+         * Since
+         *
+         * submitted_at >= since.
+         */
+        since?: string | null;
+        /**
+         * Cursor
+         *
+         * A previous page's next_cursor.
+         */
+        cursor?: string | null;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/feedback';
+};
+
+export type ListFeedbackErrors = {
+    /**
+     * Bad Request
+     */
+    400: Problem;
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Unprocessable Content
+     */
+    422: Problem;
+    /**
+     * The client is below the server's minimum level.
+     */
+    426: ClientOutdatedProblem;
+};
+
+export type ListFeedbackError = ListFeedbackErrors[keyof ListFeedbackErrors];
+
+export type ListFeedbackResponses = {
+    /**
+     * Successful Response
+     */
+    200: FeedbackPage;
+};
+
+export type ListFeedbackResponse = ListFeedbackResponses[keyof ListFeedbackResponses];
+
+export type GetFeedbackData = {
+    body?: never;
+    path: {
+        /**
+         * Feedback Id
+         */
+        feedback_id: string;
+    };
+    query?: {
+        /**
+         * Include
+         *
+         * Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.
+         */
+        include?: Array<'comment' | 'device' | 'build' | 'tester' | 'triage' | 'screenshots' | 'crash_log' | 'source' | 'raw' | 'all'> | null;
+    };
+    url: '/api/v1/feedback/{feedback_id}';
+};
+
+export type GetFeedbackErrors = {
+    /**
+     * Bad Request
+     */
+    400: Problem;
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Unprocessable Content
+     */
+    422: Problem;
+    /**
+     * The client is below the server's minimum level.
+     */
+    426: ClientOutdatedProblem;
+};
+
+export type GetFeedbackError = GetFeedbackErrors[keyof GetFeedbackErrors];
+
+export type GetFeedbackResponses = {
+    /**
+     * Successful Response
+     */
+    200: FeedbackOut;
+};
+
+export type GetFeedbackResponse = GetFeedbackResponses[keyof GetFeedbackResponses];
+
+export type UpdateFeedbackData = {
+    body: FeedbackUpdate;
+    headers?: {
+        /**
+         * X-Quickr-Expect-Server-Id
+         *
+         * Optional: reject with 409 server_mismatch unless this is the server's id.
+         */
+        'X-QuickR-Expect-Server-Id'?: string | null;
+        /**
+         * X-Quickr-Expect-Epoch
+         *
+         * Optional: reject with 409 epoch_mismatch unless this is the current feed epoch.
+         */
+        'X-QuickR-Expect-Epoch'?: string | null;
+    };
+    path: {
+        /**
+         * Feedback Id
+         */
+        feedback_id: string;
+    };
+    query?: never;
+    url: '/api/v1/feedback/{feedback_id}';
+};
+
+export type UpdateFeedbackErrors = {
+    /**
+     * Bad Request
+     */
+    400: Problem;
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Unprocessable Content
+     */
+    422: Problem;
+    /**
+     * The client is below the server's minimum level.
+     */
+    426: ClientOutdatedProblem;
+};
+
+export type UpdateFeedbackError = UpdateFeedbackErrors[keyof UpdateFeedbackErrors];
+
+export type UpdateFeedbackResponses = {
+    /**
+     * Successful Response
+     */
+    200: FeedbackOut;
+};
+
+export type UpdateFeedbackResponse = UpdateFeedbackResponses[keyof UpdateFeedbackResponses];
+
+export type GetFeedbackScreenshotData = {
+    body?: never;
+    path: {
+        /**
+         * Feedback Id
+         */
+        feedback_id: string;
+        /**
+         * Index
+         */
+        index: number;
+    };
+    query?: never;
+    url: '/api/v1/feedback/{feedback_id}/screenshots/{index}';
+};
+
+export type GetFeedbackScreenshotErrors = {
+    /**
+     * Bad Request
+     */
+    400: Problem;
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Unprocessable Content
+     */
+    422: Problem;
+    /**
+     * The client is below the server's minimum level.
+     */
+    426: ClientOutdatedProblem;
+};
+
+export type GetFeedbackScreenshotError = GetFeedbackScreenshotErrors[keyof GetFeedbackScreenshotErrors];
+
+export type GetFeedbackScreenshotResponses = {
+    /**
+     * The image bytes.
+     */
+    200: Blob | File;
+};
+
+export type GetFeedbackScreenshotResponse = GetFeedbackScreenshotResponses[keyof GetFeedbackScreenshotResponses];

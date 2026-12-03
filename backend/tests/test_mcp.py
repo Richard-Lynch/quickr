@@ -14,6 +14,8 @@ from fastmcp.exceptions import ToolError
 from app.db import get_sessionmaker
 from app.mcp_server import mcp
 from app.models import Run
+from tests.conftest import AscOn
+from tests.fake_asc import CDN, HEIC, png_bytes, submission
 from tests.helpers import backdate_schedule, normal_timer, sleep_questions
 from tests.test_api_runs import frozen_clock
 
@@ -54,6 +56,9 @@ async def test_lists_tools_with_schemas(mcp_client: Client[Any]) -> None:
         "list_runs",
         "get_run",
         "edit_run_timing",
+        "list_feedback",
+        "get_feedback",
+        "update_feedback",
     }
     for tool in tools.values():
         assert tool.description
@@ -865,3 +870,101 @@ async def test_instructions_name_the_colours() -> None:
 
 
 # end T2-M3
+
+
+# --- feedback (docs/specs/feedback.md §10) ---------------------------------------------
+
+
+async def _seed_feedback(on: AscOn) -> dict[str, str]:
+    from app.services.feedback.ingest import ingest
+
+    fake = on.fake
+    fake.images[f"{CDN}/p.png"] = png_bytes()
+    fake.images[f"{CDN}/h.heic"] = HEIC
+    fake.add(
+        submission(
+            "screenshot",
+            "S1",
+            "2026-12-01T10:00:00Z",
+            comment="Look",
+            images=[f"{CDN}/p.png", f"{CDN}/h.heic"],
+        )
+    )
+    fake.add(submission("crash", "C1", "2026-11-01T10:00:00Z", comment="Boom"))
+    ids = {}
+    for kind, asc_id in (("screenshot", "S1"), ("crash", "C1")):
+        outcome = await ingest(get_sessionmaker(), on.client, kind, asc_id)  # type: ignore[arg-type]
+        ids[asc_id] = str(outcome.feedback_id)
+    return ids
+
+
+async def test_feedback_tools_have_typed_output(mcp_client: Client[Any]) -> None:
+    tools = {t.name: t for t in await mcp_client.list_tools()}
+    assert "items" in (tools["list_feedback"].output_schema or {})["properties"]
+    assert "summary" in (tools["get_feedback"].output_schema or {})["properties"]
+    assert "triage" in (tools["update_feedback"].output_schema or {})["properties"]
+    assert "never on your own" in (tools["update_feedback"].description or "")
+
+
+async def test_list_feedback_basics_and_include(mcp_client: Client[Any], fake_asc: AscOn) -> None:
+    ids = await _seed_feedback(fake_asc)
+    result = await mcp_client.call_tool("list_feedback", {})
+    page = result.structured_content
+    assert page is not None
+    assert [i["id"] for i in page["items"]] == [ids["S1"], ids["C1"]]
+    assert page["items"][0]["device"] is None
+    assert [c.type for c in result.content] == ["text"]  # no images without screenshots
+    result = await mcp_client.call_tool("list_feedback", {"include": ["device"], "kind": "crash"})
+    assert result.structured_content is not None
+    assert result.structured_content["items"][0]["device"]["model"] == "iPhone17_2"
+
+
+async def test_get_feedback_attaches_images(mcp_client: Client[Any], fake_asc: AscOn) -> None:
+    ids = await _seed_feedback(fake_asc)
+    result = await mcp_client.call_tool("get_feedback", {"feedback_id": ids["S1"], "include": ["all"]})
+    assert result.structured_content is not None
+    assert result.structured_content["comment"] == {"text": "Look"}
+    kinds = [c.type for c in result.content]
+    assert kinds == ["text", "text", "image", "text"]
+    assert result.content[1].text == f"feedback {ids['S1']} screenshot 0 (1320\u00d72868)"  # type: ignore[union-attr]
+    assert result.content[2].mime_type == "image/png"  # type: ignore[union-attr]
+    heic = result.content[3].text  # type: ignore[union-attr]
+    assert heic.endswith(f"not attached (heic): GET /api/v1/feedback/{ids['S1']}/screenshots/1")
+
+
+async def test_list_feedback_limit_with_screenshots(mcp_client: Client[Any], fake_asc: AscOn) -> None:
+    with pytest.raises(ToolError, match="at most 10"):
+        await mcp_client.call_tool("list_feedback", {"include": ["screenshots"], "limit": 11})
+    result = await mcp_client.call_tool("list_feedback", {"include": ["all"]})
+    assert not result.is_error
+
+
+async def test_update_feedback_clears(mcp_client: Client[Any], fake_asc: AscOn) -> None:
+    ids = await _seed_feedback(fake_asc)
+    out = await call(
+        mcp_client,
+        "update_feedback",
+        feedback_id=ids["C1"],
+        status="triaged",
+        note="n",
+        issue_url="https://x.test/1",
+    )
+    assert out["triage"]["note"] == "n"
+    assert out["status"] == "triaged"
+    out = await call(
+        mcp_client, "update_feedback", feedback_id=ids["C1"], clear_note=True, clear_issue_url=True
+    )
+    assert (out["triage"]["note"], out["triage"]["issue_url"], out["status"]) == (None, None, "triaged")
+    with pytest.raises(ToolError, match="not both"):
+        await mcp_client.call_tool(
+            "update_feedback", {"feedback_id": ids["C1"], "note": "x", "clear_note": True}
+        )
+    with pytest.raises(ToolError, match="not found"):
+        await mcp_client.call_tool("get_feedback", {"feedback_id": "00000000-0000-4000-8000-000000000000"})
+
+
+def test_instructions_mention_feedback() -> None:
+    from app.mcp_server import INSTRUCTIONS
+
+    assert "list_feedback" in INSTRUCTIONS
+    assert "issue_url" in INSTRUCTIONS

@@ -23,6 +23,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -430,3 +431,136 @@ class DeletedId(Base):
     # Null when an entry id was reserved before the server ever saw the entry.
     topic_id: Mapped[UUID | None] = mapped_column(default=None)
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+# --- TestFlight feedback (docs/specs/feedback.md §2) -------------------------------------
+
+
+class FeedbackKind(enum.StrEnum):
+    screenshot = "screenshot"
+    crash = "crash"
+
+
+class FeedbackStatus(enum.StrEnum):
+    new = "new"
+    triaged = "triaged"
+    done = "done"
+    wontfix = "wontfix"
+
+
+class FeedbackIngestState(enum.StrEnum):
+    complete = "complete"
+    partial = "partial"
+    failed = "failed"
+
+
+class Feedback(Base):
+    """One App Store Connect feedback submission (a screenshot with a comment, or a crash)."""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    asc_id: Mapped[str] = mapped_column(Text)  # Apple's submission id: the ingest dedupe key
+    kind: Mapped[FeedbackKind] = mapped_column(Enum(FeedbackKind, name="feedback_kind", native_enum=True))
+    status: Mapped[FeedbackStatus] = mapped_column(
+        Enum(FeedbackStatus, name="feedback_status", native_enum=True),
+        default=FeedbackStatus.new,
+        server_default="new",
+    )
+    comment: Mapped[str | None] = mapped_column(Text, default=None)
+    tester_email: Mapped[str | None] = mapped_column(Text, default=None)
+    tester_first_name: Mapped[str | None] = mapped_column(Text, default=None)
+    tester_last_name: Mapped[str | None] = mapped_column(Text, default=None)
+    app_version: Mapped[str | None] = mapped_column(Text, default=None)
+    build_number: Mapped[str | None] = mapped_column(Text, default=None)
+    build_bundle_id: Mapped[str | None] = mapped_column(Text, default=None)
+    asc_build_id: Mapped[str | None] = mapped_column(Text, default=None)
+    # Apple's attributes verbatim (its enum strings such as WIFI, IPHONE, IOS as given).
+    device_model: Mapped[str | None] = mapped_column(Text, default=None)
+    device_family: Mapped[str | None] = mapped_column(Text, default=None)
+    device_platform: Mapped[str | None] = mapped_column(Text, default=None)
+    app_platform: Mapped[str | None] = mapped_column(Text, default=None)
+    os_version: Mapped[str | None] = mapped_column(Text, default=None)
+    architecture: Mapped[str | None] = mapped_column(Text, default=None)
+    locale: Mapped[str | None] = mapped_column(Text, default=None)
+    time_zone: Mapped[str | None] = mapped_column(Text, default=None)
+    connection_type: Mapped[str | None] = mapped_column(Text, default=None)
+    paired_apple_watch: Mapped[str | None] = mapped_column(Text, default=None)
+    battery_percent: Mapped[int | None] = mapped_column(Integer, default=None)
+    screen_width_pt: Mapped[int | None] = mapped_column(Integer, default=None)
+    screen_height_pt: Mapped[int | None] = mapped_column(Integer, default=None)
+    app_uptime_ms: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    disk_bytes_available: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    disk_bytes_total: Mapped[int | None] = mapped_column(BigInteger, default=None)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Apple's resource and its included build and tester, the screenshot URLs' signatures removed.
+    raw: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Missed-delivery accounting (§6.3): reconcile stored it and the webhook never announced it.
+    missed_delivery: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    missed_counted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    webhook_event_id: Mapped[str | None] = mapped_column(Text, default=None)
+    ingest_state: Mapped[FeedbackIngestState] = mapped_column(
+        Enum(FeedbackIngestState, name="feedback_ingest_state", native_enum=True),
+        default=FeedbackIngestState.complete,
+        server_default="complete",
+    )
+    ingest_attempts: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    ingest_error: Mapped[str | None] = mapped_column(Text, default=None)
+    # Triage: set by people (and agents they ask), never by ingest.
+    note: Mapped[str | None] = mapped_column(Text, default=None)
+    issue_url: Mapped[str | None] = mapped_column(Text, default=None)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint("asc_id", name="uq_feedback_asc_id"),
+        CheckConstraint("issue_url ~ '^https?://'", name="ck_feedback_issue_url"),
+        Index("ix_feedback_submitted", "submitted_at", "id"),
+        Index("ix_feedback_status_submitted", "status", "submitted_at", "id"),
+    )
+
+
+class FeedbackScreenshot(Base):
+    """One image of a screenshot submission: its bytes, or why there are none (``error``)."""
+
+    __tablename__ = "feedback_screenshots"
+
+    feedback_id: Mapped[UUID] = mapped_column(ForeignKey("feedback.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)  # the index in Apple's array
+    width: Mapped[int | None] = mapped_column(Integer, default=None)
+    height: Mapped[int | None] = mapped_column(Integer, default=None)
+    content_type: Mapped[str | None] = mapped_column(Text, default=None)  # sniffed from the bytes
+    byte_size: Mapped[int | None] = mapped_column(Integer, default=None)
+    sha256: Mapped[str | None] = mapped_column(Text, default=None)
+    # Never loaded by a list query: only the image endpoint reads it.
+    data: Mapped[bytes | None] = mapped_column(LargeBinary, default=None, deferred=True)
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+
+    __table_args__ = (
+        CheckConstraint("(data IS NULL) <> (error IS NULL)", name="ck_feedback_screenshot_data_or_error"),
+    )
+
+
+class FeedbackCrashLog(Base):
+    __tablename__ = "feedback_crash_logs"
+
+    feedback_id: Mapped[UUID] = mapped_column(ForeignKey("feedback.id", ondelete="CASCADE"), primary_key=True)
+    log_text: Mapped[str] = mapped_column(Text)
+    truncated: Mapped[bool] = mapped_column(Boolean)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FeedbackWebhookEvent(Base):
+    """A signed submission event the webhook received: what tells a missed delivery from a
+    failed fetch (§6.3)."""
+
+    __tablename__ = "feedback_webhook_events"
+
+    event_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    asc_id: Mapped[str] = mapped_column(Text)
+    event_type: Mapped[str] = mapped_column(Text)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_feedback_webhook_events_asc_id", "asc_id"),)

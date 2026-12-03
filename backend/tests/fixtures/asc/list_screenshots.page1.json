@@ -1,0 +1,99 @@
+{
+  "data": [
+    {
+      "type": "betaFeedbackScreenshotSubmissions",
+      "id": "AG1fQ4ZrmjbT6owipICGlzQ",
+      "attributes": {
+        "screenWidthInPoints": 440,
+        "appPlatform": "IOS",
+        "buildBundleId": "com.bahumia.quickr",
+        "timeZone": "Europe/London",
+        "devicePlatform": "IOS",
+        "deviceFamily": "IPHONE",
+        "locale": "en-GB",
+        "diskBytesTotal": 511414849536,
+        "connectionType": "WIFI",
+        "screenshots": [
+          {
+            "url": "https://tf-feedback.itunes.apple.com/eimg/Evo/DLc/IPU/Bc4/CLI/fh7ImUBLMNU/original.jpg?sig=test",
+            "width": 1320,
+            "height": 2868,
+            "expirationDate": "2026-12-09T00:00:00Z"
+          }
+        ],
+        "diskBytesAvailable": 69222400000,
+        "createdDate": "2026-12-03T18:34:23.094Z",
+        "pairedAppleWatch": null,
+        "osVersion": "27.2.1",
+        "comment": "The lap table should allow swipe to delete.\n\nAlso: a big button to time a hold.",
+        "deviceModel": "iPhone17_2",
+        "batteryPercentage": 30,
+        "appUptimeInMilliseconds": null,
+        "screenHeightInPoints": 956,
+        "email": "tester@example.com",
+        "architecture": "arm64e"
+      },
+      "relationships": {
+        "tester": {
+          "data": {
+            "type": "betaTesters",
+            "id": "5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70"
+          }
+        },
+        "build": {
+          "data": null
+        }
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackScreenshotSubmissions/AG1fQ4ZrmjbT6owipICGlzQ"
+      }
+    }
+  ],
+  "included": [
+    {
+      "type": "betaTesters",
+      "id": "5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70",
+      "attributes": {
+        "lastName": "Tester",
+        "firstName": "Test",
+        "inviteType": "EMAIL",
+        "state": null,
+        "appDevices": null,
+        "email": "tester+included@example.com"
+      },
+      "relationships": {
+        "betaGroups": {
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/relationships/betaGroups",
+            "related": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/betaGroups"
+          }
+        },
+        "builds": {
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/relationships/builds",
+            "related": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/builds"
+          }
+        },
+        "apps": {
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/relationships/apps",
+            "related": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70/apps"
+          }
+        }
+      },
+      "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/5f0c2e1a-7b3d-4c8e-9a10-2b3c4d5e6f70"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/apps/6825448752/betaFeedbackScreenshotSubmissions?include=build%2Ctester&sort=-createdDate&limit=50",
+    "next": "https://api.appstoreconnect.apple.com/v1/apps/6825448752/betaFeedbackScreenshotSubmissions?cursor=MQ&include=build%2Ctester&sort=-createdDate&limit=50"
+  },
+  "meta": {
+    "paging": {
+      "total": 2,
+      "limit": 50
+    }
+  }
+}

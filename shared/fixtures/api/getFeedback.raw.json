@@ -1,0 +1,99 @@
+{
+  "body": {
+    "build": null,
+    "comment": null,
+    "crash_log": null,
+    "device": null,
+    "id": "00000000-0000-4000-8000-000000000014",
+    "kind": "crash",
+    "raw": {
+      "data": {
+        "attributes": {
+          "appPlatform": "IOS",
+          "appUptimeInMilliseconds": 5123456,
+          "architecture": "arm64e",
+          "batteryPercentage": 30,
+          "buildBundleId": "com.bahumia.quickr",
+          "comment": "Crashed while in the background ",
+          "connectionType": "WIFI",
+          "createdDate": "2026-10-21T23:04:56.256Z",
+          "deviceFamily": "IPHONE",
+          "deviceModel": "iPhone17_2",
+          "devicePlatform": "IOS",
+          "diskBytesAvailable": 69222400000,
+          "diskBytesTotal": 511414849536,
+          "email": "tester@example.com",
+          "locale": "en-GB",
+          "osVersion": "27.2.1",
+          "pairedAppleWatch": "Apple Watch Series 11",
+          "screenHeightInPoints": 956,
+          "screenWidthInPoints": 440,
+          "timeZone": "Europe/London"
+        },
+        "id": "AJkNqaay7hv3BBsG5EzEV_g",
+        "links": {
+          "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g"
+        },
+        "relationships": {
+          "build": {
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000016",
+              "type": "builds"
+            }
+          },
+          "crashLog": {
+            "links": {
+              "related": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g/crashLog",
+              "self": "https://api.appstoreconnect.apple.com/v1/betaFeedbackCrashSubmissions/AJkNqaay7hv3BBsG5EzEV_g/relationships/crashLog"
+            }
+          },
+          "tester": {
+            "data": {
+              "id": "00000000-0000-4000-8000-000000000017",
+              "type": "betaTesters"
+            }
+          }
+        },
+        "type": "betaFeedbackCrashSubmissions"
+      },
+      "included": [
+        {
+          "attributes": {
+            "version": "20261021.194105"
+          },
+          "id": "00000000-0000-4000-8000-000000000016",
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/builds/00000000-0000-4000-8000-000000000016"
+          },
+          "type": "builds"
+        },
+        {
+          "attributes": {
+            "email": "tester+included@example.com",
+            "firstName": "Test",
+            "lastName": "Tester"
+          },
+          "id": "00000000-0000-4000-8000-000000000017",
+          "links": {
+            "self": "https://api.appstoreconnect.apple.com/v1/betaTesters/00000000-0000-4000-8000-000000000017"
+          },
+          "type": "betaTesters"
+        }
+      ]
+    },
+    "screenshots": null,
+    "source": null,
+    "status": "new",
+    "submitted_at": "2026-10-21T23:04:56.256000Z",
+    "summary": "Crashed while in the background",
+    "tester": null,
+    "triage": null
+  },
+  "operation_id": "getFeedback",
+  "request": {
+    "body": null,
+    "method": "GET",
+    "path": "/api/v1/feedback/00000000-0000-4000-8000-000000000014?include=raw"
+  },
+  "status": 200
+}

@@ -6,11 +6,12 @@ PWA and MCP clients all talk to that origin. The app needs nothing the PWA
 doesn't, apart from two optional things: APNs for push, and a Cloudflare Access
 service token when the origin is behind Cloudflare Access.
 
-| Page                                         | What it covers                                                                                                                      |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| [backend.md](backend.md)                     | Running the stack, and the address the app connects to: on the LAN, or through a Cloudflare tunnel                                  |
-| [apns.md](apns.md)                           | Push to the app: the `.p8` key, mounted through the gitignored compose override                                                     |
-| [cloudflare-access.md](cloudflare-access.md) | Access in front of trackR: the app's service token (kept in the Keychain), `/mcp`, the AASA bypass for Password AutoFill (required) |
+| Page                                             | What it covers                                                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| [backend.md](backend.md)                         | Running the stack, and the address the app connects to: on the LAN, or through a Cloudflare tunnel                                  |
+| [apns.md](apns.md)                               | Push to the app: the `.p8` key, mounted through the gitignored compose override                                                     |
+| [cloudflare-access.md](cloudflare-access.md)     | Access in front of trackR: the app's service token (kept in the Keychain), `/mcp`, the AASA bypass for Password AutoFill (required) |
+| [testflight-feedback.md](testflight-feedback.md) | TestFlight feedback: the App Store Connect key, the webhook and its registration, reconcile, troubleshooting                        |
 
 Secrets never go in the repo. Every id, key and secret in these pages is a
 placeholder, such as `ABCDE12345` or `<client-id>.access`.

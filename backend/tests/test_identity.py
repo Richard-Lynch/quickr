@@ -266,6 +266,8 @@ def test_reopen_and_remove_add_no_mutation() -> None:
         "unarchiveTopic",
         "updateEntry",
         "updateTopic",
+        # Feedback triage (feedback.md §9.5): its precondition is tested in test_api_feedback.py.
+        "updateFeedback",
     }
     assert len(_mutations({"entry": "e", "timed": "t"})) == len(MUTATIONS) == 16
 

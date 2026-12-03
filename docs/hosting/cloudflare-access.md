@@ -250,3 +250,21 @@ Developer ▸ Associated Domains Development on the phone.
 
 The app doesn't use universal links (`applinks`). If it ever does, the same
 bypass covers them.
+
+## 8. The App Store Connect webhook (TestFlight feedback)
+
+App Store Connect posts TestFlight feedback events to
+`/api/v1/webhooks/app-store-connect`. Apple sends no Access token, so that one
+path gets its own application, like the AASA bypass above, but its policy is
+narrower: a self-hosted application for exactly
+`quickr.bahumia.com/api/v1/webhooks/app-store-connect`, with one policy whose
+action is **Bypass** and whose include is the IP range **`17.0.0.0/8`**
+(Apple's), not Everyone. A request from anywhere else matches no policy on the
+path app and is refused; every other path keeps the hostname's application.
+
+The backend still authenticates every delivery: the body's HMAC
+(`x-apple-signature`) must verify with `QUICKR_ASC_WEBHOOK_SECRET`, or the answer
+is 401. If Apple turns out not to deliver from 17/8, the fallback (Everyone,
+HMAC only) needs the owner's explicit go. The infrastructure-as-code setup adds
+the application and verifies it off-network; the details, registration and
+troubleshooting are in [testflight-feedback.md](testflight-feedback.md).
