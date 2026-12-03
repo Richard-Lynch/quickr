@@ -36,8 +36,8 @@ struct FeedbackListView: View {
         // Another server (or a reset) is another list.
         .task(id: session.binding) {
             if model == nil || modelBinding != session.binding {
-                let session = session
-                model = FeedbackListModel { session.feedback }
+                let service = session.feedback
+                model = FeedbackListModel { service }
                 modelBinding = session.binding
             }
             if model?.loaded == false { await model?.refresh() }
@@ -70,14 +70,7 @@ struct FeedbackListView: View {
 
     @ViewBuilder
     private func emptyState(_ model: FeedbackListModel) -> some View {
-        if model.loaded {
-            EmptyStateView(
-                icon: .info, title: model.filter == nil ? "No feedback yet" : "Nothing here",
-                message: model.filter == nil
-                    ? "Screenshots and crash reports sent from TestFlight show up here."
-                    : "No feedback has the status “\(model.filter?.label ?? "")”.",
-                identifier: "feedback.empty")
-        } else if let error = model.error {
+        if let error = model.error {
             EmptyStateView(
                 icon: error == .offline ? .cloudOff : .alert,
                 title: error == .offline ? "You’re offline" : "Couldn’t load feedback", message: error.message,
@@ -85,10 +78,21 @@ struct FeedbackListView: View {
             ) {
                 PrimaryButton("Try again", icon: .sync, size: .medium) { Task { await model.refresh() } }
             }
+        } else if model.loaded {
+            EmptyStateView(
+                icon: .info, title: model.filter == nil ? "No feedback yet" : "Nothing here",
+                message: model.filter == nil
+                    ? "Screenshots and crash reports sent from TestFlight show up here."
+                    : "No feedback has the status “\(model.filter?.label ?? "")”.",
+                identifier: "feedback.empty")
         } else {
-            HStack { Spacer(); ProgressView(); Spacer() }
-                .padding(.vertical, 40)
-                .accessibilityIdentifier("feedback.loading")
+            HStack {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
+            .padding(.vertical, 40)
+            .accessibilityIdentifier("feedback.loading")
         }
     }
 
@@ -102,7 +106,11 @@ struct FeedbackListView: View {
             }
             .accessibilityIdentifier("feedback.footer.error")
         } else if model.hasMore {
-            HStack { Spacer(); ProgressView(); Spacer() }
+            HStack {
+                Spacer()
+                ProgressView()
+                Spacer()
+            }
         }
     }
 

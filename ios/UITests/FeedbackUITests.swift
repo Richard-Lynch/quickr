@@ -101,7 +101,9 @@ final class FeedbackUITests: XCTestCase {
     @MainActor
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-QuickrUITest", "-QuickrServer", "https://quickr.test", "-QuickrOpen", "quickr://settings"]
+        app.launchArguments = [
+            "-QuickrUITest", "-QuickrServer", "https://quickr.test", "-QuickrOpen", "quickr://settings",
+        ]
         app.launch()
         return app
     }

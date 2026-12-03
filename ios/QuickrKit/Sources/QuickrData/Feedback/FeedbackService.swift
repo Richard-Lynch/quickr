@@ -71,7 +71,8 @@ public final class FeedbackService: Sendable {
     public func screenshot(id: UUID, index: Int) async -> Result<Data, Failure> {
         let key = "\(id.wireString)/\(index)"
         if let data = images.data(for: key) { return .success(data) }
-        let result = await call { options in try await client.feedbackScreenshot(id: id, index: index, options: options) }
+        let result = await call { options in try await client.feedbackScreenshot(id: id, index: index, options: options)
+        }
         if case .success(let data) = result { images.store(data, for: key) }
         return result
     }
@@ -118,5 +119,7 @@ private final class ScreenshotCache: @unchecked Sendable {
 
     func data(for key: String) -> Data? { cache.object(forKey: key as NSString) as Data? }
 
-    func store(_ data: Data, for key: String) { cache.setObject(data as NSData, forKey: key as NSString, cost: data.count) }
+    func store(_ data: Data, for key: String) {
+        cache.setObject(data as NSData, forKey: key as NSString, cost: data.count)
+    }
 }

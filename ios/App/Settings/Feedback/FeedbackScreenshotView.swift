@@ -15,6 +15,10 @@ struct FeedbackScreenshotView: View {
     var contentMode: ContentMode = .fit
 
     @State private var phase: Phase = .loading
+    /// The screenshot `phase` is for: SwiftUI may reuse this state for another one.
+    @State private var shown: String?
+
+    private var key: String { "\(feedbackId.wireString)/\(index)" }
 
     private enum Phase {
         case loading
@@ -39,17 +43,21 @@ struct FeedbackScreenshotView: View {
             }
         }
         .accessibilityIdentifier("feedback.screenshot.\(index)")
-        .task(id: "\(feedbackId.wireString)/\(index)") { await load() }
+        .task(id: key) { await load(key) }
     }
 
-    private func load() async {
-        if case .loaded = phase { return }
+    private func load(_ key: String) async {
+        if shown == key, case .loaded = phase { return }
+        shown = key
         if let data = service.cachedScreenshot(id: feedbackId, index: index), let image = UIImage(data: data) {
             phase = .loaded(image)
             return
         }
         phase = .loading
-        switch await service.screenshot(id: feedbackId, index: index) {
+        let result = await service.screenshot(id: feedbackId, index: index)
+        // A newer key's task replaced this one: its answer is for another screenshot.
+        guard !Task.isCancelled, shown == key else { return }
+        switch result {
         case .success(let data):
             if let image = UIImage(data: data) {
                 phase = .loaded(image)

@@ -104,6 +104,9 @@ public final class FeedbackDetailModel {
 
     @ObservationIgnored private let service: @MainActor () -> FeedbackService?
     @ObservationIgnored private let onUpdate: @MainActor (Feedback) -> Void
+    /// Counts status changes: a load that began before one keeps the status and triage on screen
+    /// (its answer may predate the PATCH).
+    @ObservationIgnored private var changes = 0
 
     /// `onUpdate` gets the item after a status change succeeded (the list follows it).
     public init(
@@ -121,9 +124,14 @@ public final class FeedbackDetailModel {
             error = .failed("Connect a server to see feedback.")
             return
         }
+        let before = changes
         switch await service.item(id: id) {
-        case .success(let item):
-            self.item = item
+        case .success(var loaded):
+            if changes != before, let item {
+                loaded.status = item.status
+                loaded.triage = item.triage
+            }
+            item = loaded
             error = nil
         case .failure(let failure):
             error = failure
@@ -135,6 +143,7 @@ public final class FeedbackDetailModel {
         guard var current = item, current.status != status, !isSaving else { return nil }
         guard let service = service() else { return "Connect a server to change the status." }
         let previous = current.status
+        changes += 1
         current.status = status
         item = current
         isSaving = true

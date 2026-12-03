@@ -14,7 +14,8 @@ import Testing
     @Test func listSendsOneQueryItemPerIncludeAndStatus() async throws {
         let transport = FakeTransport()
         _ = try await APITest.client(transport).listFeedback(
-            statuses: [.new, .wontfix], kind: .crash, include: [.build, .device, .screenshots], cursor: "WyIy", limit: 30)
+            statuses: [.new, .wontfix], kind: .crash, include: [.build, .device, .screenshots], cursor: "WyIy",
+            limit: 30)
         _ = try await APITest.client(transport).listFeedback()
         let query = try #require(transport.requests.first?.url.query(percentEncoded: true))
         #expect(
@@ -202,9 +203,39 @@ import Testing
         let service = Self.service(transport)
         let item = Feedback(id: Self.id, kind: .crash, submittedAt: Date(), status: .new, summary: "")
         var updates: [Feedback] = []
-        let detail = FeedbackDetailModel(id: Self.id, item: item, service: { service }, onUpdate: { updates.append($0) })
+        let detail = FeedbackDetailModel(
+            id: Self.id, item: item, service: { service }, onUpdate: { updates.append($0) })
         #expect(await detail.setStatus(.done) == FeedbackService.Failure.offline.message)
         #expect(detail.item?.status == .new && !detail.isSaving && updates.isEmpty)
+    }
+
+    /// A detail load that began before a status change keeps the new status, whichever answers
+    /// first (the GET may have read the row before the PATCH).
+    @Test(arguments: [true, false])
+    func aLoadOverlappingAStatusChangeKeepsTheNewStatus(getAnswersLast: Bool) async throws {
+        let get = try #require(try Fixtures.api("getFeedback").body)  // status new
+        let patch = try #require(try Fixtures.api("updateFeedback").body)  // status triaged
+        let transport = HeldGetTransport(get: APITest.response(200, json: String(decoding: get, as: UTF8.self)))
+        transport.patch = APITest.response(200, json: String(decoding: patch, as: UTF8.self))
+        let service = FeedbackService(client: APITest.client(transport), identity: { APITest.fixtureIdentity })
+        let basics = Feedback(id: Self.id, kind: .screenshot, submittedAt: Date(), status: .new, summary: "")
+        let detail = FeedbackDetailModel(id: Self.id, item: basics, service: { service })
+        let load = Task { await detail.load() }
+        await transport.getArrived()
+        if getAnswersLast {
+            #expect(await detail.setStatus(.triaged) == nil)
+            transport.releaseGet()
+            await load.value
+        } else {
+            let save = Task { await detail.setStatus(.triaged) }
+            await Task.yield()
+            transport.releaseGet()
+            await load.value
+            #expect(await save.value == nil)
+        }
+        #expect(detail.item?.status == .triaged)
+        #expect(detail.item?.triage?.note == "Reproduced on 0.4.5.")
+        #expect(detail.item?.comment != nil, "the rest of the load is kept")
     }
 
     @Test func aFilteredListDropsARowThatLeavesTheFilter() async throws {
@@ -249,5 +280,43 @@ import Testing
         let cursor = next.map { "\"\($0)\"" } ?? "null"
         return APITest.response(
             200, json: #"{"items": [\#(items.joined(separator: ", "))], "next_cursor": \#(cursor)}"#)
+    }
+}
+
+/// Holds every GET until `releaseGet()`; answers a PATCH at once.
+private final class HeldGetTransport: Transport, @unchecked Sendable {
+    private let lock = NSLock()
+    private let getResponse: HTTPResponse
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var arrivals: [CheckedContinuation<Void, Never>] = []
+    private var arrived = false
+    var patch = HTTPResponse(status: 500)
+
+    init(get: HTTPResponse) { getResponse = get }
+
+    func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        guard request.method == .get else { return patch }
+        await withCheckedContinuation { continuation in
+            lock.withLock {
+                held.append(continuation)
+                arrived = true
+                for arrival in arrivals { arrival.resume() }
+                arrivals = []
+            }
+        }
+        return getResponse
+    }
+
+    func getArrived() async {
+        await withCheckedContinuation { continuation in
+            lock.withLock { if arrived { continuation.resume() } else { arrivals.append(continuation) } }
+        }
+    }
+
+    func releaseGet() {
+        lock.withLock {
+            for continuation in held { continuation.resume() }
+            held = []
+        }
     }
 }

@@ -21,7 +21,8 @@ enum FakeFeedback {
         guard path == "/api/v1/feedback" || path.hasPrefix("/api/v1/feedback/") else { return nil }
         let parts = path.split(separator: "/").map(String.init)  // api v1 feedback {id} screenshots {i}
         func json(_ status: Int, _ object: Any) -> HTTPResponse {
-            HTTPResponse(status: status, headers: headers, body: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
+            HTTPResponse(
+                status: status, headers: headers, body: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
         }
         let notFound = json(404, ["code": "not_found", "detail": "feedback not found", "errors": []] as [String: Any])
         if parts.count == 3, request.method == .get {
@@ -138,7 +139,8 @@ enum FakeFeedback {
             }
             UIColor.white.withAlphaComponent(0.85).setFill()
             UIBezierPath(roundedRect: CGRect(x: 16, y: 40, width: size.width - 32, height: 56), cornerRadius: 14).fill()
-            UIBezierPath(roundedRect: CGRect(x: 16, y: 112, width: size.width - 32, height: 120), cornerRadius: 14).fill()
+            UIBezierPath(roundedRect: CGRect(x: 16, y: 112, width: size.width - 32, height: 120), cornerRadius: 14)
+                .fill()
             let label = id == screenshotId ? "Lap 3 · 01:42" : "Cobalt · dark"
             (label as NSString).draw(
                 at: CGPoint(x: 28, y: 58),

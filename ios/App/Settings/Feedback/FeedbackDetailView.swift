@@ -10,7 +10,11 @@ import UIKit
 struct FeedbackDetailView: View {
     let session: AppSession
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
     @State private var model: FeedbackDetailModel
+    /// The bound server's service when the screen opened: another server never gets its PATCH.
+    private let service: FeedbackService?
+    private let binding: AppSession.Binding?
     @State private var viewing: ViewedScreenshot?
 
     private struct ViewedScreenshot: Identifiable {
@@ -20,9 +24,11 @@ struct FeedbackDetailView: View {
 
     init(session: AppSession, item: Feedback, onUpdate: @escaping @MainActor (Feedback) -> Void) {
         self.session = session
+        let service = session.feedback
+        self.service = service
+        binding = session.binding
         _model = State(
-            initialValue: FeedbackDetailModel(
-                id: item.id, item: item, service: { [session] in session.feedback }, onUpdate: onUpdate))
+            initialValue: FeedbackDetailModel(id: item.id, item: item, service: { service }, onUpdate: onUpdate))
     }
 
     var body: some View {
@@ -48,8 +54,10 @@ struct FeedbackDetailView: View {
         .accessibilityIdentifier("feedback.detail")
         .refreshable { await model.load() }
         .task { await model.load() }
+        // Another server (or a reset): this item belongs to the old one.
+        .onChange(of: session.binding) { _, now in if now != binding { dismiss() } }
         .fullScreenCover(item: $viewing) { shot in
-            if let service = session.feedback {
+            if let service = service {
                 FeedbackScreenshotViewer(service: service, feedbackId: model.id, index: shot.index)
             }
         }
@@ -68,7 +76,7 @@ struct FeedbackDetailView: View {
                 }
             }
             .pickerStyle(.menu)
-            .disabled(model.isSaving || session.feedback == nil)
+            .disabled(model.isSaving || service == nil)
             .accessibilityIdentifier("feedback.status")
             LabeledContent("Submitted") {
                 Text(item.submittedAt.formatted(date: .abbreviated, time: .shortened))
@@ -84,7 +92,8 @@ struct FeedbackDetailView: View {
             set: { status in
                 Task {
                     if let message = await model.setStatus(status) {
-                        _ = environment.toasts.show(Toast("Couldn’t change the status", message: message, tone: .danger))
+                        _ = environment.toasts.show(
+                            Toast("Couldn’t change the status", message: message, tone: .danger))
                     }
                 }
             })
@@ -108,7 +117,7 @@ struct FeedbackDetailView: View {
         if let screenshots = item.screenshots, !screenshots.isEmpty {
             Section("Screenshots") {
                 ForEach(screenshots) { shot in
-                    if shot.available, let service = session.feedback {
+                    if shot.available, let service = service {
                         Button {
                             viewing = ViewedScreenshot(index: shot.index)
                         } label: {
