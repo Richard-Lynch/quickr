@@ -619,7 +619,8 @@ enum FakeServer {
 /// `https://quickr.test`: the feed above, run events (`FakeRuns`), entry creates (201, or 422 for a duration over 600 or
 /// when `state` is told to reject the next, so a rejection can be shown), deletes (204, for
 /// Undo after a send), stats and series (`FakeStats`), TOPIC's topic writes (`topicRoute`),
-/// BUILDER-UI's topic reads and versions (`topicDetail`, `versionRoute`), and `getClientVersions`.
+/// BUILDER-UI's topic reads and versions (`topicDetail`, `versionRoute`), TestFlight feedback
+/// (`FakeFeedback`), and `getClientVersions`.
 /// With `state.levels`, every response carries the level headers and a request below the iOS
 /// minimum is refused with 426 `client_outdated` before any route (`levelsRoute`).
 /// Offline (`state`), every request there fails before it is sent; held feed
@@ -643,6 +644,7 @@ private struct FakeServerTransport: Transport {
         if let response = FakeTiming.route(request, headers: headers, appendToFeed: state.appendItem) {
             return response
         }
+        if let response = FakeFeedback.route(request, headers: headers) { return response }
         if request.method == .get, path == "/api/v1/changes" {
             try await state.waitIfFeedHeld()
             let after =

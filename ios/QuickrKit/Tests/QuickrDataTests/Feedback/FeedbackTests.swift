@@ -1,0 +1,253 @@
+import Foundation
+import QuickrCore
+import QuickrData
+import QuickrTestSupport
+import Testing
+
+/// TestFlight feedback on iOS (feedback.md §12.4): the query items, the PATCH body, the image
+/// request, the service's paging and image cache, and the detail's status change.
+@Suite(.timeLimit(.minutes(5))) @MainActor struct FeedbackTests {
+    static let id = UUID(uuidString: "00000000-0000-4000-8000-000000000013")!
+
+    // MARK: Requests
+
+    @Test func listSendsOneQueryItemPerIncludeAndStatus() async throws {
+        let transport = FakeTransport()
+        _ = try await APITest.client(transport).listFeedback(
+            statuses: [.new, .wontfix], kind: .crash, include: [.build, .device, .screenshots], cursor: "WyIy", limit: 30)
+        _ = try await APITest.client(transport).listFeedback()
+        let query = try #require(transport.requests.first?.url.query(percentEncoded: true))
+        #expect(
+            query
+                == "include=build&include=device&include=screenshots&status=new&status=wontfix&kind=crash"
+                + "&cursor=WyIy&limit=30")
+        #expect(transport.requests[1].url.query() == nil, "no include: the basics only")
+        #expect(transport.requests[1].url.path() == "/api/v1/feedback")
+    }
+
+    @Test func getSendsIncludeAll() async throws {
+        let transport = FakeTransport()
+        _ = try await APITest.client(transport).getFeedback(id: Self.id, include: [.all])
+        _ = try await APITest.client(transport).getFeedback(id: Self.id, include: [.crashLog, .raw])
+        #expect(transport.requests[0].url.path() == "/api/v1/feedback/\(Self.id.wireString)")
+        #expect(transport.requests[0].url.query() == "include=all")
+        #expect(transport.requests[1].url.query() == "include=crash_log&include=raw")
+    }
+
+    @Test func updateEncodesOnlyTheFieldsSet() throws {
+        func json(_ body: FeedbackUpdateDTO) throws -> String {
+            let encoder = WireCoding.encoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return String(decoding: try encoder.encode(body), as: UTF8.self)
+        }
+        #expect(try json(FeedbackUpdateDTO(status: .triaged)) == #"{"status":"triaged"}"#)
+        #expect(try json(FeedbackUpdateDTO()) == "{}")
+        #expect(try json(FeedbackUpdateDTO(note: .null, issueURL: .absent)) == #"{"note":null}"#)
+        #expect(
+            try json(FeedbackUpdateDTO(status: .done, note: .value("Fixed."), issueURL: .value("https://x.test/1")))
+                == #"{"issue_url":"https:\/\/x.test\/1","note":"Fixed.","status":"done"}"#)
+    }
+
+    @Test func updateDecodingRefusesWhatTheServerRefuses() throws {
+        func decode(_ json: String) throws -> FeedbackUpdateDTO {
+            try WireCoding.decoder().decode(FeedbackUpdateDTO.self, from: Data(json.utf8))
+        }
+        #expect(try decode("{}") == FeedbackUpdateDTO())
+        #expect(try decode(#"{"note": null, "issue_url": null}"#) == FeedbackUpdateDTO(note: .null, issueURL: .null))
+        #expect(throws: (any Error).self) { try decode(#"{"status": null}"#) }
+        #expect(throws: (any Error).self) { try decode(#"{"status": "closed"}"#) }
+        #expect(throws: (any Error).self) { try decode(#"{"issue_url": "ftp://example.com/1"}"#) }
+        #expect(throws: (any Error).self) { try decode(#"{"issue_url": "https://a b"}"#) }
+        #expect(throws: (any Error).self) { try decode(#"{"issue_url": "https://"}"#) }
+        #expect(FeedbackUpdateDTO.isValidIssueURL("http://example.com/issues/1"))
+        #expect(!FeedbackUpdateDTO.isValidIssueURL("HTTPS://example.com"), "the server's pattern is lowercase")
+    }
+
+    /// Not `AsyncImage`: the bytes come through the client, with the Access headers.
+    @Test func screenshotSendsTheAccessHeadersAndReturnsTheBytes() async throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.image(png)))
+        transport.enqueue(
+            .success(APITest.response(200, json: "<html>portal</html>", headers: ["Content-Type": "text/html"])))
+        let client = APITest.client(
+            transport, credentials: AccessCredentials(clientId: "id.access", clientSecret: "s3cret"))
+        #expect(try await client.feedbackScreenshot(id: Self.id, index: 0).value == png)
+        let request = try #require(transport.requests.first)
+        #expect(request.url.path() == "/api/v1/feedback/\(Self.id.wireString)/screenshots/0")
+        #expect(request.headers[QuickrHeader.cfAccessClientId] == "id.access")
+        #expect(request.headers[QuickrHeader.cfAccessClientSecret] == "s3cret")
+        #expect(request.headers[QuickrHeader.client] != nil)
+        #expect(request.headers["Accept"] == "image/*")
+        guard case .uncertain(.undecodableSuccess) = try await client.feedbackScreenshot(id: Self.id, index: 0).outcome
+        else {
+            Issue.record("a captive portal is not an image")
+            return
+        }
+    }
+
+    // MARK: Decoding
+
+    @Test func theFixturesMapToTheDomain() throws {
+        let detail = try #require(try Self.decode(Endpoints.getFeedback, "getFeedback") as? Feedback)
+        #expect(detail.id == Self.id && detail.kind == .screenshot && detail.status == .new)
+        #expect(detail.summary == "The timer skips a lap")
+        #expect(detail.comment?.text?.hasPrefix("  The timer skips a lap  \n") == true, "kept as stored")
+        #expect(detail.build?.label == "0.4.5 (20261021.194105)")
+        #expect(detail.device?.model == "iPhone17_2" && detail.device?.diskBytesTotal == 511_414_849_536)
+        #expect(detail.tester?.displayName == "Test Tester")
+        #expect(detail.screenshots?.map(\.available) == [true, false])
+        #expect(detail.screenshots?.last?.error == .downloadFailed)
+        #expect(detail.source?.ingestState == .partial)
+        #expect(detail.raw == nil && detail.triage?.issueURL == nil)
+
+        let list = try #require(try Self.decode(Endpoints.listFeedback, "listFeedback") as? FeedbackPage)
+        #expect(list.items.map(\.kind) == [.screenshot, .crash] && list.nextCursor == nil)
+        #expect(list.items.allSatisfy { $0.comment == nil && $0.screenshots == nil && $0.device == nil })
+
+        let raw = try #require(try Self.decode(Endpoints.getFeedback, "getFeedback.raw") as? Feedback)
+        guard case .object(let object)? = raw.raw else {
+            Issue.record("raw is carried through as JSON")
+            return
+        }
+        #expect(object.keys.sorted() == ["data", "included"])
+    }
+
+    @Test func anUnknownStatusIsAContractError() throws {
+        let body = try #require(try Fixtures.api("getFeedback").body)
+        var object = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        object["status"] = "closed"
+        let data = try JSONSerialization.data(withJSONObject: object)
+        #expect(throws: ContractError.self) { try Endpoints.getFeedback.erased.decodeResponse(data) }
+    }
+
+    // MARK: Service and models
+
+    @Test func pagingStopsAtTheLastCursor() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.page([Self.itemId(1), Self.itemId(2)], next: "c1")))
+        transport.enqueue(.success(Self.page([Self.itemId(3)], next: nil)))
+        let service = Self.service(transport)
+        let model = FeedbackListModel { service }
+        await model.refresh()
+        #expect(model.items.map(\.id) == [Self.itemId(1), Self.itemId(2)] && model.hasMore && model.loaded)
+        await model.loadMore()
+        #expect(model.items.map(\.id) == [Self.itemId(1), Self.itemId(2), Self.itemId(3)] && !model.hasMore)
+        await model.loadMore()
+        #expect(transport.requests.count == 2, "no request after the last page")
+        let queries = transport.requests.map { $0.url.query() ?? "" }
+        #expect(queries[0] == "include=build&include=device&include=screenshots&limit=30")
+        #expect(queries[1] == "include=build&include=device&include=screenshots&cursor=c1&limit=30")
+    }
+
+    @Test func theFilterSendsTheStatusAndStartsOver() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.page([Self.itemId(1)], next: "c1")))
+        transport.enqueue(.success(Self.page([], next: nil)))
+        let service = Self.service(transport)
+        let model = FeedbackListModel { service }
+        await model.refresh()
+        await model.setFilter(.done)
+        #expect(model.items.isEmpty && model.loaded && !model.hasMore && model.filter == .done)
+        #expect(transport.requests[1].url.query()?.contains("status=done") == true)
+        #expect(transport.requests[1].url.query()?.contains("cursor") == false)
+    }
+
+    @Test func offlineIsAFailureTheListShows() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.failure(.unreachable("offline")))
+        let service = Self.service(transport)
+        let model = FeedbackListModel { service }
+        await model.refresh()
+        #expect(model.error == .offline && !model.loaded && model.items.isEmpty)
+    }
+
+    @Test func screenshotsAreKeptInMemory() async throws {
+        let png = Data([0x89, 0x50, 0x4E, 0x47])
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.image(png)))
+        let service = Self.service(transport)
+        #expect(service.cachedScreenshot(id: Self.id, index: 0) == nil)
+        #expect(try await service.screenshot(id: Self.id, index: 0).get() == png)
+        #expect(try await service.screenshot(id: Self.id, index: 0).get() == png)
+        #expect(service.cachedScreenshot(id: Self.id, index: 0) == png)
+        #expect(transport.requests.count == 1)
+        // Another index is another image; a failure isn't cached.
+        transport.enqueue(.success(APITest.response(404, json: APITest.problem("not_found"))))
+        #expect(await service.screenshot(id: Self.id, index: 1) == .failure(.notFound))
+        #expect(service.cachedScreenshot(id: Self.id, index: 1) == nil)
+    }
+
+    @Test func aStatusChangeSendsOnePatchAndTheListFollows() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.page([Self.itemId(1), Self.id], next: nil)))
+        let updated = try #require(try Fixtures.api("updateFeedback").body)
+        transport.enqueue(.success(APITest.response(200, json: String(decoding: updated, as: UTF8.self))))
+        let service = Self.service(transport)
+        let list = FeedbackListModel { service }
+        await list.refresh()
+        let item = try #require(list.items.last)
+        let detail = FeedbackDetailModel(id: Self.id, item: item, service: { service }, onUpdate: list.apply)
+        #expect(await detail.setStatus(.triaged) == nil)
+        #expect(detail.item?.status == .triaged && detail.item?.triage?.note == "Reproduced on 0.4.5.")
+        #expect(list.items.last?.status == .triaged)
+        let patch = try #require(transport.requests.last)
+        #expect(patch.method == .patch && patch.headers[QuickrHeader.expectEpoch] == APITest.fixtureIdentity.epoch)
+        #expect(String(decoding: try #require(patch.body), as: UTF8.self) == #"{"status":"triaged"}"#)
+    }
+
+    @Test func aFailedStatusChangeRollsBack() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.failure(.timedOut(requestStarted: true)))
+        let service = Self.service(transport)
+        let item = Feedback(id: Self.id, kind: .crash, submittedAt: Date(), status: .new, summary: "")
+        var updates: [Feedback] = []
+        let detail = FeedbackDetailModel(id: Self.id, item: item, service: { service }, onUpdate: { updates.append($0) })
+        #expect(await detail.setStatus(.done) == FeedbackService.Failure.offline.message)
+        #expect(detail.item?.status == .new && !detail.isSaving && updates.isEmpty)
+    }
+
+    @Test func aFilteredListDropsARowThatLeavesTheFilter() async throws {
+        let transport = FakeTransport()
+        transport.enqueue(.success(Self.page([], next: nil)))
+        transport.enqueue(.success(Self.page([Self.id], next: nil)))
+        let service = Self.service(transport)
+        let list = FeedbackListModel { service }
+        await list.refresh()
+        await list.setFilter(.new)
+        var moved = try #require(list.items.first)
+        moved.status = .done
+        list.apply(moved)
+        #expect(list.items.isEmpty)
+    }
+
+    // MARK: Helpers
+
+    static func itemId(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-4000-8000-%012d", n))! }
+
+    static func decode<Body, Response>(_ endpoint: Endpoint<Body, Response>, _ fixture: String) throws
+        -> any Sendable
+    {
+        try endpoint.erased.decodeResponse(try #require(try Fixtures.api(fixture).body))
+    }
+
+    static func service(_ transport: FakeTransport) -> FeedbackService {
+        FeedbackService(client: APITest.client(transport), identity: { APITest.fixtureIdentity })
+    }
+
+    static func image(_ data: Data) -> HTTPResponse {
+        var response = APITest.response(200, headers: ["Content-Type": "image/png"])
+        response.body = data
+        return response
+    }
+
+    /// A listFeedback page of basics-only items, all `new` screenshots.
+    static func page(_ ids: [UUID], next: String?) -> HTTPResponse {
+        let items = ids.map { id in
+            #"{"id": "\#(id.wireString)", "kind": "screenshot", "submitted_at": "2026-12-02T09:15:30Z", "status": "new", "summary": "", "comment": null, "device": null, "build": null, "tester": null, "triage": null, "screenshots": null, "crash_log": null, "source": null, "raw": null}"#
+        }
+        let cursor = next.map { "\"\($0)\"" } ?? "null"
+        return APITest.response(
+            200, json: #"{"items": [\#(items.joined(separator: ", "))], "next_cursor": \#(cursor)}"#)
+    }
+}

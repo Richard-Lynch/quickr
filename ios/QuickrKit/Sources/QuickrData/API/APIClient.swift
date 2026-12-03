@@ -474,6 +474,55 @@ public struct APIClient: Sendable {
         try await send(Endpoints.deleteLiveActivity, body: body, options: options)
     }
 
+    // MARK: Feedback
+
+    /// One page of TestFlight feedback, newest first (feedback.md §9.1). `include`, `statuses`:
+    /// one query item per value. Pass the previous page's `nextCursor` with the same filters.
+    public func listFeedback(
+        statuses: [FeedbackStatus] = [], kind: FeedbackKind? = nil, include: [FeedbackInclude] = [],
+        cursor: String? = nil, limit: Int? = nil, options: RequestOptions = .init()
+    ) async throws -> APIResponse<FeedbackPage> {
+        let items: [URLQueryItem?] = [
+            kind.map { URLQueryItem(name: "kind", value: $0.rawValue) },
+            cursor.map { URLQueryItem(name: "cursor", value: $0) },
+            limit.map { URLQueryItem(name: "limit", value: String($0)) },
+        ]
+        return try await send(
+            Endpoints.listFeedback,
+            query: Self.feedbackInclude(include) + statuses.map { URLQueryItem(name: "status", value: $0.rawValue) }
+                + items.compactMap { $0 },
+            options: options)
+    }
+
+    public func getFeedback(id: UUID, include: [FeedbackInclude] = [], options: RequestOptions = .init())
+        async throws -> APIResponse<Feedback>
+    {
+        try await send(
+            Endpoints.getFeedback, path: ["feedback_id": id.wireString], query: Self.feedbackInclude(include),
+            options: options)
+    }
+
+    /// Triage: only the fields set in `body` change. Answers the basics and `triage`.
+    public func updateFeedback(id: UUID, _ body: FeedbackUpdateDTO, options: RequestOptions = .init()) async throws
+        -> APIResponse<Feedback>
+    {
+        try await send(Endpoints.updateFeedback, path: ["feedback_id": id.wireString], body: body, options: options)
+    }
+
+    /// A screenshot's bytes, with the Access headers (an `AsyncImage` would send none). A 2xx
+    /// that isn't `image/*` (a captive portal) is `uncertain`.
+    public func feedbackScreenshot(id: UUID, index: Int, options: RequestOptions = .init()) async throws
+        -> APIResponse<Data>
+    {
+        try await send(
+            Endpoints.getFeedbackScreenshot, path: ["feedback_id": id.wireString, "index": String(index)],
+            options: options)
+    }
+
+    private static func feedbackInclude(_ include: [FeedbackInclude]) -> [URLQueryItem] {
+        include.map { URLQueryItem(name: "include", value: $0.rawValue) }
+    }
+
     // MARK: Core
 
     /// Builds, sends and classifies one call. Throws only `APIClientError`.
@@ -499,9 +548,9 @@ public struct APIClient: Sendable {
             result = .failure(.failed(String(describing: error), requestStarted: true))
         }
         let response = APIClassifier.classify(result, expected: expected) { response in
-            if Response.self == CSVBody.self {
+            if let expected = Self.bodyType(Response.self) {
                 let type = response.headers["Content-Type"]?.lowercased() ?? ""
-                guard type.hasPrefix("text/csv") else { throw ContractError.invalid("not text/csv: \(type)") }
+                guard type.hasPrefix(expected) else { throw ContractError.invalid("not \(expected): \(type)") }
             }
             return try Response.decode(response.body, using: WireCoding.decoder()).toDomain()
         }
@@ -509,6 +558,19 @@ public struct APIClient: Sendable {
             await recordLevels(value, outcome: response.outcome, expected: expected)
         }
         return response
+    }
+
+    /// The content type prefix a non-JSON success must have; nil for JSON.
+    private static func bodyType(_ response: any WireResponse.Type) -> String? {
+        if response == CSVBody.self { return "text/csv" }
+        if response == ImageBody.self { return "image/" }
+        return nil
+    }
+
+    private static func accept(_ response: any WireResponse.Type) -> String {
+        if response == CSVBody.self { return "text/csv" }
+        if response == ImageBody.self { return "image/*" }
+        return "application/json"
     }
 
     /// `clientOutdated`, without a request, while `levels` knows this build is too old; nil sends.
@@ -583,7 +645,7 @@ public struct APIClient: Sendable {
         options: RequestOptions, expected: ServerIdentity?
     ) async throws -> HTTPRequest {
         var headers: HTTPHeaders = [
-            "Accept": Response.self == CSVBody.self ? "text/csv" : "application/json",
+            "Accept": Self.accept(Response.self),
             "Cache-Control": "no-store",
             QuickrHeader.channel: Channel.ios.rawValue,
             QuickrHeader.client: clientHeader,
