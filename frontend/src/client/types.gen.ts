@@ -1199,6 +1199,34 @@ export type FeedbackDevice = {
 };
 
 /**
+ * FeedbackIngest
+ */
+export type FeedbackIngest = {
+    /**
+     * Source Id
+     *
+     * The source's id for the item (TestFlight: Apple's submission id).
+     */
+    source_id: string;
+    /**
+     * Received At
+     */
+    received_at: string;
+    /**
+     * Ingest State
+     */
+    ingest_state: 'complete' | 'partial' | 'failed';
+    /**
+     * Ingest Error
+     */
+    ingest_error: string | null;
+    /**
+     * Webhook Event Id
+     */
+    webhook_event_id: string | null;
+};
+
+/**
  * FeedbackOut
  *
  * One feedback item: the basics, and each group null unless requested with ``include``.
@@ -1208,6 +1236,10 @@ export type FeedbackOut = {
      * Id
      */
     id: string;
+    /**
+     * Source
+     */
+    source: 'testflight';
     /**
      * Kind
      */
@@ -1229,20 +1261,20 @@ export type FeedbackOut = {
     comment: FeedbackComment | null;
     device: FeedbackDevice | null;
     build: FeedbackBuild | null;
-    tester: FeedbackTester | null;
+    reporter: FeedbackReporter | null;
     triage: FeedbackTriage | null;
     /**
      * Screenshots
      */
     screenshots: Array<FeedbackScreenshot> | null;
     crash_log: FeedbackCrashLog | null;
-    source: FeedbackSource | null;
+    ingest: FeedbackIngest | null;
     /**
-     * Raw
+     * Source Data
      *
-     * Apple's resource as received (include=raw only).
+     * The source's own document; its shape depends on `source` (include=source_data only).
      */
-    raw: {
+    source_data: {
         [key: string]: unknown;
     } | null;
 };
@@ -1261,6 +1293,26 @@ export type FeedbackPage = {
      * Pass as `cursor` for the next page; null on the last.
      */
     next_cursor: string | null;
+};
+
+/**
+ * FeedbackReporter
+ *
+ * Who sent it (TestFlight: the tester).
+ */
+export type FeedbackReporter = {
+    /**
+     * Email
+     */
+    email: string | null;
+    /**
+     * First Name
+     */
+    first_name: string | null;
+    /**
+     * Last Name
+     */
+    last_name: string | null;
 };
 
 /**
@@ -1301,50 +1353,6 @@ export type FeedbackScreenshot = {
      * Error
      */
     error: 'too_large' | 'unsupported_type' | 'download_failed' | null;
-};
-
-/**
- * FeedbackSource
- */
-export type FeedbackSource = {
-    /**
-     * Asc Id
-     */
-    asc_id: string;
-    /**
-     * Received At
-     */
-    received_at: string;
-    /**
-     * Ingest State
-     */
-    ingest_state: 'complete' | 'partial' | 'failed';
-    /**
-     * Ingest Error
-     */
-    ingest_error: string | null;
-    /**
-     * Webhook Event Id
-     */
-    webhook_event_id: string | null;
-};
-
-/**
- * FeedbackTester
- */
-export type FeedbackTester = {
-    /**
-     * Email
-     */
-    email: string | null;
-    /**
-     * First Name
-     */
-    first_name: string | null;
-    /**
-     * Last Name
-     */
-    last_name: string | null;
 };
 
 /**
@@ -5800,15 +5808,21 @@ export type ListFeedbackData = {
         /**
          * Include
          *
-         * Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.
+         * Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data.
          */
-        include?: Array<'comment' | 'device' | 'build' | 'tester' | 'triage' | 'screenshots' | 'crash_log' | 'source' | 'raw' | 'all'> | null;
+        include?: Array<'comment' | 'device' | 'build' | 'reporter' | 'triage' | 'screenshots' | 'crash_log' | 'ingest' | 'source_data' | 'all'> | null;
         /**
          * Status
          *
          * Any of these (repeat).
          */
         status?: Array<'new' | 'triaged' | 'done' | 'wontfix'> | null;
+        /**
+         * Source
+         *
+         * Only this source.
+         */
+        source?: 'testflight' | null;
         /**
          * Kind
          */
@@ -5885,9 +5899,9 @@ export type GetFeedbackData = {
         /**
          * Include
          *
-         * Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.
+         * Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data.
          */
-        include?: Array<'comment' | 'device' | 'build' | 'tester' | 'triage' | 'screenshots' | 'crash_log' | 'source' | 'raw' | 'all'> | null;
+        include?: Array<'comment' | 'device' | 'build' | 'reporter' | 'triage' | 'screenshots' | 'crash_log' | 'ingest' | 'source_data' | 'all'> | null;
     };
     url: '/api/v1/feedback/{feedback_id}';
 };

@@ -32,8 +32,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_engine, get_sessionmaker
 from app.models import Feedback, FeedbackIngestState, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring
-from app.services.feedback.asc import (
+from app.services.feedback.sources.testflight import SOURCE, asc, monitoring
+from app.services.feedback.sources.testflight.asc import (
     STOP_ERRORS,
     AscAuthError,
     AscClient,
@@ -42,8 +42,8 @@ from app.services.feedback.asc import (
     Kind,
     allowed_next_link,
 )
-from app.services.feedback.ingest import MAX_ATTEMPTS, DbFactory, ingest
-from app.services.feedback.monitoring import emit, emit_exception
+from app.services.feedback.sources.testflight.ingest import MAX_ATTEMPTS, DbFactory, ingest
+from app.services.feedback.sources.testflight.monitoring import emit, emit_exception
 
 log = logging.getLogger(__name__)
 
@@ -178,11 +178,11 @@ class Reconciler:
 
     async def _states(self, db: AsyncSession, ids: list[str]) -> dict[str, tuple[FeedbackIngestState, int]]:
         rows = await db.execute(
-            select(Feedback.asc_id, Feedback.ingest_state, Feedback.ingest_attempts).where(
-                Feedback.asc_id.in_(ids)
+            select(Feedback.source_id, Feedback.ingest_state, Feedback.ingest_attempts).where(
+                Feedback.source == SOURCE, Feedback.source_id.in_(ids)
             )
         )
-        return {row.asc_id: (row.ingest_state, row.ingest_attempts) for row in rows}
+        return {row.source_id: (row.ingest_state, row.ingest_attempts) for row in rows}
 
     async def _list(
         self, kind: Kind, started_at: datetime, result: RunResult, attempted: set[str], backfill_done: bool
@@ -202,7 +202,9 @@ class Reconciler:
                 announced = set(
                     (
                         await db.scalars(
-                            select(FeedbackWebhookEvent.asc_id).where(FeedbackWebhookEvent.asc_id.in_(ids))
+                            select(FeedbackWebhookEvent.source_id).where(
+                                FeedbackWebhookEvent.source == SOURCE, FeedbackWebhookEvent.source_id.in_(ids)
+                            )
                         )
                     ).all()
                 )
@@ -272,15 +274,16 @@ class Reconciler:
     async def _retry_partials(self, result: RunResult, attempted: set[str]) -> None:
         async with self.db_factory() as db:
             stmt = (
-                select(Feedback.asc_id, Feedback.kind)
+                select(Feedback.source_id, Feedback.kind)
                 .where(
+                    Feedback.source == SOURCE,
                     Feedback.ingest_state == FeedbackIngestState.partial,
                     Feedback.ingest_attempts < MAX_ATTEMPTS,
                 )
                 .order_by(Feedback.submitted_at, Feedback.id)
             )
             if attempted:
-                stmt = stmt.where(Feedback.asc_id.not_in(attempted))
+                stmt = stmt.where(Feedback.source_id.not_in(attempted))
             rows = (await db.execute(stmt.limit(MAX_RETRIES_PER_RUN))).all()
             await db.rollback()
         for asc_id, kind in rows:
@@ -303,19 +306,29 @@ class Reconciler:
                 # A delivery that arrived while reconcile was storing the item (after its check)
                 # still counts as delivered: the webhook doesn't take the ingest lock.
                 announced = select(FeedbackWebhookEvent.event_id).where(
-                    FeedbackWebhookEvent.asc_id == Feedback.asc_id
+                    FeedbackWebhookEvent.source == Feedback.source,
+                    FeedbackWebhookEvent.source_id == Feedback.source_id,
                 )
                 await db.execute(
                     update(Feedback)
-                    .where(Feedback.missed_delivery, Feedback.missed_counted_at.is_(None), announced.exists())
+                    .where(
+                        Feedback.source == SOURCE,
+                        Feedback.missed_delivery,
+                        Feedback.missed_counted_at.is_(None),
+                        announced.exists(),
+                    )
                     .values(missed_delivery=False, updated_at=Feedback.updated_at)
                 )
                 missed = (
                     await db.scalars(
                         update(Feedback)
-                        .where(Feedback.missed_delivery, Feedback.missed_counted_at.is_(None))
+                        .where(
+                            Feedback.source == SOURCE,
+                            Feedback.missed_delivery,
+                            Feedback.missed_counted_at.is_(None),
+                        )
                         .values(missed_counted_at=now, updated_at=Feedback.updated_at)
-                        .returning(Feedback.asc_id)
+                        .returning(Feedback.source_id)
                     )
                 ).all()
                 result.missed, result.missed_asc_ids = len(missed), sorted(missed)

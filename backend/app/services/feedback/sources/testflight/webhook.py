@@ -27,10 +27,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db, get_sessionmaker
 from app.errors import FeedbackDisabled, InvalidPayload, InvalidSignature, PayloadTooLarge
 from app.models import Feedback, FeedbackIngestState, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring, reconcile
-from app.services.feedback.asc import AscAuthError, AscError, AscIncludeRejected, AscRateLimited, Kind
-from app.services.feedback.ingest import ingest
-from app.services.feedback.monitoring import emit
+from app.services.feedback.sources.testflight import SOURCE, asc, monitoring, reconcile
+from app.services.feedback.sources.testflight.asc import (
+    AscAuthError,
+    AscError,
+    AscIncludeRejected,
+    AscRateLimited,
+    Kind,
+)
+from app.services.feedback.sources.testflight.ingest import ingest
+from app.services.feedback.sources.testflight.monitoring import emit
 
 log = logging.getLogger(__name__)
 
@@ -191,10 +197,12 @@ async def app_store_connect_webhook(request: Request, background: BackgroundTask
 
     await db.execute(
         insert(FeedbackWebhookEvent)
-        .values(event_id=event_id, asc_id=asc_id, event_type=event_type)
+        .values(event_id=event_id, source=SOURCE, source_id=asc_id, event_type=event_type)
         .on_conflict_do_nothing(index_elements=["event_id"])
     )
-    state = await db.scalar(select(Feedback.ingest_state).where(Feedback.asc_id == asc_id))
+    state = await db.scalar(
+        select(Feedback.ingest_state).where(Feedback.source == SOURCE, Feedback.source_id == asc_id)
+    )
     await db.commit()
     emit(
         logging.INFO,

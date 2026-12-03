@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.models import AppSetting, Feedback, FeedbackIngestState
+from app.services.feedback.sources.testflight import SOURCE
 
 log = logging.getLogger("app.services.feedback")
 
@@ -49,6 +50,8 @@ AUTH_FAILURES = "feedback.auth_failures_total"
 COUNTERS = (MISSED_ITEMS, FETCH_FAILURES, SIGNATURE_REJECTIONS, AUTH_FAILURES)
 
 METRICS_FILE = "quickr_feedback.prom"
+# Every series names its source; the selectors in the alerts match with or without it.
+LABELS = '{source="testflight"}'
 DEBOUNCE_SECONDS = 10.0
 HEARTBEAT_SECONDS = 300.0
 
@@ -206,7 +209,7 @@ def _number(value: float) -> str:
 
 async def webhook_expected(db: AsyncSession) -> bool:
     """§6.3: the webhook secret is configured and a signed delivery has arrived."""
-    from app.services.feedback import asc
+    from app.services.feedback.sources.testflight import asc
 
     config = asc.get_config()
     if config is None or not config.webhook_enabled:
@@ -216,12 +219,14 @@ async def webhook_expected(db: AsyncSession) -> bool:
 
 async def render(db: AsyncSession, now: float | None = None) -> str:
     """The metrics file's text, read from Postgres."""
-    from app.services.feedback import asc
+    from app.services.feedback.sources.testflight import asc
 
     rows = await db.execute(select(AppSetting.key, AppSetting.value).where(AppSetting.key.like("feedback.%")))
     stored = {row.key: row.value for row in rows}
     partial = await db.scalar(
-        select(func.count()).select_from(Feedback).where(Feedback.ingest_state == FeedbackIngestState.partial)
+        select(func.count())
+        .select_from(Feedback)
+        .where(Feedback.source == SOURCE, Feedback.ingest_state == FeedbackIngestState.partial)
     )
     try:
         last_run = json.loads(stored.get(LAST_RUN) or "{}")
@@ -251,7 +256,7 @@ async def render(db: AsyncSession, now: float | None = None) -> str:
         lines += [
             f"# HELP {metric.name} {metric.help}",
             f"# TYPE {metric.name} {metric.kind}",
-            f"{metric.name} {_number(values[metric.name])}",
+            f"{metric.name}{LABELS} {_number(values[metric.name])}",
         ]
     return "\n".join(lines) + "\n"
 

@@ -16,17 +16,28 @@ from pydantic import ConfigDict, Field, field_validator
 
 from app.schemas.base import StrictModel
 
+FeedbackSourceName = Literal["testflight"]
+# Extensible per source: TestFlight has these two; another source may add values (text, review).
 FeedbackKind = Literal["screenshot", "crash"]
 FeedbackStatus = Literal["new", "triaged", "done", "wontfix"]
 FeedbackInclude = Literal[
-    "comment", "device", "build", "tester", "triage", "screenshots", "crash_log", "source", "raw", "all"
+    "comment",
+    "device",
+    "build",
+    "reporter",
+    "triage",
+    "screenshots",
+    "crash_log",
+    "ingest",
+    "source_data",
+    "all",
 ]
 FeedbackIngestState = Literal["complete", "partial", "failed"]
 FeedbackScreenshotError = Literal["too_large", "unsupported_type", "download_failed"]
 
-# Every group but raw: what include=all means.
+# Every group but source_data: what include=all means.
 ALL_GROUPS: frozenset[str] = frozenset(
-    {"comment", "device", "build", "tester", "triage", "screenshots", "crash_log", "source"}
+    {"comment", "device", "build", "reporter", "triage", "screenshots", "crash_log", "ingest"}
 )
 MAX_NOTE_LENGTH = 4000
 MAX_ISSUE_URL_LENGTH = 2048
@@ -34,7 +45,7 @@ _ISSUE_URL = re.compile(r"https?://\S+")
 
 
 def expand_include(include: list[FeedbackInclude] | None) -> frozenset[str]:
-    """The requested groups (``all`` is every group except ``raw``)."""
+    """The requested groups (``all`` is every group except ``source_data``)."""
     groups: set[str] = set(include or [])
     if "all" in groups:
         groups |= ALL_GROUPS
@@ -76,7 +87,9 @@ class FeedbackBuild(FeedbackOutModel):
     bundle_id: str | None
 
 
-class FeedbackTester(FeedbackOutModel):
+class FeedbackReporter(FeedbackOutModel):
+    """Who sent it (TestFlight: the tester)."""
+
     email: str | None
     first_name: str | None
     last_name: str | None
@@ -106,8 +119,8 @@ class FeedbackCrashLog(FeedbackOutModel):
     truncated: bool
 
 
-class FeedbackSource(FeedbackOutModel):
-    asc_id: str
+class FeedbackIngest(FeedbackOutModel):
+    source_id: str = Field(description="The source's id for the item (TestFlight: Apple's submission id).")
     received_at: datetime
     ingest_state: FeedbackIngestState
     ingest_error: str | None
@@ -118,6 +131,7 @@ class FeedbackOut(FeedbackOutModel):
     """One feedback item: the basics, and each group null unless requested with ``include``."""
 
     id: UUID
+    source: FeedbackSourceName
     kind: FeedbackKind
     submitted_at: datetime
     status: FeedbackStatus
@@ -125,12 +139,15 @@ class FeedbackOut(FeedbackOutModel):
     comment: FeedbackComment | None = None
     device: FeedbackDevice | None = None
     build: FeedbackBuild | None = None
-    tester: FeedbackTester | None = None
+    reporter: FeedbackReporter | None = None
     triage: FeedbackTriage | None = None
     screenshots: list[FeedbackScreenshot] | None = None
     crash_log: FeedbackCrashLog | None = None
-    source: FeedbackSource | None = None
-    raw: dict[str, Any] | None = Field(None, description="Apple's resource as received (include=raw only).")
+    ingest: FeedbackIngest | None = None
+    source_data: dict[str, Any] | None = Field(
+        None,
+        description="The source's own document; its shape depends on `source` (include=source_data only).",
+    )
 
 
 class FeedbackPage(FeedbackOutModel):

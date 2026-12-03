@@ -65,6 +65,7 @@ from app.schemas.feedback import (
     FeedbackKind,
     FeedbackOut,
     FeedbackPage,
+    FeedbackSourceName,
     FeedbackStatus,
     FeedbackUpdate,
 )
@@ -599,7 +600,8 @@ async def send_apns_test_push(db: Db, body: ApnsDeviceRef) -> PushTestResult:
 Include = Annotated[
     list[FeedbackInclude] | None,
     Query(
-        description="Groups to fill besides the basics (repeat the parameter); `all` = every group but raw."
+        description="Groups to fill besides the basics (repeat the parameter); "
+        "`all` = every group but source_data."
     ),
 ]
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/heic", "image/webp")
@@ -611,6 +613,7 @@ async def list_feedback(
     db: Db,
     include: Include = None,
     status: Annotated[list[FeedbackStatus] | None, Query(description="Any of these (repeat).")] = None,
+    source: Annotated[FeedbackSourceName | None, Query(description="Only this source.")] = None,
     kind: FeedbackKind | None = None,
     build: Annotated[str | None, Query(max_length=64, description="The build number, exactly.")] = None,
     since: Annotated[AwareDatetime | None, Query(description="submitted_at >= since.")] = None,
@@ -622,6 +625,7 @@ async def list_feedback(
         db,
         include=include,
         statuses=status,
+        source=source,
         kind=kind,
         build=build,
         since=since,

@@ -15,12 +15,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_engine, get_sessionmaker
 from app.models import Feedback
 from app.services.feed import feed_identity
-from app.services.feedback.ingest import ingest
 from app.services.feedback.queries import encode_cursor
+from app.services.feedback.sources.testflight.ingest import ingest
 from tests.conftest import AscOn
 from tests.fake_asc import CDN, HEIC, fixture, jpeg_bytes, png_bytes, submission
 
-GROUPS = ("comment", "device", "build", "tester", "triage", "screenshots", "crash_log", "source", "raw")
+GROUPS = (
+    "comment",
+    "device",
+    "build",
+    "reporter",
+    "triage",
+    "screenshots",
+    "crash_log",
+    "ingest",
+    "source_data",
+)
 
 
 async def seed(on: AscOn, kind: str, asc_id: str, created: str, **kw: Any) -> str:
@@ -60,7 +70,7 @@ async def test_default_list_is_basics(client: httpx.AsyncClient, two: dict[str, 
     assert second["summary"] == "It crashed"
     for item in body["items"]:
         assert all(item[g] is None for g in GROUPS)
-        assert set(item) == {"id", "kind", "submitted_at", "status", "summary", *GROUPS}
+        assert set(item) == {"id", "source", "kind", "submitted_at", "status", "summary", *GROUPS}
 
 
 @pytest.mark.parametrize("group", GROUPS)
@@ -72,19 +82,19 @@ async def test_each_group_alone(client: httpx.AsyncClient, two: dict[str, str], 
 
 async def test_all_and_groups(client: httpx.AsyncClient, two: dict[str, str]) -> None:
     shot = (await client.get(f"/feedback/{two['shot']}", params={"include": "all"})).json()
-    assert shot["raw"] is None
+    assert shot["source_data"] is None
     assert shot["comment"] == {"text": "\n  First line  \nsecond"}  # kept exactly as stored
     assert shot["build"] == {
         "app_version": "0.4.5",
         "build_number": "20261021.194105",
         "bundle_id": "com.bahumia.quickr",
     }
-    assert shot["tester"] == {"email": "tester@example.com", "first_name": "Test", "last_name": "Tester"}
+    assert shot["reporter"] == {"email": "tester@example.com", "first_name": "Test", "last_name": "Tester"}
     assert shot["device"]["model"] == "iPhone17_2"
     assert shot["triage"]["note"] is None
     assert shot["crash_log"] == {"text": None, "truncated": False}
-    assert shot["source"]["asc_id"] == "S1"
-    assert shot["source"]["ingest_state"] == "complete"
+    assert shot["ingest"]["source_id"] == "S1"
+    assert shot["ingest"]["ingest_state"] == "complete"
     ok, bad = shot["screenshots"]
     assert ok == {
         "index": 0,
@@ -265,21 +275,29 @@ async def test_reads_never_select_image_bytes(
     client: httpx.AsyncClient, two: dict[str, str], statements: list[str]
 ) -> None:
     await client.get("/feedback", params={"include": "all"})
-    await client.get(f"/feedback/{two['shot']}", params=[("include", "all"), ("include", "raw")])
+    await client.get(f"/feedback/{two['shot']}", params=[("include", "all"), ("include", "source_data")])
     await client.patch(f"/feedback/{two['shot']}", json={"note": "n"})
     selects_data = re.compile(r"feedback_screenshots\.data(?!\s+IS NOT NULL)")
     assert statements
     assert not [s for s in statements if selects_data.search(s)]
 
 
-async def test_old_feedback_raw_shape(
+async def test_source_data_is_returned_as_stored(
     client: httpx.AsyncClient, two: dict[str, str], db: AsyncSession
 ) -> None:
-    await db.execute(update(Feedback).values(raw={"data": {"id": "S1"}, "included": []}))
+    await db.execute(update(Feedback).values(source_data={"resource": {"id": "S1"}, "included": []}))
     await db.commit()
-    item = (await client.get(f"/feedback/{two['shot']}", params={"include": "raw"})).json()
-    assert item["raw"] == {"data": {"id": "S1"}, "included": []}
+    item = (await client.get(f"/feedback/{two['shot']}", params={"include": "source_data"})).json()
+    assert item["source_data"] == {"resource": {"id": "S1"}, "included": []}
 
 
 def test_fixture_ids_are_stable() -> None:
     assert fixture("webhook_ping.json")["data"]["type"] == "webhookPingCreated"
+
+
+async def test_source_basics_and_filter(client: httpx.AsyncClient, two: dict[str, str]) -> None:
+    items = (await client.get("/feedback", params={"source": "testflight"})).json()["items"]
+    assert [i["source"] for i in items] == ["testflight", "testflight"]
+    r = await client.get("/feedback", params={"source": "playstore"})
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["loc"] == ["query", "source"]

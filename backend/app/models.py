@@ -436,7 +436,17 @@ class DeletedId(Base):
 # --- TestFlight feedback (docs/specs/feedback.md §2) -------------------------------------
 
 
+class FeedbackSourceName(enum.StrEnum):
+    """Where feedback comes from. Stored as text (no PG enum), so a new source needs no enum
+    migration; validated here and in the API schemas."""
+
+    testflight = "testflight"
+
+
 class FeedbackKind(enum.StrEnum):
+    """What a feedback item is. Extensible per source: TestFlight has these two; a future source
+    may add values (``text``, ``review``) with an enum migration."""
+
     screenshot = "screenshot"
     crash = "crash"
 
@@ -455,12 +465,15 @@ class FeedbackIngestState(enum.StrEnum):
 
 
 class Feedback(Base):
-    """One App Store Connect feedback submission (a screenshot with a comment, or a crash)."""
+    """One feedback item from a source (TestFlight: a screenshot with a comment, or a crash)."""
 
     __tablename__ = "feedback"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
-    asc_id: Mapped[str] = mapped_column(Text)  # Apple's submission id: the ingest dedupe key
+    source: Mapped[str] = mapped_column(Text)  # a FeedbackSourceName value
+    # The source's own id for the item (TestFlight: Apple's submission id): with ``source``, the
+    # ingest dedupe key.
+    source_id: Mapped[str] = mapped_column(Text)
     kind: Mapped[FeedbackKind] = mapped_column(Enum(FeedbackKind, name="feedback_kind", native_enum=True))
     status: Mapped[FeedbackStatus] = mapped_column(
         Enum(FeedbackStatus, name="feedback_status", native_enum=True),
@@ -468,13 +481,12 @@ class Feedback(Base):
         server_default="new",
     )
     comment: Mapped[str | None] = mapped_column(Text, default=None)
-    tester_email: Mapped[str | None] = mapped_column(Text, default=None)
-    tester_first_name: Mapped[str | None] = mapped_column(Text, default=None)
-    tester_last_name: Mapped[str | None] = mapped_column(Text, default=None)
+    reporter_email: Mapped[str | None] = mapped_column(Text, default=None)
+    reporter_first_name: Mapped[str | None] = mapped_column(Text, default=None)
+    reporter_last_name: Mapped[str | None] = mapped_column(Text, default=None)
     app_version: Mapped[str | None] = mapped_column(Text, default=None)
     build_number: Mapped[str | None] = mapped_column(Text, default=None)
     build_bundle_id: Mapped[str | None] = mapped_column(Text, default=None)
-    asc_build_id: Mapped[str | None] = mapped_column(Text, default=None)
     # Apple's attributes verbatim (its enum strings such as WIFI, IPHONE, IOS as given).
     device_model: Mapped[str | None] = mapped_column(Text, default=None)
     device_family: Mapped[str | None] = mapped_column(Text, default=None)
@@ -494,8 +506,8 @@ class Feedback(Base):
     disk_bytes_total: Mapped[int | None] = mapped_column(BigInteger, default=None)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # Apple's resource and its included build and tester, the screenshot URLs' signatures removed.
-    raw: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # A small document owned by the source (its shape is in the spec; at most 64 KiB serialised).
+    source_data: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # Missed-delivery accounting (§6.3): reconcile stored it and the webhook never announced it.
     missed_delivery: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     missed_counted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -515,7 +527,7 @@ class Feedback(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("asc_id", name="uq_feedback_asc_id"),
+        UniqueConstraint("source", "source_id", name="uq_feedback_source_id"),
         CheckConstraint("issue_url ~ '^https?://'", name="ck_feedback_issue_url"),
         Index("ix_feedback_submitted", "submitted_at", "id"),
         Index("ix_feedback_status_submitted", "status", "submitted_at", "id"),
@@ -553,14 +565,15 @@ class FeedbackCrashLog(Base):
 
 
 class FeedbackWebhookEvent(Base):
-    """A signed submission event the webhook received: what tells a missed delivery from a
-    failed fetch (§6.3)."""
+    """A signed event a source's webhook received (TestFlight's: what tells a missed delivery from
+    a failed fetch, §6.3)."""
 
     __tablename__ = "feedback_webhook_events"
 
     event_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    asc_id: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(Text)
+    source_id: Mapped[str] = mapped_column(Text)
     event_type: Mapped[str] = mapped_column(Text)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    __table_args__ = (Index("ix_feedback_webhook_events_asc_id", "asc_id"),)
+    __table_args__ = (Index("ix_feedback_webhook_events_source_id", "source", "source_id"),)

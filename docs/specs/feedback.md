@@ -1,6 +1,6 @@
 # Spec: TestFlight feedback in trackR (#377)
 
-**Status:** accepted for implementation (revision 1, 2026-12-03). **Issue:** #377 (design, research answers and the owner's decisions). **Applies to:** the backend (tables, App Store Connect client, webhook, reconcile job, REST, MCP), the PWA, the iOS app, and IaaC (Cloudflare Access, secrets, webhook registration, alerts). **API:** additive, **no `api_level` bump** ([client-versions.md](client-versions.md) §2). **Branch:** `feat/feedback`; one WP branch `feedback/<wp>` each (§15).
+**Status:** accepted for implementation (revision 2, 2026-12-03: multi-source names, §2.5, §18). **Issue:** #377 (design, research answers and the owner's decisions). **Applies to:** the backend (tables, App Store Connect client, webhook, reconcile job, REST, MCP), the PWA, the iOS app, and IaaC (Cloudflare Access, secrets, webhook registration, alerts). **API:** additive, **no `api_level` bump** ([client-versions.md](client-versions.md) §2). **Branch:** `feat/feedback`; one WP branch `feedback/<wp>` each (§15).
 
 **App Store Connect access:** the existing Team key and app are documented in the `app-store-connect` skill (`.claude/skills/app-store-connect/SKILL.md`, branch `chore/asc-key-skill`): key `269M6QBDLK` (role **Admin**), issuer `d667922c-512c-42aa-92ff-ea48737b9153`, app id `6825448752` ("trackR App", bundle `com.bahumia.quickr`), 1Password item `service/quickr/asc-api-key` in `Ansible-Homelab-Secrets`. Ad-hoc scripts against it MUST use `uv run --no-project --with …`: `uv run --with …` inside `backend/` re-syncs and strips `backend/.venv`.
 
@@ -43,18 +43,19 @@ One Alembic migration, `backend/alembic/versions/20261203_a8b5c1d6e437_feedback.
 | column | type | notes |
 | --- | --- | --- |
 | `id` | `uuid` PK | server-generated `uuid4` |
-| `asc_id` | `text NOT NULL` | Apple's submission id. `UNIQUE` (`uq_feedback_asc_id`): the ingest dedupe key |
-| `kind` | enum `feedback_kind` (`screenshot`, `crash`) | from the resource type |
+| `source` | `text NOT NULL` | where it came from: a `FeedbackSourceName` value (§2.5; today only `testflight`). Text, not a PG enum, so a new source needs no enum migration; the app validates it |
+| `source_id` | `text NOT NULL` | the source's own id for the item (TestFlight: Apple's submission id). `UNIQUE (source, source_id)` (`uq_feedback_source_id`): the ingest dedupe key |
+| `kind` | enum `feedback_kind` (`screenshot`, `crash`) | what it is. Extensible per source: TestFlight has these two (from the resource type); a future source may add values such as `text` or `review` (an enum migration) |
 | `status` | enum `feedback_status` (`new`, `triaged`, `done`, `wontfix`) | `NOT NULL`, server default `new` |
 | `comment` | `text NULL` | `comment` |
-| `tester_email`, `tester_first_name`, `tester_last_name` | `text NULL` | `email` attribute; `firstName`/`lastName` from the included `betaTesters` |
-| `app_version`, `build_number`, `build_bundle_id`, `asc_build_id` | `text NULL` | §4.2 |
+| `reporter_email`, `reporter_first_name`, `reporter_last_name` | `text NULL` | who sent it (TestFlight: the `email` attribute; `firstName`/`lastName` from the included `betaTesters`) |
+| `app_version`, `build_number`, `build_bundle_id` | `text NULL` | §4.2 |
 | `device_model`, `device_family`, `device_platform`, `app_platform`, `os_version`, `architecture`, `locale`, `time_zone`, `connection_type`, `paired_apple_watch` | `text NULL` | the attribute verbatim (Apple's enum strings such as `WIFI`, `IPHONE`, `IOS` are kept as given) |
 | `battery_percent`, `screen_width_pt`, `screen_height_pt` | `integer NULL` |  |
 | `app_uptime_ms`, `disk_bytes_available`, `disk_bytes_total` | `bigint NULL` |  |
 | `submitted_at` | `timestamptz NOT NULL` | `createdDate` |
 | `received_at` | `timestamptz NOT NULL` | server default `now()` |
-| `raw` | `jsonb NOT NULL` | §4.2: Apple's resource and the included build and tester, as received, with the signed screenshot URLs redacted |
+| `source_data` | `jsonb NOT NULL` | a small document owned by the source definition: what the source keeps beyond the common columns (TestFlight: §4.2). At most `MAX_SOURCE_DATA_BYTES` serialised (§2.5) |
 | `missed_delivery` | `boolean NOT NULL` | default false; §6.3: reconcile stored it and the webhook never announced it |
 | `missed_counted_at` | `timestamptz NULL` | §6.3: when a completed run counted that miss; null until then |
 | `webhook_event_id` | `text NULL` | the Apple event id of the delivery that first announced it; null when reconcile found it first |
@@ -98,17 +99,24 @@ Only `kind = crash` rows have one. Apple keeps crash logs for **120 days**, so t
 | column | type | notes |
 | --- | --- | --- |
 | `event_id` | `text` PK | Apple's event id (`data.id`); a redelivery repeats it |
-| `asc_id` | `text NOT NULL` | the announced submission |
+| `source` | `text NOT NULL` | the source whose webhook received it (`testflight`) |
+| `source_id` | `text NOT NULL` | the announced item (TestFlight: the submission id) |
 | `event_type` | `text NOT NULL` | `data.type` |
 | `received_at` | `timestamptz NOT NULL` | default `now()` |
 
-Index `ix_feedback_webhook_events_asc_id` on `asc_id`. One row per signed submission event (pings and ignored types are not stored), inserted `ON CONFLICT (event_id) DO NOTHING` by the webhook before it answers (§5.1 step 6). It is the record of which submissions the webhook delivered, whatever then happened to their ingest, and it is how reconcile tells a **missed delivery** from a failed fetch (§6.3).
+Index `ix_feedback_webhook_events_source_id` on `(source, source_id)`. One row per signed submission event (pings and ignored types are not stored), inserted `ON CONFLICT (event_id) DO NOTHING` by the webhook before it answers (§5.1 step 6). It is the record of which submissions the webhook delivered, whatever then happened to their ingest, and it is how reconcile tells a **missed delivery** from a failed fetch (§6.3).
+
+### 2.5 Sources
+
+`FeedbackSourceName` (a `StrEnum` in `app/models.py`, and `Literal` in the schemas) lists the sources; today only `testflight`. Shared code (the tables, `services/feedback/queries.py`, `services/feedback/common.py`, REST and MCP) is source-agnostic; each source lives under `backend/app/services/feedback/sources/<name>/` (TestFlight: `asc.py`, `ingest.py`, `webhook.py`, `reconcile.py`, `monitoring.py`). How to add one: §18.
+
+**`source_data` size cap:** `MAX_SOURCE_DATA_BYTES = 64 * 1024`, measured as compact UTF-8 JSON. Each source names its **bulky keys** (its verbatim payloads). When a document is over the cap, the shared `cap_source_data` adds `"truncated": true` and sets the bulky keys to `null`, in the source's order, until it fits; scalar keys are kept, unless they alone are over the cap, when the document becomes just `{"truncated": true}`. It logs `feedback.source_data_truncated` (warning: `source`, `source_id`, `bytes`). Nothing is lost that a column holds (the comment, device and build stay in their columns, uncapped).
 
 **Retention:** unlimited. trackR never deletes anything at Apple (Apple itself drops crash logs after 120 days and drops a tester's feedback when the tester is deleted; our copy stays). Feedback is not part of the change feed (`change_log`) and is never synced into the iOS store.
 
 ## 3. App Store Connect client [be]
 
-`backend/app/services/feedback/asc.py`: `AscConfig` (from settings), `AscToken` (the JWT cache) and `AscClient` (one `httpx.AsyncClient`, HTTP/1.1, `timeout=httpx.Timeout(20, connect=5)`, base `https://api.appstoreconnect.apple.com`). Tests construct `AscClient` over an `httpx.MockTransport` (§14.1).
+`backend/app/services/feedback/sources/testflight/asc.py`: `AscConfig` (from settings), `AscToken` (the JWT cache) and `AscClient` (one `httpx.AsyncClient`, HTTP/1.1, `timeout=httpx.Timeout(20, connect=5)`, base `https://api.appstoreconnect.apple.com`). Tests construct `AscClient` over an `httpx.MockTransport` (§14.1).
 
 ### 3.1 JWT
 
@@ -163,11 +171,11 @@ The client logs the rate-limit header at debug level. Observed form (2026-12-03)
 
 ## 4. Ingest pipeline [be]
 
-`backend/app/services/feedback/ingest.py`: `async def ingest(db_factory, client, kind, asc_id, *, resource=None, event_id=None) -> IngestOutcome`. `resource` is the list item (with its `included`) when reconcile already has it; otherwise the submission is fetched by id.
+`backend/app/services/feedback/sources/testflight/ingest.py`: `async def ingest(db_factory, client, kind, asc_id, *, resource=None, event_id=None) -> IngestOutcome`. `resource` is the list item (with its `included`) when reconcile already has it; otherwise the submission is fetched by id.
 
 ### 4.1 Steps
 
-1. **Lock and skip known rows.** Take the per-submission lock (below). Then, if a row with this `asc_id` is `complete` or `failed`, return `duplicate` (no Apple call). A `partial` row continues as a retry (§4.4).
+1. **Lock and skip known rows.** Take the per-submission lock (below). Then, if a row with `source = 'testflight'` and this `source_id` (the `asc_id`) is `complete` or `failed`, return `duplicate` (no Apple call). A `partial` row continues as a retry (§4.4).
 2. **Fetch** the submission (unless given) with its build and tester (§3.2). `AscGone` → return `gone`. A missing tester (none included) is not an error: those columns stay null.
 3. **Crash log** (crashes only): `GET …/crashLog`. A 404 here means Apple no longer has it (past 120 days): the row is still stored, without a crash log, and is `complete`. Any other failure makes the row `partial`.
 4. **Marketing version** (§3.2); a failure makes the row `partial`.
@@ -181,25 +189,28 @@ The client logs the rate-limit header at debug level. Observed form (2026-12-03)
 
 | Apple (documented name) | column | API group (§9.2) |
 | --- | --- | --- |
-| resource `id` | `asc_id` | `source` |
+| (constant) | `source = 'testflight'` | basics |
+| resource `id` | `source_id` | `ingest` |
 | resource `type` (`betaFeedbackScreenshotSubmissions` / `betaFeedbackCrashSubmissions`) | `kind` (`screenshot` / `crash`) | basics |
 | `createdDate` | `submitted_at` | basics |
 | `comment` | `comment` | `comment` (and the basics' `summary`) |
-| `email` | `tester_email` | `tester` |
-| included `betaTesters` `firstName`, `lastName` | `tester_first_name`, `tester_last_name` | `tester` |
+| `email` | `reporter_email` | `reporter` |
+| included `betaTesters` `firstName`, `lastName` | `reporter_first_name`, `reporter_last_name` | `reporter` |
 | included `builds` `version` (the build number, `CFBundleVersion`) | `build_number` | `build` |
 | `GET /v1/builds/{id}/preReleaseVersion` → `version` | `app_version` | `build` |
-| relationship `build.data.id` | `asc_build_id` | (raw only) |
+| relationship `build.data.id` | `source_data.asc_build_id` | `source_data` |
 | `buildBundleId` | `build_bundle_id` | `build` |
 | `deviceModel`, `deviceFamily`, `devicePlatform`, `appPlatform`, `osVersion`, `architecture`, `locale`, `timeZone`, `connectionType`, `pairedAppleWatch` | `device_model`, `device_family`, `device_platform`, `app_platform`, `os_version`, `architecture`, `locale`, `time_zone`, `connection_type`, `paired_apple_watch` | `device` |
 | `batteryPercentage`, `appUptimeInMilliseconds`, `diskBytesAvailable`, `diskBytesTotal`, `screenWidthInPoints`, `screenHeightInPoints` | `battery_percent`, `app_uptime_ms`, `disk_bytes_available`, `disk_bytes_total`, `screen_width_pt`, `screen_height_pt` | `device` |
 | `screenshots[i].{url, width, height, expirationDate}` | `feedback_screenshots` row `position = i` (`width`, `height`; the URL is not kept) | `screenshots` |
 | crash log `logText` | `feedback_crash_logs.log_text` | `crash_log` |
-| everything | `raw` = `{"data": <resource>, "included": [<its build>, <its tester>]}`, where each `data.attributes.screenshots[i].url` is cut to its scheme, host and path (the query string, which holds the signature, and any fragment are removed) | `raw` |
+| everything | `source_data.resource` = the resource, `source_data.included` = `[<its build>, <its tester>]` (those present), where each `resource.attributes.screenshots[i].url` is cut to its scheme, host and path (the query string, which holds the signature, and any fragment are removed) | `source_data` |
+
+**TestFlight `source_data`** (`source = 'testflight'`): `{"asc_build_id": str | null, "resource": object | null, "included": list | null}`, plus `"truncated": true` when capped (§2.5). Its bulky keys, in order: `included`, then `resource`. A partial retry fetched by id without `include` (§3.2) keeps the stored `source_data` and the reporter and build columns.
 
 **Observed shapes (real responses, 2026-12-03):** a screenshot submission came back with `relationships.build = {"data": null}` and no `builds` in `included`: a submission may have **no build**. That is not an error and not `partial`: the build columns stay null and no marketing-version lookup happens. `appUptimeInMilliseconds` and `pairedAppleWatch` were `null`. `deviceModel` is Apple's machine id (`iPhone17_2`), not a marketing name. The crash submission's `crashLog` relationship has only `links` (fetch it with §3.2's request). The included build carried `version` (`20261021.194105`) and a `preReleaseVersion` relationship.
 
-Unknown or missing attributes map to null; an attribute of the wrong JSON type is stored as null and logged once (`feedback.unexpected_field`, with the name, never the value). `raw` keeps it either way. `submitted_at` missing or unparsable is the only fatal mapping error (the row isn't stored; `feedback.fetch_failed stage=map`).
+Unknown or missing attributes map to null; an attribute of the wrong JSON type is stored as null and logged once (`feedback.unexpected_field`, with the name, never the value). `source_data.resource` keeps it either way. `submitted_at` missing or unparsable is the only fatal mapping error (the row isn't stored; `feedback.fetch_failed stage=map`).
 
 ### 4.3 Accepted image types
 
@@ -213,7 +224,7 @@ A failure **before** a row exists (the submission GET fails) stores nothing; rec
 
 ## 5. Webhook route [be]
 
-`backend/app/api/webhooks.py`: `webhook_router`, included in `create_app()` with prefix `/api/v1`.
+`backend/app/services/feedback/sources/testflight/webhook.py`: `webhook_router`, included in `create_app()` with prefix `/api/v1`.
 
 - **Route:** `POST /api/v1/webhooks/app-store-connect`, `include_in_schema=False`. It is not a client API: it is absent from `openapi.json`, so the generated clients, the iOS endpoint table and the request-golden coverage (which all read the schema) never see it.
 - **No client headers:** the path is added to `ClientVersionMiddleware.exempt` (it would pass anyway, since Apple sends no `X-QuickR-Client`). It takes no `ExpectIdentity`. The identity middleware still adds its headers; that is harmless.
@@ -257,7 +268,7 @@ Step 6 adds `ingest(kind, asc_id, event_id=…)` to FastAPI's `BackgroundTasks`,
 
 ## 6. Reconcile job [be]
 
-`backend/app/services/feedback/reconcile.py`.
+`backend/app/services/feedback/sources/testflight/reconcile.py`.
 
 ### 6.1 Scheduling and locking
 
@@ -375,7 +386,7 @@ When `QUICKR_FEEDBACK_METRICS_DIR` is set, the backend writes `quickr_feedback.p
 | `quickr_feedback_auth_failures_total` | counter | `app_settings` | `feedback.auth_failed` events ever |
 | `quickr_feedback_partial_items` | gauge | `feedback` | rows in `partial` state |
 
-`feedback.last_run` is one JSON value (`{ended_at, success, found, missed}`) written at the end of every run. The four counters are persisted in `app_settings` (incremented with `UPDATE … SET value = (value::bigint + 1)::text` in a short transaction of their own, created at 0), so they only ever increase, survive restarts, and lose nothing between scrapes; they reset only with the database. Each metric gets `# HELP` and `# TYPE` lines and no labels (Alloy adds `instance` and `job`, `integrations/unix` like `quickr_pgdump.prom`). Without a metrics dir (dev, tests, CI) nothing is written and nothing else changes.
+`feedback.last_run` is one JSON value (`{ended_at, success, found, missed}`) written at the end of every run. The four counters are persisted in `app_settings` (incremented with `UPDATE … SET value = (value::bigint + 1)::text` in a short transaction of their own, created at 0), so they only ever increase, survive restarts, and lose nothing between scrapes; they reset only with the database. Each metric gets `# HELP` and `# TYPE` lines and one label, `source="testflight"` (Alloy adds `instance` and `job`, `integrations/unix` like `quickr_pgdump.prom`; the alert selectors of §8.3 match with or without it, so their semantics don't change). Without a metrics dir (dev, tests, CI) nothing is written and nothing else changes.
 
 ### 8.3 Alerts [iaac]
 
@@ -427,6 +438,7 @@ The path parameters are named exactly `feedback_id` (UUID) and `index` (int ≥ 
 | --- | --- | --- | --- |
 | `include` | repeated `FeedbackInclude` | none | §9.2 |
 | `status` | repeated `FeedbackStatus` | all | any of them |
+| `source` | `FeedbackSourceName` | all | one source |
 | `kind` | `FeedbackKind` | both |  |
 | `build` | str, ≤ 64 | any | `build_number` exactly |
 | `since` | `AwareDatetime` | none | `submitted_at >= since` |
@@ -439,7 +451,7 @@ The path parameters are named exactly `feedback_id` (UUID) and `index` (int ≥ 
 
 Every response item has the **basics**, always:
 
-- `id` (UUID), `kind`, `submitted_at`, `status`;
+- `id` (UUID), `source` (`FeedbackSourceName`), `kind`, `submitted_at`, `status`;
 - `summary`: the first non-blank line of `comment`, stripped, cut to 140 code points with `…` appended when cut; `""` when there is no comment.
 
 Every other field belongs to exactly one **group**. A group's key is **always present**; it is `null` unless the group was requested, and an object (a list for `screenshots`) when it was. The rule and the groups are identical for list, get, and MCP.
@@ -449,23 +461,24 @@ Every other field belongs to exactly one **group**. A group's key is **always pr
 | `comment` | `FeedbackComment {text: str \| null}` |
 | `device` | `FeedbackDevice {model, family, platform, app_platform, os_version, architecture, locale, time_zone, connection_type, paired_apple_watch: str \| null; battery_percent, screen_width_pt, screen_height_pt: int \| null; app_uptime_ms, disk_bytes_available, disk_bytes_total: int \| null}` |
 | `build` | `FeedbackBuild {app_version, build_number, bundle_id: str \| null}` |
-| `tester` | `FeedbackTester {email, first_name, last_name: str \| null}` |
+| `reporter` | `FeedbackReporter {email, first_name, last_name: str \| null}` |
 | `triage` | `FeedbackTriage {note: str \| null, issue_url: str \| null, updated_at: datetime}` |
 | `screenshots` | `list[FeedbackScreenshot]`, by `index` (empty for crashes) |
 | `crash_log` | `FeedbackCrashLog {text: str \| null, truncated: bool}` (`text` null for screenshots, or when Apple no longer had it) |
-| `source` | `FeedbackSource {asc_id: str, received_at: datetime, ingest_state, ingest_error: str \| null, webhook_event_id: str \| null}` |
-| `raw` | `dict[str, Any]`: the stored `raw` (§4.2) |
-| `all` | shorthand for every group **except `raw`** |
+| `ingest` | `FeedbackIngest {source_id: str, received_at: datetime, ingest_state, ingest_error: str \| null, webhook_event_id: str \| null}` |
+| `source_data` | `dict[str, Any]`: the stored `source_data`, whose shape depends on `source` (TestFlight: §4.2) |
+| `all` | shorthand for every group **except `source_data`** |
 
 `FeedbackScreenshot = {index: int, available: bool, url: str | null, width: int | null, height: int | null, content_type: str | null, byte_size: int | null, error: "too_large" | "unsupported_type" | "download_failed" | null}`. `url` is the path `/api/v1/feedback/{id}/screenshots/{index}` (same origin; iOS resolves it against the server URL), null when not `available`.
 
 ### 9.3 Schemas
 
 ```python
-FeedbackKind = Literal["screenshot", "crash"]
+FeedbackSourceName = Literal["testflight"]
+FeedbackKind = Literal["screenshot", "crash"]  # extensible per source
 FeedbackStatus = Literal["new", "triaged", "done", "wontfix"]
 FeedbackInclude = Literal[
-    "comment", "device", "build", "tester", "triage", "screenshots", "crash_log", "source", "raw", "all"
+    "comment", "device", "build", "reporter", "triage", "screenshots", "crash_log", "ingest", "source_data", "all"
 ]
 FeedbackIngestState = Literal["complete", "partial", "failed"]
 
@@ -475,6 +488,7 @@ class FeedbackOutModel(StrictModel):
 
 class FeedbackOut(FeedbackOutModel):
     id: UUID
+    source: FeedbackSourceName
     kind: FeedbackKind
     submitted_at: datetime
     status: FeedbackStatus
@@ -482,12 +496,12 @@ class FeedbackOut(FeedbackOutModel):
     comment: FeedbackComment | None = None
     device: FeedbackDevice | None = None
     build: FeedbackBuild | None = None
-    tester: FeedbackTester | None = None
+    reporter: FeedbackReporter | None = None
     triage: FeedbackTriage | None = None
     screenshots: list[FeedbackScreenshot] | None = None
     crash_log: FeedbackCrashLog | None = None
-    source: FeedbackSource | None = None
-    raw: dict[str, Any] | None = None
+    ingest: FeedbackIngest | None = None
+    source_data: dict[str, Any] | None = None
 
 class FeedbackPage(FeedbackOutModel):
     items: list[FeedbackOut]
@@ -507,7 +521,7 @@ class FeedbackUpdate(StrictModel):            # input: StrictModel strips whites
         return v
 ```
 
-All group models derive from `FeedbackOutModel` (strict, but **not** whitespace-stripping) with every field declared without a default (required, nullable where shown). `raw` is a free-form object. With `json_schema_serialization_defaults_required`, every key of `FeedbackOut` is required in the output schema, so the generated TypeScript types are non-optional and the iOS "every key present" fixture test (`FixtureCoverageTests.responseMissingAnyKeyFailsToDecode`) holds. Responses MUST serialise every key, `null` included (never `exclude_none`).
+All group models derive from `FeedbackOutModel` (strict, but **not** whitespace-stripping) with every field declared without a default (required, nullable where shown). `source_data` is a free-form object. With `json_schema_serialization_defaults_required`, every key of `FeedbackOut` is required in the output schema, so the generated TypeScript types are non-optional and the iOS "every key present" fixture test (`FixtureCoverageTests.responseMissingAnyKeyFailsToDecode`) holds. Responses MUST serialise every key, `null` included (never `exclude_none`).
 
 Queries load only what the request needs: the list selects the `feedback` columns, and when `screenshots` is requested, one extra query selects `feedback_id, position, width, height, content_type, byte_size, error, data IS NOT NULL` for the page's ids. `crash_log` is one extra query on `feedback_crash_logs` for the page's ids. Nothing ever selects `feedback_screenshots.data` except the image endpoint.
 
@@ -535,7 +549,7 @@ Keyset, newest first: `ORDER BY submitted_at DESC, id DESC`. The existing list p
 
 ### 9.7 Contract artefacts the backend WP regenerates
 
-`openapi.json` (`make openapi`), `frontend/src/client` (`make client`, generated code only) and `shared/fixtures/api` (`make vectors`): `test_api_fixtures.py` records `listFeedback` (default basics), `listFeedback.include_all` (`include=all`, two items, one of each kind, one partial screenshot), `getFeedback` (`include=all`), `getFeedback.raw` (`include=raw`), `getFeedback.not_found`, `updateFeedback` and `updateFeedback.invalid_request`. Rows are seeded through the real ingest with the fake ASC client (§14.1); the normaliser adds `received_at` to `DB_CLOCK_KEYS` and the feedback paths (items, `triage`, `source`) to the record paths, and server-generated feedback ids are renumbered like the other UUIDs. `getFeedbackScreenshot` gets no fixture (not JSON): it joins `UNCOVERED_OPERATIONS` with the reason "image bytes, not JSON: the clients load them as images and never decode them".
+`openapi.json` (`make openapi`), `frontend/src/client` (`make client`, generated code only) and `shared/fixtures/api` (`make vectors`): `test_api_fixtures.py` records `listFeedback` (default basics), `listFeedback.include_all` (`include=all`, two items, one of each kind, one partial screenshot), `getFeedback` (`include=all`), `getFeedback.source_data` (`include=source_data`), `getFeedback.not_found`, `updateFeedback` and `updateFeedback.invalid_request`. Rows are seeded through the real ingest with the fake ASC client (§14.1); the normaliser adds `received_at` to `DB_CLOCK_KEYS` and the feedback paths (items, `triage`, `ingest`) to the record paths, and server-generated feedback ids are renumbered like the other UUIDs. `getFeedbackScreenshot` gets no fixture (not JSON): it joins `UNCOVERED_OPERATIONS` with the reason "image bytes, not JSON: the clients load them as images and never decode them".
 
 `test_request_goldens.py` gets `NO_GOLDEN_YET = {"updateFeedback": "the iOS WP adds it (feedback.md §12.4)"}`.
 
@@ -547,7 +561,7 @@ In `backend/app/mcp_server.py`, sharing `services/feedback/queries.py` and the �
 
 | tool | parameters | returns |
 | --- | --- | --- |
-| `list_feedback` | `status: list[FeedbackStatus] \| None = None`, `kind: FeedbackKind \| None = None`, `build: str \| None = None`, `since: AwareDatetime \| None = None`, `include: list[FeedbackInclude] = []`, `cursor: str \| None = None`, `limit: int = 20` (1–200; **1–10 when `include` has `screenshots` or `all`**, else a ToolError) | `ToolResult` whose `structured_content` is a `FeedbackPage` |
+| `list_feedback` | `status: list[FeedbackStatus] \| None = None`, `source: FeedbackSourceName \| None = None`, `kind: FeedbackKind \| None = None`, `build: str \| None = None`, `since: AwareDatetime \| None = None`, `include: list[FeedbackInclude] = []`, `cursor: str \| None = None`, `limit: int = 20` (1–200; **1–10 when `include` has `screenshots` or `all`**, else a ToolError) | `ToolResult` whose `structured_content` is a `FeedbackPage` |
 | `get_feedback` | `feedback_id: UUID`, `include: list[FeedbackInclude] = []` | `ToolResult` whose `structured_content` is a `FeedbackOut` |
 | `update_feedback` | `feedback_id: UUID`, `status: FeedbackStatus \| None = None`, `note: str \| None = None`, `clear_note: bool = False`, `issue_url: str \| None = None`, `clear_issue_url: bool = False` | `FeedbackOut` (basics + triage) |
 
@@ -560,10 +574,10 @@ In `backend/app/mcp_server.py`, sharing `services/feedback/queries.py` and the �
 **INSTRUCTIONS** gains this paragraph (after the appearance paragraph):
 
 ```
-TestFlight feedback (testers' screenshots with a comment, and crash reports) arrives
-automatically. `list_feedback` returns the basics (id, kind, submitted_at, status, summary);
-ask for more with `include` (comment, device, build, tester, triage, screenshots, crash_log,
-source, raw, or all). `get_feedback` with include ["all"] shows one item in full, screenshots
+Feedback arrives automatically from its sources (today `testflight`: testers' screenshots
+with a comment, and crash reports). `list_feedback` returns the basics (id, source, kind,
+submitted_at, status, summary); ask for more with `include` (comment, device, build, reporter,
+triage, screenshots, crash_log, ingest, source_data, or all). `get_feedback` with include ["all"] shows one item in full, screenshots
 attached as images. Triage with `update_feedback`: status new → triaged → done (or wontfix),
 plus a note. Set `issue_url` only when the user asks you to link an issue.
 ```
@@ -689,9 +703,9 @@ In all cases the IP is evidence for the Access rule only; it authorises nothing 
 - **Fixtures:** `backend/tests/fixtures/asc/`. The list fixtures are **derived from the real responses** saved at `/private/tmp/claude-501/-Users-richie-code-quickr/33a89465-f367-4301-88f7-7cffae5845b0/scratchpad/asc-probe/` (`betaFeedbackScreenshotSubmissions.json`, `betaFeedbackCrashSubmissions.json`, and the JPEG), sanitised: **both** emails (the submission's `attributes.email` and the included `betaTesters` `email`), the testers' `firstName`/`lastName`, and the `appDevices` details replaced with fixed fakes, the comment text replaced, image URL query strings replaced with `?sig=test`. Keep the real shapes as they are (the null build relationship, the null attributes, the `included` testers' extra attributes). The rest are shaped exactly like Apple's documented responses (DocC examples and attribute lists): `screenshot_submission.json` (two screenshots, included build and tester), `crash_submission.json`, `crash_log.json`, `list_screenshots.page1.json` (with `links.next`) and `.page2.json`, `list_crash.json`, `pre_release_version.json`, `webhook_screenshot_created.json`, `webhook_crash_created.json`, `webhook_ping.json`, `error_429.json`. A `README.md` there says which are derived from real responses and which are synthesised from the docs. The remaining real recordings come later, in FB-FIXTURES (§15): GET-by-id, a crash log and the webhook payloads, redacted the same way as the derived list fixtures (both emails, tester names and `appDevices` replaced; image URLs' query strings removed), as `*.recorded.json`, with the mapping tests run over both sets. Test images are generated in the test (a 2×2 PNG and JPEG via raw bytes; no Pillow dependency).
 - **Fake ASC:** `backend/tests/fake_asc.py`, an `httpx.MockTransport` app like `fake_apns.py`: serves the fixtures by path, serves images from a fake CDN host, records requests, and **verifies each JWT** (decodes with the public key: `alg` ES256, `kid`, `iss`, `aud == "appstoreconnect-v1"`, `exp − iat ≤ 1200`), and asserts no `Authorization` header reaches the CDN host. Knobs: expire an image once, 429, 401 once, 404, an oversize image, an HTML body as an "image".
 - `test_feedback_webhook.py`: Apple's HMAC vector; valid, missing, malformed, mismatched (one byte of body changed), uppercase hex accepted; 503 when disabled (and when only the secret is missing); 413; 400 cases; ping → 200 `pong`, nothing stored, log line has `cf_connecting_ip`; unknown type → `ignored`; created → 200 then the row exists (`BackgroundTasks` run in the ASGI test client); the same delivery twice → one row, second answer `duplicate`; a replay for a missing `asc_id` within 60 s schedules no second ingest; an outdated `X-QuickR-Client` header is not 426; the route is absent from `app.openapi()`.
-- `test_feedback_ingest.py`: every mapping row of §4.2 (screenshot and crash); `raw`, with the screenshot URLs' query strings gone; the destination checks (an `http://` URL, port 8443, userinfo, `evil-apple.com`, `apple.com.evil.net`, and a redirect from an allowed host to a non-Apple host: all `download_failed` with `blocked_destination`, no request made to the blocked URL; `tf-feedback.itunes.apple.com` and a redirect between `*.apple.com` hosts are allowed; more than 3 redirects → `download_failed`). The fake CDN in `fake_asc.py` therefore serves images from an `*.apple.com` host; `links.next` to another host is not followed; a stored screenshot's bytes are never replaced by a retry; the GET-by-id 400 fallback (flag set, reconcile requested); the expired-URL refetch; `too_large`, `unsupported_type` (HTML bytes); crash log 404 → complete without a log; crash log 500 → partial, retried to complete; 10 failures → failed; `AscGone`; concurrent ingest of one `asc_id` → one row; ingest never touches status, note or issue URL.
+- `test_feedback_ingest.py`: every mapping row of §4.2 (screenshot and crash); `source_data`, with the screenshot URLs' query strings gone, and its size cap; the destination checks (an `http://` URL, port 8443, userinfo, `evil-apple.com`, `apple.com.evil.net`, and a redirect from an allowed host to a non-Apple host: all `download_failed` with `blocked_destination`, no request made to the blocked URL; `tf-feedback.itunes.apple.com` and a redirect between `*.apple.com` hosts are allowed; more than 3 redirects → `download_failed`). The fake CDN in `fake_asc.py` therefore serves images from an `*.apple.com` host; `links.next` to another host is not followed; a stored screenshot's bytes are never replaced by a retry; the GET-by-id 400 fallback (flag set, reconcile requested); the expired-URL refetch; `too_large`, `unsupported_type` (HTML bytes); crash log 404 → complete without a log; crash log 500 → partial, retried to complete; 10 failures → failed; `AscGone`; concurrent ingest of one `asc_id` → one row; ingest never touches status, note or issue URL.
 - `test_feedback_reconcile.py`: empty table → backfills every page; stops on a known item older than 48 h but not on one inside the window; the daily full sweep finds a missing item behind a known old one, and records `feedback.last_full_sweep_at` only when it completes; retries partial rows, each at most once per run; uses lock `0x716B7203` and never `FEED_LOCK_ID`; 429 stops the run; a held advisory lock skips the run; not started when unconfigured.
-- `test_api_feedback.py`: default list returns basics with every group `null`; each group alone; `all` (no `raw`); `raw`; unknown include → 422; filters (`status` repeated, `kind`, `build`, `since`); cursor: two pages, a row inserted at the head between them neither repeats nor is skipped, a bad cursor → 422; get 404; PATCH absent/null/empty semantics, invalid status, `ftp://` URL → 422, `{}` no-op, the F10 precondition (409 `server_mismatch`); screenshot headers (type, length, cache-control, ETag, nosniff), 304 on `If-None-Match`, 404 when unavailable; list queries never select `data` (assert with a SQLAlchemy `before_cursor_execute` listener).
+- `test_api_feedback.py`: default list returns basics with every group `null`; each group alone; `all` (no `source_data`); `source_data`; unknown include → 422; filters (`status` repeated, `source`, `kind`, `build`, `since`); cursor: two pages, a row inserted at the head between them neither repeats nor is skipped, a bad cursor → 422; get 404; PATCH absent/null/empty semantics, invalid status, `ftp://` URL → 422, `{}` no-op, the F10 precondition (409 `server_mismatch`); screenshot headers (type, length, cache-control, ETag, nosniff), 304 on `If-None-Match`, 404 when unavailable; list queries never select `data` (assert with a SQLAlchemy `before_cursor_execute` listener).
 - `test_mcp.py` additions: the three tools listed with typed output schemas; `include` behaviour; image blocks only with `screenshots`; HEIC → text note; limit > 10 with screenshots → ToolError; `clear_note`/`clear_issue_url`; INSTRUCTIONS mentions `list_feedback`.
 - `test_feedback_monitoring.py`: missed accounting (§6.3): no webhook active → backfill of 3 items gives `missed=0`, streak 0; a ping **before** the first full sweep completes, then the sweep finds an item submitted after the ping → still `missed=0` (backfill boundary); after the boundary, an unannounced item older than the grace → `missed=1`, streak 1, then 2; a run that stores a miss and then fails → streak 0, and the next completed run counts the miss; a failed run between two missing runs resets the streak; an announced item whose ingest failed → not missed; an unannounced item inside the grace → deferred, not ingested, not missed; an item submitted before `webhook_active_since` found by a full sweep → not missed; an empty run resets the streak; a failed run leaves it; the `feedback.reconcile_found` line's fields. The metrics file: exact text (HELP/TYPE lines, values) after a run, atomic replace (no temp file left), counters move on fetch failures, signature rejections and auth failures and keep their values across an app restart (they are in `app_settings`), the heartbeat timestamp moves, nothing written without `QUICKR_FEEDBACK_METRICS_DIR`, a write error logs `feedback.metrics_write_failed` and doesn't fail the run.
 - `test_config` (or within the above): partial configuration logs `feedback.config_incomplete` and disables; a bad PEM logs `feedback.config_invalid`.
@@ -797,3 +811,12 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 - **Monitoring (owner requirement, 2026-12-03):** a `feedback_webhook_events` table, missed-delivery accounting with a persisted streak, a textfile metrics file, and Prometheus alerts with promtool tests (§2.4, §6.3, §8.2, §8.3) replace the Loki-only alerts.
 - **Key:** the existing Admin Team key, not a new App Manager key (§13.1).
 - **The webhook route is not in `openapi.json`,** so no client, golden or endpoint table has to know about it.
+
+## 18. Adding a source
+
+A source is a way feedback reaches trackR (TestFlight today; later perhaps in-app feedback or Play Store reviews). It shares the tables, the read API (REST, MCP), the triage and the apps; it brings only its own intake. Adding one means:
+
+1. **A name:** a new `FeedbackSourceName` value (models and schemas). The `source` column is text, so no migration; `openapi.json` and the clients regenerate. A new `kind` value (`text`, `review`, …), if it needs one, is an enum migration.
+2. **Its own intake:** under `backend/app/services/feedback/sources/<name>/`, its own ingest endpoint (a route, like TestFlight's webhook, outside `openapi.json` if it isn't a client API) or job (like reconcile), with its own configuration and lock ids. Nothing shared changes.
+3. **A mapping** into the common columns (comment, reporter, build, device, screenshots, crash log where they apply; null where not) plus a `source_data` document. Document its keys and its bulky keys in this spec, as §4.2 does for TestFlight, and store it through `cap_source_data` (§2.5). Dedupe on `(source, source_id)`.
+4. **Its own monitoring** if it has push delivery: missed-delivery accounting like §6.3, metrics labelled `source="<name>"`, and alerts. The REST and MCP read side needs nothing.

@@ -1,4 +1,4 @@
-"""TestFlight feedback: ``feedback``, ``feedback_screenshots``, ``feedback_crash_logs`` and
+"""Feedback (TestFlight its first source): ``feedback``, ``feedback_screenshots``, ``feedback_crash_logs`` and
 ``feedback_webhook_events`` (docs/specs/feedback.md §2)
 
 Revision ID: a8b5c1d6e437
@@ -29,17 +29,17 @@ def upgrade() -> None:
     op.create_table(
         "feedback",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("asc_id", sa.Text(), nullable=False),
+        sa.Column("source", sa.Text(), nullable=False),
+        sa.Column("source_id", sa.Text(), nullable=False),
         sa.Column("kind", KIND, nullable=False),
         sa.Column("status", STATUS, server_default="new", nullable=False),
         sa.Column("comment", sa.Text(), nullable=True),
-        sa.Column("tester_email", sa.Text(), nullable=True),
-        sa.Column("tester_first_name", sa.Text(), nullable=True),
-        sa.Column("tester_last_name", sa.Text(), nullable=True),
+        sa.Column("reporter_email", sa.Text(), nullable=True),
+        sa.Column("reporter_first_name", sa.Text(), nullable=True),
+        sa.Column("reporter_last_name", sa.Text(), nullable=True),
         sa.Column("app_version", sa.Text(), nullable=True),
         sa.Column("build_number", sa.Text(), nullable=True),
         sa.Column("build_bundle_id", sa.Text(), nullable=True),
-        sa.Column("asc_build_id", sa.Text(), nullable=True),
         sa.Column("device_model", sa.Text(), nullable=True),
         sa.Column("device_family", sa.Text(), nullable=True),
         sa.Column("device_platform", sa.Text(), nullable=True),
@@ -58,7 +58,7 @@ def upgrade() -> None:
         sa.Column("disk_bytes_total", sa.BigInteger(), nullable=True),
         sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("raw", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("source_data", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("missed_delivery", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("missed_counted_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("webhook_event_id", sa.Text(), nullable=True),
@@ -70,7 +70,7 @@ def upgrade() -> None:
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.CheckConstraint("issue_url ~ '^https?://'", name="ck_feedback_issue_url"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("asc_id", name="uq_feedback_asc_id"),
+        sa.UniqueConstraint("source", "source_id", name="uq_feedback_source_id"),
     )
     # The list order (scanned backwards) and the status filter; the table stays small.
     op.create_index("ix_feedback_submitted", "feedback", ["submitted_at", "id"])
@@ -102,16 +102,19 @@ def upgrade() -> None:
     op.create_table(
         "feedback_webhook_events",
         sa.Column("event_id", sa.Text(), nullable=False),
-        sa.Column("asc_id", sa.Text(), nullable=False),
+        sa.Column("source", sa.Text(), nullable=False),
+        sa.Column("source_id", sa.Text(), nullable=False),
         sa.Column("event_type", sa.Text(), nullable=False),
         sa.Column("received_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("event_id"),
     )
-    op.create_index("ix_feedback_webhook_events_asc_id", "feedback_webhook_events", ["asc_id"])
+    op.create_index(
+        "ix_feedback_webhook_events_source_id", "feedback_webhook_events", ["source", "source_id"]
+    )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_feedback_webhook_events_asc_id", table_name="feedback_webhook_events")
+    op.drop_index("ix_feedback_webhook_events_source_id", table_name="feedback_webhook_events")
     op.drop_table("feedback_webhook_events")
     op.drop_table("feedback_crash_logs")
     op.drop_table("feedback_screenshots")

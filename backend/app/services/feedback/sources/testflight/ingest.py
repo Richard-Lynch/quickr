@@ -3,7 +3,7 @@ so both paths produce identical rows.
 
 The whole ingest of one ``asc_id`` holds a session-level advisory lock on a dedicated
 connection that runs no transaction (:func:`submission_lock`), so the webhook and reconcile
-never ingest the same submission at once; the unique ``asc_id`` stays the final guarantee.
+never ingest the same submission at once; the unique ``(source, source_id)`` stays the final guarantee.
 Every network call happens before the store transaction opens: no transaction is ever open
 during a download.
 
@@ -38,8 +38,9 @@ from app.models import (
     FeedbackScreenshot,
     FeedbackWebhookEvent,
 )
-from app.services.feedback import monitoring
-from app.services.feedback.asc import (
+from app.services.feedback.common import cap_source_data, clean, sniff
+from app.services.feedback.sources.testflight import SOURCE, monitoring
+from app.services.feedback.sources.testflight.asc import (
     STOP_ERRORS,
     AscClient,
     AscError,
@@ -48,7 +49,7 @@ from app.services.feedback.asc import (
     Download,
     Kind,
 )
-from app.services.feedback.monitoring import emit
+from app.services.feedback.sources.testflight.monitoring import emit
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ LOCK_KEY = 0x716B7204
 MAX_CRASH_LOG_CHARS = 2_000_000
 MAX_ATTEMPTS = 10
 MAX_ERROR_CHARS = 500
+# source_data keys dropped (in order) when it is over the size cap.
+BULKY_KEYS = ("included", "resource")
 
 type Source = Literal["webhook", "reconcile"]
 type DbFactory = async_sessionmaker[AsyncSession]
@@ -98,21 +101,6 @@ async def submission_lock(asc_id: str) -> AsyncIterator[None]:
 
 # --- images ----------------------------------------------------------------------------------
 
-_HEIF_BRANDS = frozenset({b"heic", b"heix", b"mif1", b"msf1"})
-
-
-def sniff(data: bytes) -> str | None:
-    """The image type from the bytes' signature (§4.3), or None for anything else."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS:
-        return "image/heic"
-    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
-
 
 def redact_url(url: object) -> object:
     """A screenshot URL cut to its scheme, host and path: the query (the signature) and any
@@ -126,7 +114,7 @@ def redact_url(url: object) -> object:
 
 _STR_FIELDS = {
     "comment": "comment",
-    "email": "tester_email",
+    "email": "reporter_email",
     "buildBundleId": "build_bundle_id",
     "deviceModel": "device_model",
     "deviceFamily": "device_family",
@@ -161,17 +149,6 @@ def _unexpected(name: str) -> None:
     if name not in _reported_fields:
         _reported_fields.add(name)
         emit(logging.WARNING, "feedback.unexpected_field", field=name)
-
-
-def _clean(value: Any) -> Any:
-    """Postgres text and jsonb can't hold NUL: replace it (recursively)."""
-    if isinstance(value, str):
-        return value.replace("\x00", "�")
-    if isinstance(value, list):
-        return [_clean(v) for v in value]
-    if isinstance(value, dict):
-        return {_clean(k): _clean(v) for k, v in value.items()}
-    return value
 
 
 def _str(attrs: dict[str, Any], name: str) -> str | None:
@@ -230,13 +207,13 @@ class Submission:
     columns: dict[str, Any]
     shots: list[Shot]
     build_id: str | None
-    raw: dict[str, Any]
+    source_data: dict[str, Any]  # §4.2: asc_build_id, resource, included (uncapped)
     # False for a GET by id without include (§3.2): the build and tester columns are unknown.
     has_included: bool = True
 
 
 # Columns that come from the included build and tester.
-_INCLUDED_COLUMNS = ("tester_first_name", "tester_last_name", "build_number")
+_INCLUDED_COLUMNS = ("reporter_first_name", "reporter_last_name", "build_number")
 
 
 def _parse_date(value: object) -> datetime | None:
@@ -270,10 +247,9 @@ def map_submission(kind: Kind, doc: dict[str, Any]) -> Submission:
     columns: dict[str, Any] = {
         "kind": FeedbackKind(kind),
         "submitted_at": submitted_at,
-        "tester_first_name": _str(tester_attrs, "firstName"),
-        "tester_last_name": _str(tester_attrs, "lastName"),
+        "reporter_first_name": _str(tester_attrs, "firstName"),
+        "reporter_last_name": _str(tester_attrs, "lastName"),
         "build_number": _str(build_attrs, "version"),
-        "asc_build_id": build_ref[1] if build_ref else None,
     }
     for name, column in _STR_FIELDS.items():
         columns[column] = _str(attrs, name)
@@ -304,12 +280,18 @@ def map_submission(kind: Kind, doc: dict[str, Any]) -> Submission:
         for item in raw_shots:
             if isinstance(item, dict) and "url" in item:
                 item["url"] = redact_url(item["url"])
-    raw = _clean({"data": data, "included": [x for x in (build, tester) if x is not None]})
+    source_data = clean(
+        {
+            "asc_build_id": build_ref[1] if build_ref else None,
+            "resource": data,
+            "included": [x for x in (build, tester) if x is not None],
+        }
+    )
     return Submission(
         columns=columns,
         shots=shots,
         build_id=build_ref[1] if build_ref else None,
-        raw=raw,
+        source_data=source_data,
         has_included="included" in doc,
     )
 
@@ -331,7 +313,7 @@ async def _existing(db: AsyncSession, asc_id: str) -> _Existing | None:
     row = (
         await db.execute(
             select(Feedback.id, Feedback.ingest_state, Feedback.ingest_attempts, Feedback.app_version).where(
-                Feedback.asc_id == asc_id
+                Feedback.source == SOURCE, Feedback.source_id == asc_id
             )
         )
     ).one_or_none()
@@ -446,7 +428,7 @@ async def ingest(
     """Ingest one submission. ``resource`` is reconcile's list item (``{"data", "included"}``);
     without it the submission is fetched by id.
 
-    Raises :data:`~app.services.feedback.asc.STOP_ERRORS` (the caller reports them),
+    Raises :data:`~app.services.feedback.sources.testflight.asc.STOP_ERRORS` (the caller reports them),
     :class:`AscIncludeRejected` for a new submission when Apple refuses ``include`` (the caller
     requests a reconcile run), and :class:`AscError` when the submission itself can't be fetched
     (nothing is stored). Every other failure is recorded on the row (``partial``).
@@ -597,7 +579,7 @@ def _screenshot_values(result: _ShotResult) -> dict[str, Any]:
 
 
 def _crash_log_row(feedback_id: UUID, text_: str) -> FeedbackCrashLog:
-    text_ = _clean(text_)
+    text_ = clean(text_)
     return FeedbackCrashLog(
         feedback_id=feedback_id,
         log_text=text_[:MAX_CRASH_LOG_CHARS],
@@ -623,15 +605,16 @@ async def _insert(
         if event_id is None:  # announced, but its ingest failed: keep the announcing event
             event_id = await db.scalar(
                 select(FeedbackWebhookEvent.event_id)
-                .where(FeedbackWebhookEvent.asc_id == asc_id)
+                .where(FeedbackWebhookEvent.source == SOURCE, FeedbackWebhookEvent.source_id == asc_id)
                 .order_by(FeedbackWebhookEvent.received_at)
                 .limit(1)
             )
     db.add(
         Feedback(
             id=feedback_id,
-            asc_id=asc_id,
-            raw=sub.raw,
+            source=SOURCE,
+            source_id=asc_id,
+            source_data=cap_source_data(SOURCE, asc_id, sub.source_data, BULKY_KEYS),
             ingest_state=state,
             ingest_error=error_text,
             webhook_event_id=event_id,
@@ -668,11 +651,13 @@ async def _update(
     attempts: int,
 ) -> None:
     columns = dict(sub.columns)
-    if not sub.has_included:  # fetched without include: keep the stored build, tester and raw
+    if not sub.has_included:  # fetched without include: keep the stored build, tester and source_data
         for name in _INCLUDED_COLUMNS:
             columns.pop(name, None)
     else:
-        columns["raw"] = sub.raw
+        columns["source_data"] = cap_source_data(
+            SOURCE, str(sub.source_data["resource"].get("id")), sub.source_data, BULKY_KEYS
+        )
     await db.execute(
         update(Feedback)
         .where(Feedback.id == existing.id)
@@ -724,5 +709,9 @@ async def _is_missed(db: AsyncSession, asc_id: str, submitted_at: datetime) -> b
     backfill = monitoring.parse_instant(await monitoring.get_setting(db, monitoring.BACKFILL_COMPLETED_AT))
     if active is None or backfill is None or submitted_at < max(active, backfill):
         return False
-    announced = await db.scalar(select(exists().where(FeedbackWebhookEvent.asc_id == asc_id)))
+    announced = await db.scalar(
+        select(
+            exists().where(FeedbackWebhookEvent.source == SOURCE, FeedbackWebhookEvent.source_id == asc_id)
+        )
+    )
     return not announced

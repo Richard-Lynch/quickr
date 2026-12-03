@@ -876,7 +876,7 @@ async def test_instructions_name_the_colours() -> None:
 
 
 async def _seed_feedback(on: AscOn) -> dict[str, str]:
-    from app.services.feedback.ingest import ingest
+    from app.services.feedback.sources.testflight.ingest import ingest
 
     fake = on.fake
     fake.images[f"{CDN}/p.png"] = png_bytes()
@@ -968,3 +968,11 @@ def test_instructions_mention_feedback() -> None:
 
     assert "list_feedback" in INSTRUCTIONS
     assert "issue_url" in INSTRUCTIONS
+
+
+async def test_list_feedback_source_filter(mcp_client: Client[Any], fake_asc: AscOn) -> None:
+    await _seed_feedback(fake_asc)
+    page = await call(mcp_client, "list_feedback", source="testflight")
+    assert [i["source"] for i in page["items"]] == ["testflight", "testflight"]
+    with pytest.raises(ToolError):
+        await mcp_client.call_tool("list_feedback", {"source": "playstore"})

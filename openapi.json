@@ -4426,12 +4426,12 @@
                       "comment",
                       "device",
                       "build",
-                      "tester",
+                      "reporter",
                       "triage",
                       "screenshots",
                       "crash_log",
-                      "source",
-                      "raw",
+                      "ingest",
+                      "source_data",
                       "all"
                     ],
                     "type": "string"
@@ -4441,10 +4441,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.",
+              "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data.",
               "title": "Include"
             },
-            "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but raw."
+            "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data."
           },
           {
             "name": "status",
@@ -4472,6 +4472,25 @@
               "title": "Status"
             },
             "description": "Any of these (repeat)."
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "testflight",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this source.",
+              "title": "Source"
+            },
+            "description": "Only this source."
           },
           {
             "name": "kind",
@@ -4658,12 +4677,12 @@
                       "comment",
                       "device",
                       "build",
-                      "tester",
+                      "reporter",
                       "triage",
                       "screenshots",
                       "crash_log",
-                      "source",
-                      "raw",
+                      "ingest",
+                      "source_data",
                       "all"
                     ],
                     "type": "string"
@@ -4673,10 +4692,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but raw.",
+              "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data.",
               "title": "Include"
             },
-            "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but raw."
+            "description": "Groups to fill besides the basics (repeat the parameter); `all` = every group but source_data."
           }
         ],
         "responses": {
@@ -7238,12 +7257,72 @@
         ],
         "title": "FeedbackDevice"
       },
+      "FeedbackIngest": {
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "title": "Source Id",
+            "description": "The source's id for the item (TestFlight: Apple's submission id)."
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Received At"
+          },
+          "ingest_state": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "partial",
+              "failed"
+            ],
+            "title": "Ingest State"
+          },
+          "ingest_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingest Error"
+          },
+          "webhook_event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Event Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source_id",
+          "received_at",
+          "ingest_state",
+          "ingest_error",
+          "webhook_event_id"
+        ],
+        "title": "FeedbackIngest"
+      },
       "FeedbackOut": {
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "const": "testflight",
+            "title": "Source"
           },
           "kind": {
             "type": "string",
@@ -7303,10 +7382,10 @@
               }
             ]
           },
-          "tester": {
+          "reporter": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/FeedbackTester"
+                "$ref": "#/components/schemas/FeedbackReporter"
               },
               {
                 "type": "null"
@@ -7347,17 +7426,17 @@
               }
             ]
           },
-          "source": {
+          "ingest": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/FeedbackSource"
+                "$ref": "#/components/schemas/FeedbackIngest"
               },
               {
                 "type": "null"
               }
             ]
           },
-          "raw": {
+          "source_data": {
             "anyOf": [
               {
                 "additionalProperties": true,
@@ -7367,14 +7446,15 @@
                 "type": "null"
               }
             ],
-            "title": "Raw",
-            "description": "Apple's resource as received (include=raw only)."
+            "title": "Source Data",
+            "description": "The source's own document; its shape depends on `source` (include=source_data only)."
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "id",
+          "source",
           "kind",
           "submitted_at",
           "status",
@@ -7382,12 +7462,12 @@
           "comment",
           "device",
           "build",
-          "tester",
+          "reporter",
           "triage",
           "screenshots",
           "crash_log",
-          "source",
-          "raw"
+          "ingest",
+          "source_data"
         ],
         "title": "FeedbackOut",
         "description": "One feedback item: the basics, and each group null unless requested with ``include``."
@@ -7421,6 +7501,52 @@
           "next_cursor"
         ],
         "title": "FeedbackPage"
+      },
+      "FeedbackReporter": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "first_name",
+          "last_name"
+        ],
+        "title": "FeedbackReporter",
+        "description": "Who sent it (TestFlight: the tester)."
       },
       "FeedbackScreenshot": {
         "properties": {
@@ -7518,105 +7644,6 @@
           "error"
         ],
         "title": "FeedbackScreenshot"
-      },
-      "FeedbackSource": {
-        "properties": {
-          "asc_id": {
-            "type": "string",
-            "title": "Asc Id"
-          },
-          "received_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Received At"
-          },
-          "ingest_state": {
-            "type": "string",
-            "enum": [
-              "complete",
-              "partial",
-              "failed"
-            ],
-            "title": "Ingest State"
-          },
-          "ingest_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ingest Error"
-          },
-          "webhook_event_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Webhook Event Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "asc_id",
-          "received_at",
-          "ingest_state",
-          "ingest_error",
-          "webhook_event_id"
-        ],
-        "title": "FeedbackSource"
-      },
-      "FeedbackTester": {
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "first_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Name"
-          },
-          "last_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Name"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "email",
-          "first_name",
-          "last_name"
-        ],
-        "title": "FeedbackTester"
       },
       "FeedbackTriage": {
         "properties": {

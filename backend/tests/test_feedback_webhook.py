@@ -14,8 +14,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import AppSetting, Feedback, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring, reconcile
-from app.services.feedback.asc import AscConfig
+from app.services.feedback.sources.testflight import asc, monitoring, reconcile
+from app.services.feedback.sources.testflight.asc import AscConfig
 from tests.conftest import AscOn
 from tests.fake_asc import WEBHOOK_SECRET, FakeAsc, fixture
 
@@ -45,7 +45,7 @@ async def count(db: AsyncSession, model: Any) -> int:
 
 
 def test_apple_documented_vector() -> None:
-    from app.api.webhooks import verify_signature
+    from app.services.feedback.sources.testflight.webhook import verify_signature
 
     digest = "7f062172b01cb00b53ca068614674a3d982a34062a0f5d37687d5e3377e54657"
     assert hmac.new(b"This is my secret", b"Hello, World!", hashlib.sha256).hexdigest() == digest
@@ -63,7 +63,7 @@ async def test_created_stores_the_row(
     r = await deliver(bare_client, fixture("webhook_screenshot_created.json"))
     assert r.status_code == 200
     assert r.json() == {"status": "accepted"}
-    row = await db.scalar(select(Feedback).where(Feedback.asc_id == SID))  # the background task ran
+    row = await db.scalar(select(Feedback).where(Feedback.source_id == SID))  # the background task ran
     assert row is not None
     assert row.webhook_event_id == "c0ffee00-0000-4000-8000-000000000001"
     assert await count(db, FeedbackWebhookEvent) == 1

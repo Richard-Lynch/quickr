@@ -58,6 +58,7 @@ from app.schemas.feedback import (
     FeedbackKind,
     FeedbackOut,
     FeedbackPage,
+    FeedbackSourceName,
     FeedbackStatus,
     FeedbackUpdate,
     expand_include,
@@ -111,12 +112,13 @@ and `tags` on `create_topic`/`update_topic` (`clear_color`/`clear_icon` remove t
 one emoji (a flag or keycap counts as one); tags are short labels, unique ignoring case.
 `list_topics` with `tag` lists the topics holding that tag (exact spelling).
 
-TestFlight feedback (testers' screenshots with a comment, and crash reports) arrives
-automatically. `list_feedback` returns the basics (id, kind, submitted_at, status, summary);
-ask for more with `include` (comment, device, build, tester, triage, screenshots, crash_log,
-source, raw, or all). `get_feedback` with include ["all"] shows one item in full, screenshots
-attached as images. Triage with `update_feedback`: status new → triaged → done (or wontfix),
-plus a note. Set `issue_url` only when the user asks you to link an issue.
+Feedback arrives automatically from its sources (today `testflight`: testers' screenshots
+with a comment, and crash reports). `list_feedback` returns the basics (id, source, kind,
+submitted_at, status, summary); ask for more with `include` (comment, device, build, reporter,
+triage, screenshots, crash_log, ingest, source_data, or all). `get_feedback` with include
+["all"] shows one item in full, screenshots attached as images. Triage with
+`update_feedback`: status new → triaged → done (or wontfix), plus a note. Set `issue_url`
+only when the user asks you to link an issue.
 """.replace("{colors}", ", ".join(COLOR_NAMES))
 
 
@@ -573,8 +575,8 @@ MCP_IMAGE_FORMATS = {"image/png": "png", "image/jpeg": "jpeg", "image/webp": "we
 IncludeParam = Annotated[
     list[FeedbackInclude],
     Field(
-        description="Groups besides the basics: comment, device, build, tester, triage, screenshots "
-        "(attached as images), crash_log, source, raw, or all (every group but raw)."
+        description="Groups besides the basics: comment, device, build, reporter, triage, screenshots "
+        "(attached as images), crash_log, ingest, source_data, or all (every group but source_data)."
     ),
 ]
 
@@ -616,6 +618,7 @@ async def _with_images(
 @mcp.tool(output_schema=FeedbackPage.model_json_schema(mode="serialization"))
 async def list_feedback(
     status: Annotated[list[FeedbackStatus] | None, Field(description="Any of these statuses.")] = None,
+    source: Annotated[FeedbackSourceName | None, Field(description="Only this source (testflight).")] = None,
     kind: FeedbackKind | None = None,
     build: Annotated[str | None, Field(max_length=64, description="The build number, exactly.")] = None,
     since: Annotated[AwareDatetime | None, Field(description="Submitted at or after.")] = None,
@@ -642,6 +645,7 @@ async def list_feedback(
             db,
             include=include,
             statuses=status,
+            source=source,
             kind=kind,
             build=build,
             since=since,
@@ -653,7 +657,7 @@ async def list_feedback(
 
 @mcp.tool(output_schema=FeedbackOut.model_json_schema(mode="serialization"))
 async def get_feedback(feedback_id: UUID, include: IncludeParam = []) -> ToolResult:  # noqa: B006
-    """One feedback item: the basics, plus the `include` groups (["all"] for everything but raw,
+    """One feedback item: the basics, plus the `include` groups (["all"] for everything but source_data,
     screenshots attached as images)."""
     async with _db() as db:
         item = await feedback_svc.get_feedback(db, feedback_id, include)

@@ -15,9 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.db import get_sessionmaker
-from app.models import Feedback, FeedbackWebhookEvent
-from app.services.feedback import asc, monitoring
-from app.services.feedback.reconcile import Reconciler, RunResult
+from app.models import Feedback, FeedbackIngestState, FeedbackKind, FeedbackWebhookEvent
+from app.services.feedback.sources.testflight import asc, monitoring
+from app.services.feedback.sources.testflight.reconcile import Reconciler, RunResult
 from tests.conftest import AscOn
 from tests.fake_asc import FakeAsc, submission
 
@@ -55,7 +55,10 @@ async def announce(asc_id: str, event_id: str) -> None:
     async with get_sessionmaker()() as db:
         db.add(
             FeedbackWebhookEvent(
-                event_id=event_id, asc_id=asc_id, event_type="betaFeedbackCrashSubmissionCreated"
+                event_id=event_id,
+                source="testflight",
+                source_id=asc_id,
+                event_type="betaFeedbackCrashSubmissionCreated",
             )
         )
         await db.commit()
@@ -89,7 +92,7 @@ async def test_misses_and_the_streak(db: AsyncSession, fake_asc: AscOn, caplog: 
     fake.list_of(CRASHES, crashes(("M1", ago(minutes=30))))
     result = await run(reconciler)
     assert (result.found, result.missed, result.streak) == (1, 1, 1)
-    assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.asc_id == "M1"))
+    assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.source_id == "M1"))
     assert (
         "feedback.reconcile_found found=1 missed=1 missed_asc_ids=M1 webhook_expected=true "
         "backfill_done=true streak=1 full_sweep=false success=true"
@@ -128,7 +131,7 @@ async def test_an_announced_item_whose_ingest_failed_is_not_missed(db: AsyncSess
     fake_asc.fake.list_of(CRASHES, crashes(("A1", ago(minutes=30))))
     result = await run(reconciler)
     assert (result.found, result.missed) == (1, 0)
-    assert await db.scalar(select(Feedback.webhook_event_id).where(Feedback.asc_id == "A1")) == "evt-a1"
+    assert await db.scalar(select(Feedback.webhook_event_id).where(Feedback.source_id == "A1")) == "evt-a1"
 
 
 async def test_inside_the_grace_is_deferred(db: AsyncSession, fake_asc: AscOn) -> None:
@@ -174,46 +177,46 @@ def metrics_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 EXPECTED = """\
 # HELP quickr_feedback_metrics_written_timestamp_seconds When this file was written.
 # TYPE quickr_feedback_metrics_written_timestamp_seconds gauge
-quickr_feedback_metrics_written_timestamp_seconds 1800000000
+quickr_feedback_metrics_written_timestamp_seconds{{source="testflight"}} 1800000000
 # HELP quickr_feedback_ingest_configured 1 when feedback ingest is configured.
 # TYPE quickr_feedback_ingest_configured gauge
-quickr_feedback_ingest_configured 1
+quickr_feedback_ingest_configured{{source="testflight"}} 1
 # HELP quickr_feedback_webhook_expected 1 when the App Store Connect webhook is expected.
 # TYPE quickr_feedback_webhook_expected gauge
-quickr_feedback_webhook_expected 1
+quickr_feedback_webhook_expected{{source="testflight"}} 1
 # HELP quickr_feedback_backfill_completed 1 once the first full sweep completed.
 # TYPE quickr_feedback_backfill_completed gauge
-quickr_feedback_backfill_completed 1
+quickr_feedback_backfill_completed{{source="testflight"}} 1
 # HELP quickr_feedback_reconcile_last_run_timestamp_seconds When the last reconcile run ended (0: never).
 # TYPE quickr_feedback_reconcile_last_run_timestamp_seconds gauge
-quickr_feedback_reconcile_last_run_timestamp_seconds {ended}
+quickr_feedback_reconcile_last_run_timestamp_seconds{{source="testflight"}} {ended}
 # HELP quickr_feedback_reconcile_last_run_success 1 if the last reconcile run completed, else 0.
 # TYPE quickr_feedback_reconcile_last_run_success gauge
-quickr_feedback_reconcile_last_run_success 1
+quickr_feedback_reconcile_last_run_success{{source="testflight"}} 1
 # HELP quickr_feedback_reconcile_last_run_found New feedback rows the last run stored.
 # TYPE quickr_feedback_reconcile_last_run_found gauge
-quickr_feedback_reconcile_last_run_found 1
+quickr_feedback_reconcile_last_run_found{{source="testflight"}} 1
 # HELP quickr_feedback_reconcile_last_run_missed Missed deliveries the last run counted.
 # TYPE quickr_feedback_reconcile_last_run_missed gauge
-quickr_feedback_reconcile_last_run_missed 1
+quickr_feedback_reconcile_last_run_missed{{source="testflight"}} 1
 # HELP quickr_feedback_reconcile_missed_consecutive_runs Consecutive completed runs that each counted a miss.
 # TYPE quickr_feedback_reconcile_missed_consecutive_runs gauge
-quickr_feedback_reconcile_missed_consecutive_runs 1
+quickr_feedback_reconcile_missed_consecutive_runs{{source="testflight"}} 1
 # HELP quickr_feedback_missed_items_total Missed webhook deliveries ever counted.
 # TYPE quickr_feedback_missed_items_total counter
-quickr_feedback_missed_items_total 1
+quickr_feedback_missed_items_total{{source="testflight"}} 1
 # HELP quickr_feedback_fetch_failures_total feedback.fetch_failed events ever.
 # TYPE quickr_feedback_fetch_failures_total counter
-quickr_feedback_fetch_failures_total 0
+quickr_feedback_fetch_failures_total{{source="testflight"}} 0
 # HELP quickr_feedback_signature_rejections_total feedback.signature_rejected events ever.
 # TYPE quickr_feedback_signature_rejections_total counter
-quickr_feedback_signature_rejections_total 0
+quickr_feedback_signature_rejections_total{{source="testflight"}} 0
 # HELP quickr_feedback_auth_failures_total feedback.auth_failed events ever.
 # TYPE quickr_feedback_auth_failures_total counter
-quickr_feedback_auth_failures_total 0
+quickr_feedback_auth_failures_total{{source="testflight"}} 0
 # HELP quickr_feedback_partial_items Feedback rows in the partial ingest state.
 # TYPE quickr_feedback_partial_items gauge
-quickr_feedback_partial_items 0
+quickr_feedback_partial_items{{source="testflight"}} 0
 """
 
 
@@ -240,13 +243,13 @@ async def test_metrics_heartbeat_and_counters_survive_a_restart(
     await monitoring.fetch_failed(asc_id=None, kind=None, stage="list", http_status=500, error="x")
     await monitoring.write_metrics(now=100)
     first = (metrics_dir / monitoring.METRICS_FILE).read_text()
-    assert "quickr_feedback_metrics_written_timestamp_seconds 100\n" in first
-    assert "quickr_feedback_fetch_failures_total 1\n" in first
+    assert 'quickr_feedback_metrics_written_timestamp_seconds{source="testflight"} 100\n' in first
+    assert 'quickr_feedback_fetch_failures_total{source="testflight"} 1\n' in first
     await asc.reset()  # nothing in process memory matters: the values come from Postgres
     await monitoring.write_metrics(now=400)
     second = (metrics_dir / monitoring.METRICS_FILE).read_text()
-    assert "quickr_feedback_metrics_written_timestamp_seconds 400\n" in second
-    assert "quickr_feedback_fetch_failures_total 1\n" in second
+    assert 'quickr_feedback_metrics_written_timestamp_seconds{source="testflight"} 400\n' in second
+    assert 'quickr_feedback_fetch_failures_total{source="testflight"} 1\n' in second
 
 
 async def test_no_metrics_dir_writes_nothing(db: AsyncSession, tmp_path: Path) -> None:
@@ -265,7 +268,7 @@ async def test_metrics_write_error_is_logged(
 
 
 async def test_not_configured_metric(db: AsyncSession) -> None:
-    assert "quickr_feedback_ingest_configured 0\n" in await monitoring.render(db, now=1)
+    assert 'quickr_feedback_ingest_configured{source="testflight"} 0\n' in await monitoring.render(db, now=1)
 
 
 # --- configuration (§7) -------------------------------------------------------------------
@@ -311,7 +314,7 @@ async def test_a_delivery_during_the_store_is_not_a_miss(
 ) -> None:
     """The webhook doesn't take the ingest lock: its event can commit after reconcile checked for
     one. The count at the end of the run sees it."""
-    from app.services.feedback import ingest as ingest_module
+    from app.services.feedback.sources.testflight import ingest as ingest_module
 
     reconciler = Reconciler(fake_asc.client)
     await run(reconciler)
@@ -327,4 +330,19 @@ async def test_a_delivery_during_the_store_is_not_a_miss(
     fake_asc.fake.list_of(CRASHES, crashes(("R1", ago(minutes=30))))
     result = await run(reconciler)
     assert (result.found, result.missed, result.streak) == (1, 0, 0)
-    assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.asc_id == "R1")) is False
+    assert await db.scalar(select(Feedback.missed_delivery).where(Feedback.source_id == "R1")) is False
+
+
+async def test_partial_metric_counts_only_testflight(db: AsyncSession) -> None:
+    db.add(
+        Feedback(
+            source="other",
+            source_id="X",
+            kind=FeedbackKind.crash,
+            submitted_at=datetime(2026, 1, 1, tzinfo=UTC),
+            source_data={},
+            ingest_state=FeedbackIngestState.partial,
+        )
+    )
+    await db.commit()
+    assert 'quickr_feedback_partial_items{source="testflight"} 0\n' in await monitoring.render(db, now=1)

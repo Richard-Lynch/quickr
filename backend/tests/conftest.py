@@ -40,7 +40,7 @@ from alembic import command  # noqa: E402
 from app.client_versions import API_LEVEL, CLIENT_HEADER  # noqa: E402
 from app.config import get_settings  # noqa: E402
 from app.db import get_engine, get_sessionmaker  # noqa: E402
-from app.services.feedback import asc  # noqa: E402
+from app.services.feedback.sources.testflight import asc  # noqa: E402
 from app.services.push import apns  # noqa: E402
 from tests.fake_apns import FakeApns  # noqa: E402
 from tests.fake_asc import FakeAsc  # noqa: E402
@@ -155,7 +155,7 @@ class AscOn:
 @pytest.fixture
 async def fake_asc(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AscOn]:
     """Feedback configured (webhook secret included), talking to a fake App Store Connect."""
-    from app.api import webhooks
+    from app.services.feedback.sources.testflight import webhook as webhooks
 
     fake = FakeAsc.create()
     client = fake.client()

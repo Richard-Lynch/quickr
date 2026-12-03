@@ -1,6 +1,6 @@
 """Feedback's read and triage side, shared by REST and MCP (docs/specs/feedback.md §9, §10).
 
-Queries load only what the request needs: the ``feedback`` columns (``raw`` only when asked),
+Queries load only what the request needs: the ``feedback`` columns (``source_data`` only when asked),
 one query for the page's screenshot metadata when ``screenshots`` is requested, one for the
 crash logs when ``crash_log`` is. Only :func:`screenshot` ever reads image bytes.
 """
@@ -22,7 +22,14 @@ from sqlalchemy.orm import defer
 
 from app.db import read_snapshot
 from app.errors import InvalidRequest, NotFound
-from app.models import Feedback, FeedbackCrashLog, FeedbackKind, FeedbackScreenshot, FeedbackStatus
+from app.models import (
+    Feedback,
+    FeedbackCrashLog,
+    FeedbackKind,
+    FeedbackScreenshot,
+    FeedbackSourceName,
+    FeedbackStatus,
+)
 from app.schemas import feedback as schemas
 from app.schemas.base import FieldIssue
 from app.schemas.feedback import (
@@ -30,10 +37,10 @@ from app.schemas.feedback import (
     FeedbackComment,
     FeedbackDevice,
     FeedbackInclude,
+    FeedbackIngest,
     FeedbackOut,
     FeedbackPage,
-    FeedbackSource,
-    FeedbackTester,
+    FeedbackReporter,
     FeedbackTriage,
     FeedbackUpdate,
     expand_include,
@@ -101,8 +108,8 @@ class _Extras:
 
 def _select(groups: frozenset[str]) -> Select[Feedback]:
     stmt = select(Feedback)
-    if "raw" not in groups:
-        stmt = stmt.options(defer(Feedback.raw))
+    if "source_data" not in groups:
+        stmt = stmt.options(defer(Feedback.source_data))
     return stmt
 
 
@@ -152,6 +159,7 @@ def to_out(row: Feedback, groups: Iterable[str], extras: _Extras | None = None) 
     groups = frozenset(groups)
     out = FeedbackOut(
         id=row.id,
+        source=FeedbackSourceName(row.source).value,
         kind=row.kind.value,
         submitted_at=row.submitted_at,
         status=row.status.value,
@@ -182,9 +190,9 @@ def to_out(row: Feedback, groups: Iterable[str], extras: _Extras | None = None) 
         out.build = FeedbackBuild(
             app_version=row.app_version, build_number=row.build_number, bundle_id=row.build_bundle_id
         )
-    if "tester" in groups:
-        out.tester = FeedbackTester(
-            email=row.tester_email, first_name=row.tester_first_name, last_name=row.tester_last_name
+    if "reporter" in groups:
+        out.reporter = FeedbackReporter(
+            email=row.reporter_email, first_name=row.reporter_first_name, last_name=row.reporter_last_name
         )
     if "triage" in groups:
         out.triage = FeedbackTriage(note=row.note, issue_url=row.issue_url, updated_at=row.updated_at)
@@ -193,16 +201,16 @@ def to_out(row: Feedback, groups: Iterable[str], extras: _Extras | None = None) 
     if "crash_log" in groups:
         log = extras.crash_logs.get(row.id) if extras else None
         out.crash_log = CrashLogOut(text=log[0] if log else None, truncated=log[1] if log else False)
-    if "source" in groups:
-        out.source = FeedbackSource(
-            asc_id=row.asc_id,
+    if "ingest" in groups:
+        out.ingest = FeedbackIngest(
+            source_id=row.source_id,
             received_at=row.received_at,
             ingest_state=row.ingest_state.value,
             ingest_error=row.ingest_error,
             webhook_event_id=row.webhook_event_id,
         )
-    if "raw" in groups:
-        out.raw = row.raw
+    if "source_data" in groups:
+        out.source_data = row.source_data
     return out
 
 
@@ -211,6 +219,7 @@ async def list_feedback(
     *,
     include: list[FeedbackInclude] | None = None,
     statuses: list[schemas.FeedbackStatus] | None = None,
+    source: schemas.FeedbackSourceName | None = None,
     kind: schemas.FeedbackKind | None = None,
     build: str | None = None,
     since: datetime | None = None,
@@ -224,6 +233,8 @@ async def list_feedback(
     stmt = _select(groups)
     if statuses:
         stmt = stmt.where(Feedback.status.in_([FeedbackStatus(s) for s in statuses]))
+    if source:
+        stmt = stmt.where(Feedback.source == FeedbackSourceName(source).value)
     if kind:
         stmt = stmt.where(Feedback.kind == FeedbackKind(kind))
     if build is not None:
@@ -269,7 +280,10 @@ async def update_feedback(db: AsyncSession, feedback_id: UUID, body: FeedbackUpd
     """Apply the fields present in ``body``. Writes no ``change_log`` row: feedback isn't in the
     feed. ``updated_at`` moves only when something changed. The only writer of ``issue_url``."""
     row = await db.scalar(
-        select(Feedback).options(defer(Feedback.raw)).where(Feedback.id == feedback_id).with_for_update()
+        select(Feedback)
+        .options(defer(Feedback.source_data))
+        .where(Feedback.id == feedback_id)
+        .with_for_update()
     )
     if row is None:
         raise NotFound(f"feedback {feedback_id} not found")

@@ -19,8 +19,8 @@ import sys
 from datetime import UTC, datetime
 from typing import Any
 
-from app.services.feedback import asc
-from app.services.feedback.asc import AscClient, AscError
+from app.services.feedback.sources.testflight import asc
+from app.services.feedback.sources.testflight.asc import AscClient, AscError
 
 NAME = "trackR feedback"
 EVENT_TYPES = ["BETA_FEEDBACK_SCREENSHOT_SUBMISSION_CREATED", "BETA_FEEDBACK_CRASH_SUBMISSION_CREATED"]

@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from app.config import Settings, get_settings
-from app.services.feedback.monitoring import emit
+from app.services.feedback.sources.testflight.monitoring import emit
 
 log = logging.getLogger(__name__)
 
