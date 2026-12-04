@@ -13,10 +13,13 @@ def test_app_info_lines_are_emitted() -> None:
     configure_logging()  # idempotent: one handler, one line
     ours = [h for h in logging.getLogger("app").handlers if getattr(h, "_quickr_app", False)]
     assert len(ours) == 1
+    handler = ours[0]
+    assert isinstance(handler, logging.StreamHandler)
     stream = io.StringIO()
-    old = ours[0].setStream(stream)
+    old = handler.setStream(stream)
     try:
         logging.getLogger("app.services.feedback").info("%s", "feedback.webhook_ping event_id=e1")
     finally:
-        ours[0].setStream(old)
+        if old is not None:
+            handler.setStream(old)
     assert stream.getvalue() == "INFO:     app.services.feedback feedback.webhook_ping event_id=e1\n"
