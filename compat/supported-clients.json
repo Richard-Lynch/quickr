@@ -15,6 +15,13 @@
   },
   "clients": [
     {
+      "build": "20261204.135342",
+      "sha": "8504b8f19fbb123d21e8783e6d91a52a478c72ef",
+      "api_level": 2,
+      "source": "TestFlight 0.4.7 (20261204.135342), uploaded by CI from v0.4.7 8504b8f",
+      "fallbacks": {}
+    },
+    {
       "build": "20261203.233321",
       "sha": "3c792452d4ad925040ff451b2e00af16101be552",
       "api_level": 2,
