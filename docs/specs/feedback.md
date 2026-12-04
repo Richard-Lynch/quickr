@@ -790,13 +790,13 @@ Between the FB-BE and FB-IOS merges, `feat/feedback`'s iOS contract tests (`endp
 | unknown | behaviour required now |
 | --- | --- |
 | Apple's webhook timeout, retries, ordering | answer within milliseconds (ingest in the background); any order is fine (dedupe by `asc_id`); reconcile covers missed ones |
-| Apple's source IPs (17/8 likely, unpublished) | 17/8 only, proven by the ping (§13.4); fallback §13.5 |
-| the ping payload's `data.type` (`webhookPingCreated` assumed) | any type containing `ping` is a `pong`; any other unknown type is `ignored` with 200. Registration accepts either log line, and `deliveries` prints the real payload type (§13.4) |
+| Apple's source IPs (unpublished) | **Settled 2026-12-04:** not only 17/8. Deliveries came from `57.102.0.0/15` and `2a01:b747::/32` (both Apple, AS714), so the path app includes all three, proven by the ping (§13.4). A new range shows as a 403 at Apple plus `QuickrFeedbackWebhookMissed`; §13.5 still applies |
+| the ping payload's `data.type` | **Settled 2026-12-04:** `webhookPingCreated`. A delivery's event id equals the `event_id` the backend logs, but not the id `POST /v1/webhookPings` returns |
 | screenshot URL lifetime and format | observed ~5 days and JPEG; still download at ingest, refetch on expiry (§3.3), sniff the type (§4.3) |
 | whether a submission always has a build | it doesn't (observed `build.data: null`): build columns stay null, not an error (§4.2) |
-| whether Alloy's textfile collector follows a symlink | IaaC verifies on the guest; fallback is a copying `.path` unit (§13.1) |
+| whether Alloy's textfile collector follows a symlink | **Settled 2026-12-04:** it does (all `quickr_feedback_*` series scraped, `node_textfile_scrape_error 0`) |
 | image size | 10 MiB cap per image (`too_large` beyond it) |
-| whether internal testers' feedback comes through | nothing assumes either way; E3 uses the owner's own (internal) account and will tell |
+| whether internal testers' feedback comes through | **Settled 2026-12-04:** it does (E3, the owner's internal account) |
 | GET-by-id query parameters | send `include`/`fields`; on a 400, stop fetching new submissions by id and request a reconcile run instead (§3.2); FB-FIXTURES settles it with real recordings, so until then production mapping rests on the documented shapes |
 | crash logs past 120 days | fetched at ingest; a 404 later stores the row without a log (§4.1) |
 | a deleted tester deletes their feedback at Apple | our copy stays (no delete sync); a retry of a vanished `partial` row ends `failed` |

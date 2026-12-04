@@ -77,17 +77,28 @@ log check and the delivery check.
 backend restarts with it), then `ensure --rotate-secret`. Deliveries in between
 fail the HMAC (401); reconcile picks those items up.
 
-## Access: only Apple's 17.0.0.0/8
+## Access: only Apple's networks
 
 The webhook path has its own Cloudflare Access application whose Bypass
-includes only `17.0.0.0/8`
+includes only Apple's own networks (AS714): `17.0.0.0/8`, `57.102.0.0/15` and
+`2a01:b747::/32`
 ([cloudflare-access.md](cloudflare-access.md#8-the-app-store-connect-webhook-testflight-feedback)).
+Apple publishes no source range for these webhooks. The /8 alone was the first
+guess, and it was wrong: on 2026-12-04 Apple delivered from `57.103.84.79`,
+`57.103.66.181` (RIPE `NET_57_102`, Apple Inc.), `2a01:b747:3003:200::6f`,
+`2a01:b747:3003:206::1f` and `2a01:b747:3006:202::21` (RIPE `APPLE-EXT`, Apple
+Distribution International). Those were found in Cloudflare zone analytics
+(`httpRequestsAdaptiveGroups` filtered by path), because Access logs don't
+record anonymous refusals (IaaC#698).
+
 The ping's log line carries `cf_connecting_ip`, which is how the registration
-play confirms Apple's address is in that range. The address is evidence for the
-Access rule only; the app trusts only the HMAC. If Apple delivers from outside
-17/8, the deliveries show 403 from Access and nothing reaches the backend:
-reconcile still imports everything within 10 minutes, and the Everyone fallback
-needs the owner's go.
+play confirms Apple's address is inside the ranges. The address is evidence for
+the Access rule only; the app trusts only the HMAC. If Apple delivers from
+somewhere new, the deliveries show 403 from Access and nothing reaches the
+backend. Reconcile still imports everything within 10 minutes, and
+`QuickrFeedbackWebhookMissed` fires. Find the address in zone analytics, check
+its RIPE or ARIN owner, and add the range in both places (IaaC
+`cf_asc_webhook_ranges` and `quickr_asc_webhook_expected_ranges`).
 
 ## Troubleshooting by log event
 
