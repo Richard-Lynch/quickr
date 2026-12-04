@@ -419,12 +419,17 @@ in `docs/specs/`.
       icons, Tally default); widgets and Live Activities follow the theme
       (`docs/specs/themes.md`). Device checks:
       [docs/trackr/device-checklist.md](../trackr/device-checklist.md).
-- [~] **Feedback inbox (TestFlight), v0.4.6** (#377; `feat/feedback`, PRs
-      #380 #381 #383 #382 #384): TestFlight screenshots, comments and crash
+- [x] **Feedback inbox (TestFlight), v0.4.6 + v0.4.7** (#377; `feat/feedback`, PRs
+      #380 #381 #383 #382 #384, then #388): TestFlight screenshots, comments and crash
       reports reach Postgres through an App Store Connect webhook plus a
       reconcile poll, multi-source by design (`source`, `source_data`), exposed
       on REST, MCP, the PWA and iOS (Settings ▸ Feedback) with triage
       (`docs/specs/feedback.md`, `docs/hosting/testflight-feedback.md`).
+      Deployed 2026-12-04 (IaaC #695 #696 #699). v0.4.7 makes the backend emit its
+      own INFO lines, which had been dropped. Apple's webhook comes from
+      57.102.0.0/15 and 2a01:b747::/32 as well as 17/8. End-to-end checks E1–E3 and
+      E6–E10 pass; E4/E5 (PWA and iOS screens) were checked by the owner on 2026-12-04,
+      with list, detail and screenshot loads in the access logs; triage was set through REST.
 
 ## Log
 

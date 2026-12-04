@@ -258,13 +258,14 @@ App Store Connect posts TestFlight feedback events to
 path gets its own application, like the AASA bypass above, but its policy is
 narrower: a self-hosted application for exactly
 `quickr.bahumia.com/api/v1/webhooks/app-store-connect`, with one policy whose
-action is **Bypass** and whose include is the IP range **`17.0.0.0/8`**
-(Apple's), not Everyone. A request from anywhere else matches no policy on the
+action is **Bypass** and whose include is Apple's own networks, **`17.0.0.0/8`**,
+**`57.102.0.0/15`** and **`2a01:b747::/32`**, not Everyone. A request from anywhere else matches no policy on the
 path app and is refused; every other path keeps the hostname's application.
 
 The backend still authenticates every delivery: the body's HMAC
 (`x-apple-signature`) must verify with `QUICKR_ASC_WEBHOOK_SECRET`, or the answer
-is 401. If Apple turns out not to deliver from 17/8, the fallback (Everyone,
-HMAC only) needs the owner's explicit go. The infrastructure-as-code setup adds
+is 401. Apple's first deliveries came from the /15 and the IPv6 /32, not 17/8,
+which is why all three are listed. If Apple delivers from yet another range, the
+fallback (Everyone, HMAC only) needs the owner's explicit go. The infrastructure-as-code setup adds
 the application and verifies it off-network; the details, registration and
 troubleshooting are in [testflight-feedback.md](testflight-feedback.md).
