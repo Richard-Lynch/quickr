@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import sys
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +29,24 @@ def _operation_id(route: APIRoute) -> str:
     return route.name
 
 
+def configure_logging() -> None:
+    """Send the ``app.*`` loggers' INFO and above to stderr, beside uvicorn's own lines.
+
+    Uvicorn configures only its own loggers, so without this Python's last-resort handler printed
+    WARNING and above and dropped every INFO line, ``feedback.webhook_ping`` and
+    ``feedback.reconcile_found`` among them. Idempotent; the lines still propagate to the root, so
+    pytest's caplog sees them."""
+    logger = logging.getLogger("app")
+    logger.setLevel(logging.INFO)
+    if not any(getattr(h, "_quickr_app", False) for h in logger.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+        handler._quickr_app = True  # type: ignore[attr-defined]
+        logger.addHandler(handler)
+
+
 def create_app() -> FastAPI:
+    configure_logging()
     # Resolved now, so a bad QUICKR_MIN_CLIENT_LEVEL_* override warns at boot, not on a request.
     client_versions.current()
     mcp_app = mcp.http_app(path="/")
