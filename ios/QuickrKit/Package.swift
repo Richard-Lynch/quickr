@@ -14,7 +14,7 @@ let package = Package(
         .library(name: "QuickrTestSupport", targets: ["QuickrTestSupport"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0")
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.1")
     ],
     targets: [
         .target(name: "QuickrCore"),
