@@ -158,9 +158,9 @@ jobs:
       needs.changes.outputs.server == 'true' &&
       (github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft)
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
-      # The toolchain ios.yml builds with (and the listed builds were tested with).
+      # Keep the historical clients on the toolchain they were tested with.
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -178,9 +178,10 @@ jobs:
           path: ios/build/compat/*/src/ios/QuickrKit/.build
           key: compat-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('compat/supported-clients.json') }}
           restore-keys: compat-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.hash }}-
+      # Eight cold builds took about 3–4 minutes each on macos-26.
       # Every client runs, even after one fails, so the log names all the broken ones.
       - name: Old clients vs this PR's fixtures
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           shas="$(python3 compat/client_fixtures.py shas)" # fails the step; a for-list wouldn't
           status=0

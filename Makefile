@@ -170,20 +170,19 @@ seed-docker: ## Load demo data into the docker stack
 
 # --- iOS (ios/). Needs full Xcode 27.x and xcodegen; every target checks first and fails fast.
 # Not part of `make check`, which stays Xcode-free. Logic lives in ios/scripts/. See ios/README.md.
-IOS_SIM_MIN ?= quickR iOS-26-0
-IOS_SIM_CUR ?= quickR iOS27
+IOS_SIM_MIN ?= @minimum
+IOS_SIM_CUR ?= @current
 IOS_SIM ?= $(IOS_SIM_MIN)
 # Each target's device is "defaulted" when the variable it uses wasn't set (on the command line
 # or in the environment): ios-test and check-ios's first runtime use IOS_SIM_MIN, check-ios's
 # second IOS_SIM_CUR, ios-uitest and ios-sim-run IOS_SIM (which defaults to IOS_SIM_MIN, so
-# setting either counts). A defaulted device is, outside CI, this worktree's clone of the named
-# one (target_sim_udid in common.sh), never the shared base device; the cap counts both.
+# setting either counts). Default roles use this worktree's own device (target_sim_udid in common.sh).
 ios_sim_set = $(filter-out undefined default file,$(origin $(1)))
 IOS_TEST_SIM_DEFAULTED := $(if $(call ios_sim_set,IOS_SIM_MIN),0,1)
 IOS_CUR_SIM_DEFAULTED := $(if $(call ios_sim_set,IOS_SIM_CUR),0,1)
 IOS_SIM_DEFAULTED := $(if $(call ios_sim_set,IOS_SIM)$(call ios_sim_set,IOS_SIM_MIN),0,1)
-# Preferred model for ios-check-ci, which requires an iOS 26.x runtime whatever the model.
-IOS_SIM_CI ?= iPhone 17
+# Optional model override for ios-check-ci, which requires the deployment floor whatever the model.
+IOS_SIM_CI ?=
 IOS_SCRIPTS := ios/scripts
 
 .PHONY: ios-gen
@@ -228,7 +227,7 @@ ios-resolve: ## iOS: update package pins in ios/QuickrKit/Package.resolved and c
 	@$(IOS_SCRIPTS)/resolve.sh
 
 .PHONY: ios-test
-ios-test: ios-gen ## iOS: Unit test plan on the iOS 26.0 simulator (this worktree's clone unless IOS_SIM_MIN is set)
+ios-test: ios-gen ## iOS: Unit test plan on the minimum simulator (this worktree's device unless IOS_SIM_MIN is set)
 	@IOS_SIM_DEFAULTED=$(IOS_TEST_SIM_DEFAULTED) $(IOS_SCRIPTS)/test.sh Unit "$(IOS_SIM_MIN)"
 
 .PHONY: ios-uitest
@@ -244,12 +243,18 @@ ios-fmt: ## iOS: swift-format in place
 	@$(IOS_SCRIPTS)/require-xcode.sh
 	cd ios && xcrun swift-format format --in-place --recursive --parallel App AppTests UITests Widgets NotificationService QuickrKit
 
+.PHONY: ios-runtime-audit
+ios-runtime-audit: ## iOS: read-only runtime inventory and retention reasons
+	@python3 $(IOS_SCRIPTS)/runtime.py audit "$(IOS_SIM_MIN)" "$(IOS_SIM_CUR)" "$(IOS_SIM)"
+
 .PHONY: ios-prune
 ios-prune: ## iOS: free disk from finished work (old worktrees' simulator clones and build output, unavailable simulators); IOS_PRUNE_DRY_RUN=1 only lists
 	@$(IOS_SCRIPTS)/prune.sh
 
 .PHONY: ios-script-test
 ios-script-test: ## iOS: tests for the shell tooling (xcodebuild watchdog, simulator cap and guards, process-tree stop, prune, TestFlight, device run, D probe summary); no Xcode needed
+	@python3 $(IOS_SCRIPTS)/runtime.py check
+	@python3 -B $(IOS_SCRIPTS)/tests/runtime_test.py
 	@$(IOS_SCRIPTS)/tests/watchdog-test.sh
 	@$(IOS_SCRIPTS)/tests/sim-cap-test.sh
 	@$(IOS_SCRIPTS)/tests/run-limited-test.sh
@@ -259,11 +264,11 @@ ios-script-test: ## iOS: tests for the shell tooling (xcodebuild watchdog, simul
 	@$(IOS_SCRIPTS)/tests/dprobe-summary-test.sh
 
 .PHONY: check-ios
-check-ios: ## iOS gate: gen, swift test, Unit + UI plans on iOS 26.0 and 27.0, lint, Xcode version
+check-ios: ## iOS gate: gen, swift test, Unit + UI + Intents on minimum and current, lint, Xcode version
 	@IOS_SIM_MIN_DEFAULTED=$(IOS_TEST_SIM_DEFAULTED) IOS_SIM_CUR_DEFAULTED=$(IOS_CUR_SIM_DEFAULTED) $(IOS_SCRIPTS)/check-ios.sh "$(IOS_SIM_MIN)" "$(IOS_SIM_CUR)"
 
 .PHONY: ios-check-ci
-ios-check-ci: ## iOS: what CI runs on a ready PR (gen, build + Unit plan on iOS 26.x, no signing)
+ios-check-ci: ## iOS: what CI runs on a ready PR (gen, build + Unit plan at the deployment floor, no signing)
 	@$(IOS_SCRIPTS)/check-ci.sh "$(IOS_SIM_CI)"
 
 .PHONY: ios-sim-run
