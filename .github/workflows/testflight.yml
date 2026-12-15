@@ -30,10 +30,7 @@ permissions:
   contents: read
 
 env:
-  # The uploads so far were built with Xcode 27.1 (27A9275, the iOS 27 SDK). The macos-26 image
-  # has Xcode 26.x only, so both jobs run on the xcode-27 image (public preview), whose 27.1 is
-  # that same build. To go back to macos-26, set both runs-on to macos-26 and this to
-  # /Applications/Xcode_26.6.app/Contents/Developer (iOS 26.5 SDK).
+  # Keep the Xcode version aligned with ios.yml.
   DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
   XCODE_BUILD: 27A9275
   XCODEGEN_VERSION: 2.46.0

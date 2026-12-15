@@ -6,7 +6,7 @@ name: quickR
 options:
   bundleIdPrefix: com.bahumia
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
@@ -18,7 +18,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
-    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     SUPPORTS_MACCATALYST: NO
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
     SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -214,9 +214,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
 
-  # AppIntentsTesting UI tests, apart from QuickRUITests: AppIntentsTesting.framework needs the
-  # iOS 27 runtime's AppIntentsTypeSupport, so on iOS 26 the bundle fails to load and takes the
-  # runner down. check-ios runs this plan only on iOS 27+ simulators.
+  # AppIntentsTesting runs as a separate plan on every supported simulator.
   QuickRIntentsTests:
     type: bundle.ui-testing
     platform: iOS

@@ -37,6 +37,10 @@ require_xcode() {
 # (same name on different runtimes) the first one, which is the oldest runtime, wins.
 sim_udid() {
   local want="$1" udid
+  if [[ "$want" == @minimum || "$want" == @current ]]; then
+    "$IOS_DIR/scripts/sim-clone.sh" --no-boot "$want"
+    return
+  fi
   if [[ "$want" =~ ^[0-9A-Fa-f-]{36}$ ]]; then echo "$want"; return; fi
   udid="$(xcrun simctl list devices available | grep -F "    $want (" | head -1 \
     | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')" || true
@@ -75,7 +79,7 @@ target_sim_udid() {
   if [[ "${IOS_SIM_DEFAULTED:-0}" == 1 && -z "${CI:-}" && ! "$1" =~ ^[0-9A-Fa-f-]{36}$ ]]; then
     local udid
     udid="$("$IOS_DIR/scripts/sim-clone.sh" --no-boot "$1")" || die "could not find or create this worktree's clone of '$1'"
-    echo "ios: using this worktree's simulator $udid (a clone of '$1'; set IOS_SIM/IOS_SIM_MIN for another)" >&2
+    echo "ios: using this worktree's simulator $udid (from '$1'; set IOS_SIM/IOS_SIM_MIN for another)" >&2
     echo "$udid"
   else
     sim_udid "$1"

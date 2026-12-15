@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "QuickrKit",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS("27.0"), .macOS(.v26)],
     products: [
         .library(name: "QuickrCore", targets: ["QuickrCore"]),
         .library(name: "QuickrData", targets: ["QuickrData"]),

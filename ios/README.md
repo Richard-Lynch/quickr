@@ -5,18 +5,10 @@ The native SwiftUI app. Plans and decisions are in `docs/ios/` (start with
 
 ## Requirements
 
-- **Xcode 27.x** selected (`xcode-select -p`). The deployment target is iOS 26.0
-  and the code uses no iOS 27-only API, so CI's Xcode 26.6 builds the same
-  sources.
-- **xcodegen** (`brew install xcodegen`); `xcbeautify` and `ffmpeg` are
-  optional.
-- Two simulators, both iPhone 17: **`quickR iOS-26-0`** (iOS 26.0, the minimum)
-  and **`quickR iOS27`** (iOS 27.0). Create them if missing, for example
-  `xcrun simctl create "quickR iOS-26-0" "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-26-0`.
-
-Every `make ios-*` target first checks that `xcodebuild -version` works and that
-`xcodegen` exists, and stops with a clear message if not. `make check` (backend
-and PWA) never needs Xcode.
+- Select a stable Xcode with an iOS 27.0 or newer simulator SDK. CI and
+  TestFlight use Xcode 27.1. Install xcodegen with `brew install xcodegen`.
+- Simulator setup is automatic. No physical device is involved. The first
+  run may download several GiB per missing runtime. `make check` stays Xcode-free.
 
 No Apple Developer team is needed for simulator work. For device builds later,
 copy `Local.xcconfig.example` to `Local.xcconfig` (gitignored) and set
@@ -29,14 +21,62 @@ Release builds, set `QUICKR_DEFAULT_SERVER_URL[config=Release] = https:/$()/…`
 `Local.xcconfig`. A plain setting there would also prefill Debug, where the UI
 tests type their own address.
 
+## Simulator policy
+
+`make check-ios` tests **iPhone 16 Pro Max** at the deployment minimum
+from `project.yml` and on the selected stable Xcode simulator SDK when it
+supports that model. Device-specific runtimes are skipped. For example,
+27.1 supports only iPhone Duo here, so both roles use the same 27.0
+simulator. Each distinct destination runs Unit, UI and Intents once.
+The model is set in `scripts/runtime.py`. No phone is queried.
+
+An Xcode upgrade advances the current role automatically. A missing runtime
+triggers `xcodebuild -downloadPlatform iOS -buildVersion VERSION`. If the
+minimum cannot run that model, the check fails. QuickR creates one simulator
+per worktree and compatible version, with no shared base required. Explicit
+names and UDIDs bypass provisioning. CI reuses or creates the same model at
+the minimum (`IOS_SIM_CI` overrides the model).
+
+Prefer one runtime. When the hosted image supports the current SDK, raise
+`options.deploymentTarget.iOS` and `IPHONEOS_DEPLOYMENT_TARGET` in
+`project.yml` plus the iOS platform in `QuickrKit/Package.swift` together
+in a PR. Merge after the hosted minimum test passes. CI checks agreement
+and rejects decreases against the base revision. Keep the Xcode pins in
+both workflows aligned. A local Xcode upgrade alone cannot drop support
+for an OS in a shipped app.
+
+### Shared runtime cleanup
+
+Run `make ios-runtime-audit` alongside `make ios-prune IOS_PRUNE_DRY_RUN=1`.
+Export `IOS_RUNTIME_PINS` as comma- or space-separated builds, versions or
+image UUIDs needed by other projects. Supply any simulator overrides to the
+audit too. Unknown last use is not evidence of disuse. A spare warning is a
+prompt to review all linked devices and other Xcode installations. Neither
+target removes runtime images.
+
+Only after confirming an image is expendable, copy its exact UUID from
+a fresh audit and run `xcrun simctl runtime delete <UUID>` manually.
+Avoid bulk deletion with `--outdated`, which can select the preferred build.
+Removing an image can strand devices. Re-run `make ios-runtime-audit`,
+`make ios-check-ci` and `make check-ios` to verify both selectors and plans.
+If an image is listed as Ready but device creation reports
+`runtime path not found` after cleanup, CoreSimulator may have cached the
+removed build. Wait until all simulators are shut down and no other jobs
+are using them, then run `launchctl stop com.apple.CoreSimulator.CoreSimulatorService`
+and repeat the audit. The next simctl call starts the service again.
+Try this before downloading another build of the same version.
+
+For historical parity use a separate checkout at the old revision, install
+the matching runtime via Xcode if available, verify its build and pin it
+for as long as needed.
+
 ## Make targets
 
 Run from the repo root. The simulator variables take a name or UDID: `ios-test`
-uses `IOS_SIM_MIN` (default `quickR iOS-26-0`), `ios-uitest` and `ios-sim-run`
+uses `IOS_SIM_MIN` (default `@minimum`), `ios-uitest` and `ios-sim-run`
 use `IOS_SIM` (default `IOS_SIM_MIN`), and `check-ios` uses `IOS_SIM_MIN` and
 `IOS_SIM_CUR`. When a target's variable isn't set (and `CI` isn't), it runs on
-this worktree's own clone of that device (`sim-clone.sh`, created on first use),
-never on the shared base device.
+this worktree's own simulator (`sim-clone.sh`, created on first use).
 
 | Target                        | Does                                                                                                                                                                                          |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,10 +86,11 @@ never on the shared base device.
 | `make ios-release-test-build` | QuickrKit and its tests compile in Release (`swift test -c release --list-tests`; `swift build --build-tests` can't: Release has no testability for the `@testable` test files)               |
 | `make ios-timing-test`        | The real-time tests (`TimingTests`, `MultiProcessTests`) alone, one at a time, normal pool (`QUICKR_TIMING_TESTS=1`)                                                                          |
 | `make ios-lifecycle-test`     | The GRDB-suspension lifecycle tests, alone in their own `swift test` process (`ios-core-test` skips them; `check-ios` and CI run it)                                                          |
-| `make ios-test`               | Unit test plan on the iOS 26.0 simulator                                                                                                                                                      |
+| `make ios-test`               | Unit test plan on the minimum simulator                                                                                                                                                      |
 | `make ios-uitest`             | UI test plan on `IOS_SIM`                                                                                                                                                                     |
-| `make check-ios`              | The local gate: gen, swift test, Unit and UI plans on **both** simulators, Intents plan on iOS 27, lint, Xcode version                                                                        |
-| `make ios-check-ci`           | What CI runs on a ready PR: gen, build and Unit plan with signing off, on an iPhone with an **iOS 26.x** runtime (fails if none; `IOS_SIM_CI` picks the preferred model, default `iPhone 17`) |
+| `make check-ios`              | The local gate: gen, swift test, Unit, UI and Intents once per distinct destination, lint, Xcode version |
+| `make ios-check-ci`           | Build and run the Unit plan without signing on the exact deployment minimum |
+| `make ios-runtime-audit`      | Read-only inventory of shared iOS runtime images |
 | `make ios-sim-run`            | Build, install and launch; `URL=quickr://...` then opens a link                                                                                                                               |
 | `make ios-shots`              | Clean status bar, light and dark screenshots into `IOS_SHOTS` (default `docs/ios/demo/m0`)                                                                                                    |
 | `make ios-demo-record`        | Record a launch and convert it to `IOS_GIF`                                                                                                                                                   |
@@ -241,10 +282,8 @@ is the child process for the multi-process tests
     queries and intents through AppIntentsTesting:
     `IntentDefinitions(bundleIdentifier: "com.bahumia.quickr")`, then
     `entities[...]`, `intents[...].makeIntent(...).run()`. AppIntentsTesting
-    needs the iOS 27 runtime's `AppIntentsTypeSupport`, and on iOS 26 the bundle
-    fails to load and kills the runner. That's why it is a separate bundle, run
-    by `check-ios` only on iOS 27+ (`make ios-uitest`-style:
-    `ios/scripts/test.sh Intents <sim>`).
+    needs iOS 27 or newer. The separate Intents plan runs on every supported
+    destination (`ios/scripts/test.sh Intents <sim>`).
   - `WidgetGalleryTests` (`Widgets` plan, on demand:
     `ios/scripts/widget-proof.sh <sim>`) adds the widget from SpringBoard's
     gallery, picks a topic from the extension's query and checks the widget
@@ -362,8 +401,8 @@ PATCHes), filter on `upstream_status != null`.
 should use its own device:
 
 ```sh
-make ios-test                                    # this worktree's clone of quickR iOS-26-0
-make ios-uitest IOS_SIM="$(ios/scripts/sim-clone.sh 'quickR iOS27')"
+make ios-test                                    # this worktree's minimum simulator
+make ios-uitest IOS_SIM="$(ios/scripts/sim-clone.sh @current)"
 ios/scripts/sim-clone.sh --delete               # when the worktree is done
 ```
 
@@ -479,8 +518,7 @@ Nothing on the machine changes.
 `.github/workflows/testflight.yml` runs `make ios-testflight` when a `v*` tag
 is pushed. It runs on GitHub's `xcode-27` image (public preview) with Xcode
 27.1, the same build (27A9275) the local uploads used, and stops if the image
-has changed it. The `macos-26` image has only Xcode 26.x; the comment in the
-workflow says how to switch back. The build number is the UTC time, as for a
+has changed it. The build number is the UTC time, as for a
 local run.
 
 The credentials live in a GitHub environment named `testflight`, which only the
@@ -535,7 +573,7 @@ close and reopen the PR to run its required checks.
 
 ## CI
 
-`.github/workflows/ios.yml` runs on `macos-26` with Xcode 26.6 pinned through
+`.github/workflows/ios.yml` runs on `xcode-27` with Xcode 27.1 pinned through
 `DEVELOPER_DIR`, and downloads a pinned, checksummed xcodegen release. It runs
 on a push to `main` or `feat/ios-app`, on a pull request (opened, reopened,
 ready for review, new commits) and on a manual dispatch. Three jobs:
@@ -550,10 +588,9 @@ ready for review, new commits) and on a manual dispatch. Three jobs:
   lifecycle tests (`QUICKR_LIFECYCLE_TESTS=1`, GRDB suspension, in a `swift
   test` process of their own).
 - `build + Unit plan`: `make ios-script-test`, then
-  `make ios-check-ci IOS_SIM_CI="iPhone 17"`: xcodegen, then the build and the
-  Unit plan on an "iPhone 17" simulator with an iOS 26.x runtime, the oldest
-  one available (`ios/scripts/sim-ios26.sh` fails the job if the runner has
-  none). The xcresult is uploaded when it fails.
+  `make ios-check-ci`: xcodegen, then the build and the
+  Unit plan on the deployment floor, using the configured model.
+  The xcresult is uploaded when it fails.
 
 Both slow jobs are skipped on a draft PR and on a PR without iOS changes.
 `ios gate` always runs and is the check branch protection requires on `main`
@@ -565,5 +602,5 @@ the compat gate are in docs/ios/specs/compatibility.md §4.
 ## Interactive loop
 
 `.mobilebuildmcp/config.yaml` points MobileBuildMCP at `ios/quickR.xcodeproj`,
-scheme `QuickR` and the `quickR iOS27` simulator. Run `make ios-gen` first. The
+scheme `QuickR`. Select the simulator from `make ios-sim-clone`. Run `make ios-gen` first. The
 `make` targets stay the canonical, reproducible path.

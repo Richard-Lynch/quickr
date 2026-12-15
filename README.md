@@ -462,7 +462,7 @@ GitHub Actions (`.github/workflows/`) runs on every PR and on every push to
 - **`ios.yml` → `ios gate`**: on PRs, path-gated on `ios/`, `shared/fixtures/`,
   the `Makefile` and itself (every push to `main` runs it all); `swift test` for `ios/QuickrKit` (plus the real-time
   and lifecycle tests in their own processes) and `make ios-check-ci` (build +
-  Unit plan on an iOS 26.x simulator, no signing). The gate aggregates both.
+  Unit plan on the minimum supported iOS simulator, no signing). The gate aggregates both.
 
 `main` is protected: linear history (squash or rebase), and the five checks
 `backend`, `frontend`, `docker`, `ios gate` and `compat gate` must be green.
