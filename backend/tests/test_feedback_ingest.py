@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import itertools
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -155,7 +155,10 @@ async def test_real_list_shape_without_build(db: AsyncSession, fake_asc: AscOn) 
     """The observed list item: build.data null, null attributes, the tester's extra attributes."""
     page = fixture("list_screenshots.page1.json")
     item = page["data"][0]
-    fake_asc.fake.images[item["attributes"]["screenshots"][0]["url"].split("?")[0]] = jpeg_bytes()
+    # Keep the captured URL valid for this mapping test. Expiry is tested separately.
+    shot = item["attributes"]["screenshots"][0]
+    shot["expirationDate"] = (datetime.now(UTC) + timedelta(days=1)).isoformat()
+    fake_asc.fake.images[shot["url"].split("?")[0]] = jpeg_bytes()
     outcome = await run(
         fake_asc, "screenshot", item["id"], resource={"data": item, "included": page["included"]}
     )
