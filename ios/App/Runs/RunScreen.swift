@@ -94,6 +94,7 @@ struct RunPanel: View {
     @State private var padPressed = false
 
     private var link: TopicLinkRef { TopicLinkRef(id: topic.id) }
+    private var padOffered: Bool { HoldPad.offered(topic: topic, run: run) }
 
     var body: some View {
         let layout = RunControlsLayout(actions: actions)
@@ -103,18 +104,31 @@ struct RunPanel: View {
             layout: layout, topic: topic.name, busy: busy, reopenTotalMs: resumable?.totalMs, backdate: backdate,
             perform: perform)
         ScrollView {
+            // Header, hold pad, the rest. The pad is one view whether the run is idle or open, so
+            // the press that starts a run carries on into it.
             VStack(alignment: .leading, spacing: 20) {
                 if let run, run.isOpen {
-                    OpenRunView(run: run, padPressed: $padPressed) { controls }
+                    OpenRunHeader(run: run)
                 } else if let run, run.status == .finishing {
                     finishing(run, controls: controls)
                 } else {
-                    idle(controls: controls)
+                    idleHeader
+                }
+                if padOffered {
+                    HoldPad(topic: topic, run: run.flatMap { $0.isOpen ? $0 : nil }, pressed: $padPressed)
+                }
+                if let run, run.isOpen {
+                    OpenRunBody(run: run) { controls }
+                } else if run?.status != .finishing {
+                    idleBody(controls: controls)
                 }
             }
             .padding(16)
         }
         .scrollDisabled(padPressed)
+        .onChange(of: padOffered) { _, offered in
+            if !offered { padPressed = false }
+        }
         // The hero primary in the topic's tint and onTint (appearance.md §6.4, #286).
         .topicTheme(for: topic)
         .qrPaperBackground()
@@ -161,21 +175,25 @@ struct RunPanel: View {
 
     // MARK: - States
 
-    private func idle(controls: RunControls) -> some View {
-        let steps = topic.timer?.steps ?? []
-        return VStack(alignment: .leading, spacing: 20) {
-            VStack(spacing: 6) {
-                RunDuration(ms: 0, font: RunClockFont.total).runClockSize()
-                    .foregroundStyle(.qr.muted)
-                Text(
-                    steps.isEmpty
-                        ? "One tap starts the timer; Stop saves it."
-                        : "\(steps.count) \(steps.count == 1 ? "step" : "steps"), timed in order."
-                )
-                .font(.qr(.subheadline))
+    private var idleSteps: [TopicTimer.Step] { topic.timer?.steps ?? [] }
+
+    private var idleHeader: some View {
+        VStack(spacing: 6) {
+            RunDuration(ms: 0, font: RunClockFont.total).runClockSize()
                 .foregroundStyle(.qr.muted)
-            }
-            .frame(maxWidth: .infinity)
+            Text(
+                idleSteps.isEmpty
+                    ? "One tap starts the timer; Stop saves it."
+                    : "\(idleSteps.count) \(idleSteps.count == 1 ? "step" : "steps"), timed in order."
+            )
+            .font(.qr(.subheadline))
+            .foregroundStyle(.qr.muted)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func idleBody(controls: RunControls) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
             if topic.status == .archived {
                 Text("This topic is archived. Unarchive it to time it.")
                     .font(.qr(.subheadline))
@@ -183,8 +201,8 @@ struct RunPanel: View {
                     .accessibilityIdentifier("run.archived")
             }
             controls
-            if !steps.isEmpty {
-                StepList(rows: RunPresentation.rows(steps: steps), liveMs: 0)
+            if !idleSteps.isEmpty {
+                StepList(rows: RunPresentation.rows(steps: idleSteps), liveMs: 0)
             }
         }
     }
@@ -387,13 +405,10 @@ struct RunPanel: View {
     }
 }
 
-/// An open run, top to bottom (§2.1): the header (status, the open segment's clock under its
-/// headline, the total under that, the alert line), the hold pad for a run of typed laps, then
-/// `controls`, the time per lap type, and the step and lap table, the newest lap first.
-private struct OpenRunView<Controls: View>: View {
+/// An open run's header (§2.1): the status, the open segment's clock under its headline, the total
+/// under that, and the alert line. It holds the run clock while the run is running.
+private struct OpenRunHeader: View {
     let run: LocalRun
-    @Binding var padPressed: Bool
-    @ViewBuilder let controls: Controls
     @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
@@ -432,17 +447,8 @@ private struct OpenRunView<Controls: View>: View {
                     next: RunPresentation.alertLine(run.state, timer: run.timer, now: RunInstant.date(now)))
             }
             .frame(maxWidth: .infinity)
-            if HoldPad.offered(run) { HoldPad(run: run, pressed: $padPressed) }
-            controls
-            LapSumsRow(sums: RunPresentation.lapSums(run.state, timer: run.timer, now: now), topicId: run.topicId)
-            StepList(
-                rows: Self.newestLapFirst(RunPresentation.rows(run.state, steps: run.steps)), liveMs: segment,
-                lapTypes: RunHeaderText.lapTypeBadges(run.state, timer: run.timer))
         }
         .runTicking(!paused)
-        .onChange(of: HoldPad.offered(run)) { _, offered in
-            if !offered { padPressed = false }
-        }
     }
 
     private func totalClock(_ total: Int, paused: Bool, font: Font) -> some View {
@@ -451,6 +457,26 @@ private struct OpenRunView<Controls: View>: View {
             .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
             .accessibilityLabel("Total \(RunPresentation.spoken(total))")
             .accessibilityIdentifier("run.total")
+    }
+}
+
+/// The rest of an open run, under the hold pad (§2.1): `controls`, the time per lap type, and the
+/// step and lap table, the newest lap first.
+private struct OpenRunBody<Controls: View>: View {
+    let run: LocalRun
+    @ViewBuilder let controls: Controls
+    @Environment(AppEnvironment.self) private var environment
+
+    var body: some View {
+        let now = environment.runTicker.serverNow
+        let segment = RunPresentation.segmentMs(run.state, now: now)
+        VStack(alignment: .leading, spacing: 20) {
+            controls
+            LapSumsRow(sums: RunPresentation.lapSums(run.state, timer: run.timer, now: now), topicId: run.topicId)
+            StepList(
+                rows: Self.newestLapFirst(RunPresentation.rows(run.state, steps: run.steps)), liveMs: segment,
+                lapTypes: RunHeaderText.lapTypeBadges(run.state, timer: run.timer))
+        }
     }
 
     /// The steps in their order, then the laps with the newest (the open one) on top, so the lap
