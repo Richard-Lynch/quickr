@@ -298,6 +298,12 @@ On an open run:
   taps as reach the stage, and a stage passed over is a lap of no length. The
   screen doesn't scroll while a finger is on the pad. Hidden from VoiceOver,
   for which the Lap button does the same.
+- **The pad before the run** (0.4.9). An idle run screen shows the pad too, for
+  a topic that isn't archived and whose timer has at least two lap types and no
+  steps. The first press starts the run, so the first lap begins under the
+  finger and not at a Start tap some time before. The pad is one view from idle
+  to open, so that press carries on into the run. With three lap types its hint
+  says that a fourth, before the last, gets the left slide.
 - **Time per lap type** (`run.sum.<key>`, `LapSumsRow`), under the controls: the
   run's active time in each lap type so far, the open lap included
   (`RunPresentation.lapSums`). A tap on a type sets a target for it, kept on

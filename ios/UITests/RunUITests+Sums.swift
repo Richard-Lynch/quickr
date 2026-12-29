@@ -3,7 +3,7 @@ import XCTest
 // The time per lap type and its target, on the fake server's "TikTok" (`-QuickrSeedTikTok`: lap
 // types Run and Rest): the run screen's cells (`run.sum.<key>`), a target set from a cell, and the
 // home card's line (`tile.tiktok.sums`). Each step attaches a screenshot, so the run shows the
-// screens too, the hold pad among them (it is hidden from accessibility, so no query finds it).
+// screens too.
 extension RunUITests {
     func testLapSumsATargetAndTheCardLine() {
         let app = XCUIApplication()
@@ -63,6 +63,53 @@ extension RunUITests {
         XCTAssertTrue(line.label.contains("Rest"), line.label)
         XCTAssertTrue(line.label.contains(" of "), line.label)
         shot("sums-home-card")
+        app.terminate()
+    }
+
+    /// The hold pad before a run: pressing it starts the run, so the first lap ("Run 1") lasts as
+    /// long as the press, and lifting opens the last lap type ("Rest 1").
+    func testAPressOnTheHoldPadStartsTheRunAndLiftingRests() {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-QuickrUITest", "-QuickrServer", "https://quickr.test", "-QuickrSeedTikTok",
+            "-QuickrOpen", "quickr://t/tiktok/run",
+        ]
+        app.launch()
+        let find = { (id: String) in app.descendants(matching: .any)[id].firstMatch }
+        func wait(_ element: XCUIElement, _ text: String, timeout: TimeInterval = 10) -> Bool {
+            let predicate = NSPredicate(format: "label CONTAINS %@", text)
+            return XCTWaiter().wait(for: [expectation(for: predicate, evaluatedWith: element)], timeout: timeout)
+                == .completed
+        }
+
+        XCTAssertTrue(find("run.start").waitForExistence(timeout: 20), "idle: Start is there")
+        let pad = find("run.holdPad")
+        XCTAssertTrue(pad.waitForExistence(timeout: 5), "the pad, before the run")
+        XCTAssertTrue(pad.label.contains("Run"), pad.label)
+        let idle = XCTAttachment(screenshot: app.screenshot())
+        idle.name = "pad-idle"
+        idle.lifetime = .keepAlways
+        add(idle)
+
+        pad.press(forDuration: 3)
+
+        // Lifted: Rest 1 is open, and the Run lap lasted about the press, not longer.
+        XCTAssertTrue(wait(find("run.segment"), "Rest 1"), find("run.segment").label)
+        let runSum = find("run.sum.run")
+        XCTAssertTrue(runSum.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            ["2 seconds", "3 seconds", "4 seconds"].contains { runSum.label.contains($0) },
+            "Run lasted the press: \(runSum.label)")
+        XCTAssertTrue(wait(find("run.step.lap.1"), "Run 1"), find("run.step.lap.1").label)
+        let after = XCTAttachment(screenshot: app.screenshot())
+        after.name = "pad-after-lift"
+        after.lifetime = .keepAlways
+        add(after)
+
+        // A second press goes back to the first type, and lifting rests again.
+        Thread.sleep(forTimeInterval: 0.6)
+        pad.press(forDuration: 2)
+        XCTAssertTrue(wait(find("run.segment"), "Rest 2"), find("run.segment").label)
         app.terminate()
     }
 }
