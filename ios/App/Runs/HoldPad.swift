@@ -1,3 +1,4 @@
+import OSLog
 import QuickrCore
 import QuickrData
 import QuickrUI
@@ -27,8 +28,9 @@ struct HoldPad: View {
     @Environment(\.topicTheme) private var theme
     /// The lap type the pad has asked for last, ahead of the view catching up; nil once it has.
     @State private var asked: String?
-    /// The pad's writes, one after the other.
-    @State private var chain: Task<Void, Never>?
+    /// The pad's writes, one after the other. Each gives the id of the run its press is bound
+    /// to, for the slides and the lift that follow; nil when the press has no run.
+    @State private var chain: Task<String?, Never>?
     @State private var stages = 0
     /// True while the gesture lasts; SwiftUI resets it when the system cancels the gesture too (an
     /// alert, a call), which `onEnded` never hears of.
@@ -104,7 +106,9 @@ struct HoldPad: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Hold pad, \(label)")
         .accessibilityHint(hint)
-        .accessibilityAddTraits(.allowsDirectInteraction)
+        // VoiceOver passes touches through only after a deliberate activation, so exploring the
+        // screen can't start a run or record a lap.
+        .accessibilityDirectTouch(true, options: .requiresActivation)
         .accessibilityIdentifier("run.holdPad")
     }
 
@@ -128,41 +132,65 @@ struct HoldPad: View {
     }
 
     /// Moves to the lap type `key`. A slide only moves forward: back to an earlier stage does
-    /// nothing. The press's first stage and the lift always count. The laps to send are counted
-    /// when the write runs, after the ones before it, against the topic's open run as the store
-    /// has it then (not as this view last drew it): a press straight after a lift, a failed write
-    /// or a tap from another surface can't leave the pad counting from the wrong stage. A run that
-    /// has paused, stopped or moved to a step by then gets nothing. With no open run, a press
-    /// (`starts`) starts one, which opens the first lap type; a slide or a lift never does.
+    /// nothing. The press's first stage and the lift always count.
+    ///
+    /// **One press, one run.** The press binds the gesture to a run: the one the pad showed, or,
+    /// on an idle pad only, the one it starts. Its slides and its lift go to that run by id and to
+    /// no other, so a run that another device stopped, or a new one it started, is never advanced
+    /// by this gesture. A press whose start failed or was cooled down, or whose store read failed,
+    /// has no run, and the rest of the gesture writes nothing.
+    ///
+    /// The laps to send are counted when the write runs, after the ones before it, against that
+    /// run as the store has it then (not as this view last drew it): a press straight after a
+    /// lift, a failed write or a tap from another surface can't leave the pad counting from the
+    /// wrong stage. A run that has paused, stopped or moved to a step by then gets nothing.
     private func go(to key: String, slide: Bool, starts: Bool = false) {
         let keys = types.map(\.key)
         guard keys.contains(key) else { return }
-        // Already there, as far as the pad knows. Before the run nothing is open, so a press counts.
-        if current != nil, key == current { return }
-        if current == nil, !starts { return }
-        if slide, let from = current.flatMap(keys.firstIndex(of:)), let to = keys.firstIndex(of: key), to < from {
-            return
+        if !starts {
+            // A slide or a lift: nothing to do where the pad already is, or before any run.
+            guard let current, key != current else { return }
+            if slide, let from = keys.firstIndex(of: current), let to = keys.firstIndex(of: key), to < from {
+                return
+            }
         }
         asked = key
         stages += 1
         let (previous, actions, store) = (chain, environment.runActions, environment.session?.store)
-        let (topicId, ref, version) = (
-            topic.id, TopicRef(id: topic.id, slug: topic.slug, name: topic.name), topic.currentVersion
+        let (shown, ref, version) = (
+            run?.id, TopicRef(id: topic.id, slug: topic.slug, name: topic.name), topic.currentVersion
         )
         chain = Task {
-            await previous?.value
-            var latest = try? await store?.runs.openRun(topicId: topicId)
-            if latest == nil, starts {
-                await actions.start(topic: ref, version: version)
-                latest = try? await store?.runs.openRun(topicId: topicId)
+            let earlier = await previous?.value
+            var bound: String?
+            if !starts {
+                bound = earlier
+            } else if let shown {
+                bound = shown
+            } else {
+                // An idle pad: this press starts the run. Nil when it failed or was cooled down.
+                bound = await actions.start(topic: ref, version: version)?.runId
             }
-            if let latest, Self.offered(latest),
-                let count = RunPresentation.lapsToReach(key, from: latest.state.open?.lapType, timer: latest.timer)
-            {
-                await actions.padLaps(count, run: latest)
-            }
+            if let bound { await Self.reach(key, runId: bound, actions: actions, store: store) }
             // The store has the writes now (or they failed): the view says where the run is again.
             if !pressed, asked == key { asked = nil }
+            return bound
         }
     }
+
+    /// Sends the laps that take the run `runId` to the lap type `key`, if the store still has it
+    /// open and running. A failed read is logged and writes nothing.
+    private static func reach(_ key: String, runId: String, actions: RunActions, store: LocalStore?) async {
+        guard let store, let id = UUID(uuidString: runId) else { return }
+        do {
+            guard let latest = try await store.runs.localRun(id: id), latest.isOpen, offered(latest),
+                let count = RunPresentation.lapsToReach(key, from: latest.state.open?.lapType, timer: latest.timer)
+            else { return }
+            await actions.padLaps(count, run: latest)
+        } catch {
+            log.error("hold pad: reading the run failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private static let log = Logger(subsystem: "com.bahumia.quickr", category: "hold-pad")
 }
