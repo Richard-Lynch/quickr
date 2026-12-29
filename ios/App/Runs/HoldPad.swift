@@ -19,11 +19,14 @@ struct HoldPad: View {
     @Binding var pressed: Bool
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.topicTheme) private var theme
-    /// The lap type the pad has asked for last, ahead of the view catching up; nil between presses.
+    /// The lap type the pad has asked for last, ahead of the view catching up; nil once it has.
     @State private var asked: String?
     /// The pad's writes, one after the other.
     @State private var chain: Task<Void, Never>?
     @State private var stages = 0
+    /// True while the gesture lasts; SwiftUI resets it when the system cancels the gesture too (an
+    /// alert, a call), which `onEnded` never hears of.
+    @GestureState private var down = false
 
     /// How far a slide goes before it counts.
     private static let slide: CGFloat = 64
@@ -64,21 +67,21 @@ struct HoldPad: View {
         .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .gesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                .updating($down) { _, down, _ in down = true }
                 .onChanged { value in
                     if !pressed {
                         pressed = true
-                        if let first = types.first { go(to: first.key) }
+                        if let first = types.first { go(to: first.key, slide: false) }
                     }
                     let dx = value.translation.width
-                    if dx > Self.slide, types.count > 2 { go(to: types[1].key) }
-                    if dx < -Self.slide, types.count > 3 { go(to: types[2].key) }
+                    if dx > Self.slide, types.count > 2 { go(to: types[1].key, slide: true) }
+                    if dx < -Self.slide, types.count > 3 { go(to: types[2].key, slide: true) }
                 }
-                .onEnded { _ in
-                    if let last = types.last { go(to: last.key) }
-                    pressed = false
-                    asked = nil
-                }
+                .onEnded { _ in lift() }
         )
+        .onChange(of: down) { _, down in
+            if !down { lift() }
+        }
         .onDisappear { pressed = false }
         .sensoryFeedback(.impact(weight: .medium), trigger: stages)
         .accessibilityHidden(true)
@@ -95,22 +98,41 @@ struct HoldPad: View {
         return parts.joined(separator: " · ")
     }
 
-    /// Moves to the lap type `key`, forward only within a press: a slide back to an earlier stage
-    /// does nothing (the press's first stage and the lift always count).
-    private func go(to key: String) {
-        guard let count = RunPresentation.lapsToReach(key, from: current, timer: run.timer), count > 0 else { return }
+    /// The finger left the pad, or the gesture was cancelled: the last stage, once.
+    private func lift() {
+        guard pressed else { return }
+        if let last = types.last { go(to: last.key, slide: false) }
+        pressed = false
+    }
+
+    /// Moves to the lap type `key`. A slide only moves forward: back to an earlier stage does
+    /// nothing. The press's first stage and the lift always count. The laps to send are counted
+    /// when the write runs, after the ones before it, against the run as the store has it then
+    /// (not as this view last drew it): a press straight after a lift, a failed write or a tap
+    /// from another surface can't leave the pad counting from the wrong stage. A run that has
+    /// paused, stopped or moved to a step by then gets nothing.
+    private func go(to key: String, slide: Bool) {
         let keys = types.map(\.key)
-        if pressed, asked != nil, key != keys.last, let from = current.flatMap(keys.firstIndex(of:)),
-            let to = keys.firstIndex(of: key), to < from
-        {
+        guard keys.contains(key), key != current else { return }
+        if slide, let from = current.flatMap(keys.firstIndex(of:)), let to = keys.firstIndex(of: key), to < from {
             return
         }
         asked = key
         stages += 1
-        let (previous, actions, run) = (chain, environment.runActions, run)
+        let (previous, actions, store) = (chain, environment.runActions, environment.session?.store)
+        let (runId, shown) = (UUID(uuidString: run.id), run)
         chain = Task {
             await previous?.value
-            await actions.padLaps(count, run: run)
+            // The store's copy; the view's when the run isn't there by that id.
+            var latest = shown
+            if let runId, let fresh = try? await store?.runs.localRun(id: runId) { latest = fresh }
+            if Self.offered(latest),
+                let count = RunPresentation.lapsToReach(key, from: latest.state.open?.lapType, timer: latest.timer)
+            {
+                await actions.padLaps(count, run: latest)
+            }
+            // The store has the laps now (or they failed): the view says where the run is again.
+            if !pressed, asked == key { asked = nil }
         }
     }
 }

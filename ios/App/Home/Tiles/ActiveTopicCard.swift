@@ -228,6 +228,13 @@ struct ActiveTopicCard: View {
             .foregroundStyle(.qr.inkSoft)
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(
+                sums.map { sum in
+                    let target = environment.lapTargets.ms(topicId: run.topicId, lapType: sum.key)
+                    return "\(sum.label) \(RunPresentation.spoken(sum.ms))"
+                        + (target.map { " of \(RunPresentation.spoken($0))" } ?? "")
+                }.joined(separator: ", ")
+            )
             .accessibilityIdentifier("tile.\(slug).sums")
         }
     }

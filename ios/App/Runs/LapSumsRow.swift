@@ -34,7 +34,7 @@ struct LapSumsRow: View {
                 TextField("2:00", text: $draft)
                     .keyboardType(.numbersAndPunctuation)
                     .accessibilityIdentifier("run.sum.target")
-                Button("Save") { save() }
+                Button("Save") { save() }.disabled(Self.parse(draft) == nil)
                 Button("No target", role: .destructive) { clear() }
                 Button("Cancel", role: .cancel) { editing = nil }
             } message: {
@@ -89,15 +89,16 @@ struct LapSumsRow: View {
         self.editing = nil
     }
 
-    /// "2:00", "1:02:03" or "90" (seconds) as milliseconds; nil when it isn't a positive time.
+    /// "2:00", "1:02:03" or "90" (seconds) as milliseconds; nil when it isn't a positive time of at
+    /// most a day, or a part after the first is 60 or more ("1:90").
     static func parse(_ text: String) -> Int? {
         let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(parts.count) else { return nil }
         var seconds = 0
-        for part in parts {
-            guard let n = Int(part), n >= 0 else { return nil }
+        for (index, part) in parts.enumerated() {
+            guard let n = Int(part), n >= 0, n <= 86_400, index == 0 || n < 60 else { return nil }
             seconds = seconds * 60 + n
         }
-        return seconds > 0 ? seconds * 1000 : nil
+        return (1...86_400).contains(seconds) ? seconds * 1000 : nil
     }
 }
