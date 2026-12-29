@@ -154,6 +154,24 @@ public final class RunActions {
         }
     }
 
+    /// The hold pad's laps: `count` Lap taps on `run`, one after the other, each against the local
+    /// view as the one before left it (`.current`). Not cooled down: a press, a slide and a lift
+    /// are deliberate and can follow within the cooldown; it does start one, so a button tap right
+    /// after is still guarded. Returns how many were enqueued; it stops at the first that wasn't.
+    @discardableResult
+    public func padLaps(_ count: Int, run: LocalRun) async -> Int {
+        guard count > 0, let writer = writer() else { return 0 }
+        let topicId = run.topicId.wireString
+        lastTap[topicId.lowercased()] = now()
+        var done = 0
+        for _ in 0..<count {
+            let result = await guarded(topicId) { try await writer.tap(.lap, run.id, .current) } ?? nil
+            guard result != nil else { break }
+            done += 1
+        }
+        return done
+    }
+
     // MARK: - Reopen, remove, revert (timers2.md §3.4, §5.3)
 
     /// Resume run (a reopen) of the run `runId` routes to, or of its entry when the run isn't in

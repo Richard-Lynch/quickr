@@ -90,6 +90,8 @@ struct RunPanel: View {
     @State private var stops = 0
     /// The open adjust-time sheet ("Lap earlier…", lap-move.md §4.2).
     @State private var adjusting: BackdateRequest?
+    /// A finger is on the hold pad: the screen doesn't scroll under it.
+    @State private var padPressed = false
 
     private var link: TopicLinkRef { TopicLinkRef(id: topic.id) }
 
@@ -103,7 +105,7 @@ struct RunPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 if let run, run.isOpen {
-                    OpenRunView(run: run) { controls }
+                    OpenRunView(run: run, padPressed: $padPressed) { controls }
                 } else if let run, run.status == .finishing {
                     finishing(run, controls: controls)
                 } else {
@@ -112,6 +114,7 @@ struct RunPanel: View {
             }
             .padding(16)
         }
+        .scrollDisabled(padPressed)
         // The hero primary in the topic's tint and onTint (appearance.md §6.4, #286).
         .topicTheme(for: topic)
         .qrPaperBackground()
@@ -384,10 +387,12 @@ struct RunPanel: View {
     }
 }
 
-/// An open run, top to bottom (§2.1): the header (status, the total clock, the headline with the
-/// segment's time, the alert line), then `controls`, then the step and lap table.
+/// An open run, top to bottom (§2.1): the header (status, the open segment's clock under its
+/// headline, the total under that, the alert line), the hold pad for a run of typed laps, then
+/// `controls`, the time per lap type, and the step and lap table, the newest lap first.
 private struct OpenRunView<Controls: View>: View {
     let run: LocalRun
+    @Binding var padPressed: Bool
     @ViewBuilder let controls: Controls
     @Environment(AppEnvironment.self) private var environment
 
@@ -410,25 +415,48 @@ private struct OpenRunView<Controls: View>: View {
                 }
             }
             VStack(spacing: 6) {
-                RunDuration(ms: total, font: RunClockFont.total, ticking: !paused)
-                    .runClockSize()
-                    .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
-                    .accessibilityLabel("Total \(RunPresentation.spoken(total))")
-                    .accessibilityIdentifier("run.total")
+                // The clock you watch is the open segment's, so it is the big one; the total is
+                // the smaller one under it. With nothing open the total is the only clock.
                 if let headline = RunHeadline.text(run) {
-                    SegmentClock(label: headline, ms: segment, ticking: !paused, paused: paused)
+                    SegmentClock(
+                        label: headline, ms: segment, ticking: !paused, paused: paused, font: RunClockFont.total)
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("Total").font(.qr(.section)).foregroundStyle(.qr.inkSoft).accessibilityHidden(true)
+                        totalClock(total, paused: paused, font: RunClockFont.segment)
+                    }
+                } else {
+                    totalClock(total, paused: paused, font: RunClockFont.total)
                 }
                 RunAlertLine(
                     fired: environment.runAlerts.label(runId: run.id),
                     next: RunPresentation.alertLine(run.state, timer: run.timer, now: RunInstant.date(now)))
             }
             .frame(maxWidth: .infinity)
+            if HoldPad.offered(run) { HoldPad(run: run, pressed: $padPressed) }
             controls
+            LapSumsRow(sums: RunPresentation.lapSums(run.state, timer: run.timer, now: now), topicId: run.topicId)
             StepList(
-                rows: RunPresentation.rows(run.state, steps: run.steps), liveMs: segment,
+                rows: Self.newestLapFirst(RunPresentation.rows(run.state, steps: run.steps)), liveMs: segment,
                 lapTypes: RunHeaderText.lapTypeBadges(run.state, timer: run.timer))
         }
         .runTicking(!paused)
+        .onChange(of: HoldPad.offered(run)) { _, offered in
+            if !offered { padPressed = false }
+        }
+    }
+
+    private func totalClock(_ total: Int, paused: Bool, font: Font) -> some View {
+        RunDuration(ms: total, font: font, ticking: !paused)
+            .runClockSize()
+            .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
+            .accessibilityLabel("Total \(RunPresentation.spoken(total))")
+            .accessibilityIdentifier("run.total")
+    }
+
+    /// The steps in their order, then the laps with the newest (the open one) on top, so the lap
+    /// being timed is in view however many came before.
+    static func newestLapFirst(_ rows: [RunPresentation.Row]) -> [RunPresentation.Row] {
+        rows.filter { !$0.isLap } + rows.filter(\.isLap).reversed()
     }
 }
 

@@ -1,8 +1,8 @@
 import XCTest
 
 // #294: the run screen's two clocks, on the fake server's "TikTok" (`-QuickrSeedTikTok`: a stopwatch
-// with lap types Run and Rest). The total is the biggest thing on the screen; the open lap's clock
-// is a second big clock (at least 60% of the total) with its label smaller; both sit above the
+// with lap types Run and Rest). The open lap's clock is the biggest thing on the screen, with its
+// label smaller; the total is a second big clock under it (about 60% of it); both sit above the
 // controls. Each test attaches a screenshot before it asserts, so a failing layout still shows.
 extension RunUITests {
     func testRunClocksInLight() {
@@ -55,24 +55,17 @@ extension RunUITests {
         add(shot)
 
         let window = app.windows.firstMatch.frame
-        XCTAssertGreaterThanOrEqual(total.frame.height, 90, "the total is a big clock", file: file, line: line)
+        XCTAssertGreaterThanOrEqual(segment.frame.height, 90, "the lap clock is a big clock", file: file, line: line)
         XCTAssertGreaterThanOrEqual(
-            segment.frame.height, total.frame.height * 0.6, "the lap clock is at least 60% of the total",
-            file: file, line: line)
-        if extra.isEmpty {
-            // One row, label beside the clock: the element is the clock's height, so the ratio is
-            // the clock's own, not padded by a stacked label.
-            XCTAssertLessThan(
-                segment.frame.height, total.frame.height, "label beside the lap clock", file: file, line: line)
-        }
+            total.frame.height, 50, "the total is a second big clock, about 60% of the lap's", file: file, line: line)
         XCTAssertGreaterThanOrEqual(
-            segment.frame.minY, total.frame.maxY, "the lap clock is under the total", file: file, line: line)
+            total.frame.minY, segment.frame.maxY, "the total is under the lap clock", file: file, line: line)
         for clock in [total, segment] {
             XCTAssertTrue(window.contains(clock.frame), "\(clock.identifier) fits the screen", file: file, line: line)
         }
         // Separation (M2): the controls come after the clocks.
         XCTAssertGreaterThanOrEqual(
-            primary.frame.minY, segment.frame.maxY, "controls under the clocks", file: file, line: line)
+            primary.frame.minY, total.frame.maxY, "controls under the clocks", file: file, line: line)
         app.terminate()
     }
 

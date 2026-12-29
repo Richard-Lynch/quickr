@@ -34,6 +34,8 @@ final class AppEnvironment {
     let runActions: RunActions
     /// The one clock behind every running timer on screen.
     let runTicker = RunTicker()
+    /// The per-lap-type targets of this iPhone (`LapTargets`).
+    let lapTargets: LapTargets
     /// This device's run Live Activities (timers.md §10.3): local first, reconciled with the view.
     let liveActivities: LiveActivities
     /// Their tokens' registration with the active server.
@@ -111,6 +113,7 @@ final class AppEnvironment {
         makeSession: @escaping @MainActor () throws -> AppSession
     ) {
         self.settings = settings
+        lapTargets = LapTargets(defaults: settings.defaultsForTokens)
         self.credentials = credentials
         self.sync = SyncController(network: network)
         self.makeSession = makeSession
