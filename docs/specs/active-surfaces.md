@@ -283,6 +283,35 @@ The whole screen scrolls; the controls are not pinned. Rationale: a pinned 72
 pt + 56 pt stack hides a third of the table on a small phone; the header +
 controls fit above the fold at the default text size, which is the common case.
 
+**Revised 2026-12-29 (the owner's TestFlight feedback of December 2026).**
+On an open run:
+
+- **Clocks.** The open segment's clock (`run.segment`) is the big one (96 pt)
+  and comes first; the total (`run.total`) is the second clock under it (60 pt,
+  captioned "Total"). With nothing open the total is the only clock, at 96 pt.
+- **Hold pad** (`run.holdPad`, `HoldPad`, a prototype), between the header and
+  the controls, for a running run with at least two lap types and a typed lap
+  open. Press and hold opens the first lap type, a slide right the second and a
+  slide left the third (both optional, and only with three and four types or
+  more), and lifting opens the last, from any stage. A lap can't name its type
+  (timers2.md §1.1: the types rotate in order), so the pad sends as many Lap
+  taps as reach the stage, and a stage passed over is a lap of no length. The
+  screen doesn't scroll while a finger is on the pad. Hidden from VoiceOver,
+  for which the Lap button does the same.
+- **Time per lap type** (`run.sum.<key>`, `LapSumsRow`), under the controls: the
+  run's active time in each lap type so far, the open lap included
+  (`RunPresentation.lapSums`). A tap on a type sets a target for it, kept on
+  this iPhone (`LapTargets`; not synced, counted per run); with one, the cell
+  shows "of 2:00" and a bar, green once reached.
+- **Table.** Steps in order, then the laps newest first, so the open lap is in
+  view however long the run.
+- **Screen stays on** while a running clock is on screen, here or on the home
+  card (`KeepAwake`, held by `runTicking`).
+
+The home card (§3.2) shows its open segment's label and the total as two rows
+of a caption ("NOW", "TOTAL") and a value, and under them one line of the time
+per lap type (`tile.<slug>.sums`: "Inhale 1:12 / 2:00 · Hold 0:40").
+
 ### 2.2 `RunControls`
 
 ```swift

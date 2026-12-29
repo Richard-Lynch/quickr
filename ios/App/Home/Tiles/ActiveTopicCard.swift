@@ -13,6 +13,7 @@ import SwiftUI
 ///
 /// Accessibility identifiers: `tile.<slug>` on the card; inside it `tile.<slug>.segment`,
 /// `tile.<slug>.lap` (the segment's label), `tile.<slug>.alert`, `tile.<slug>.total`,
+/// `tile.<slug>.sums` (the time per lap type),
 /// `tile.<slug>.run` (the primary), `tile.<slug>.stop`, `tile.<slug>.pause` /
 /// `tile.<slug>.resume`, `tile.<slug>.resuming`, and `tile.<slug>.menu` with its items
 /// `tile.<slug>.menu.<page>` (`TopicPage`).
@@ -98,6 +99,7 @@ struct ActiveTopicCard: View {
             // Room for the "…" over the corner.
             .padding(.trailing, menuSide + 8)
             timeBlock(now: now, paused: paused, alert: alert, slug: slug)
+            sumsLine(now: now, slug: slug)
         }
         // Text passes taps through to the open button behind it.
         .allowsHitTesting(false)
@@ -140,22 +142,43 @@ struct ActiveTopicCard: View {
         }
     }
 
-    /// The stack beside the clock, aligned to `edge`: the open segment's label ("Lap 7",
-    /// "Rest · lap 4", "Shower"), the alert line, and the run's total over its caption. With
-    /// nothing open the clock is the total, so the stack is empty.
+    /// The stack beside the clock, aligned to `edge`: two rows of a caption and its value, "now"
+    /// with the open segment's label ("Lap 7", "Rest · lap 4", "Shower") and "total" with the
+    /// run's total, their captions in one column and their values in the other; then the alert
+    /// line. With nothing open the clock is the total, so the stack is empty.
     private func details(_ edge: HorizontalAlignment, total: Int?, alert: String?, slug: String) -> some View {
         let lap = RunHeadline.text(run)
         let paused = run.status == .paused
         return VStack(alignment: edge, spacing: 3) {
-            if let lap {
-                Text(lap)
-                    .font(.qr(.sansSemiBold, size: 17, relativeTo: .headline))
-                    .foregroundStyle(.qr.ink)
-                    .multilineTextAlignment(edge == .trailing ? .trailing : .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Read as "Paused, Lap 7" while paused: the screen shows it as Resume.
-                    .accessibilityLabel(paused ? "Paused, \(lap)" : lap)
-                    .accessibilityIdentifier("tile.\(slug).lap")
+            Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 3) {
+                if let lap {
+                    GridRow {
+                        caption("now")
+                        Text(lap)
+                            .font(.qr(.sansSemiBold, size: 17, relativeTo: .headline))
+                            .foregroundStyle(.qr.ink)
+                            .multilineTextAlignment(edge == .trailing ? .trailing : .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .gridColumnAlignment(edge)
+                            // Read as "Paused, Lap 7" while paused: the screen shows it as Resume.
+                            .accessibilityLabel(paused ? "Paused, \(lap)" : lap)
+                            .accessibilityIdentifier("tile.\(slug).lap")
+                    }
+                }
+                if let total {
+                    GridRow {
+                        caption("total")
+                        Text(DurationFormat.format(total))
+                            .font(.qr(.sansSemiBold, size: 20, relativeTo: .title3))
+                            .monospacedDigit()
+                            .foregroundStyle(.qr.inkSoft)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .gridColumnAlignment(edge)
+                            .accessibilityLabel("total \(RunPresentation.spoken(total))")
+                            .accessibilityIdentifier("tile.\(slug).total")
+                    }
+                }
             }
             if let alert {
                 Label(alert, systemImage: "bell")
@@ -165,24 +188,54 @@ struct ActiveTopicCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("tile.\(slug).alert")
             }
-            if let total {
-                VStack(alignment: edge, spacing: 0) {
-                    Text("total")
-                        .font(.qr(.sansSemiBold, size: 11, relativeTo: .caption2))
-                        .textCase(.uppercase)
-                        .tracking(0.6)
-                        .foregroundStyle(.qr.muted)
-                    Text(DurationFormat.format(total))
-                        .font(.qr(.sansSemiBold, size: 20, relativeTo: .title3))
-                        .monospacedDigit()
-                        .foregroundStyle(.qr.inkSoft)
-                        .lineLimit(1)
-                        .fixedSize()
+        }
+    }
+
+    /// A row's caption in the details' first column ("NOW", "TOTAL"); the value beside it is read.
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.qr(.sansSemiBold, size: 11, relativeTo: .caption2))
+            .textCase(.uppercase)
+            .tracking(0.6)
+            .foregroundStyle(.qr.muted)
+            .fixedSize()
+            .gridColumnAlignment(.leading)
+            .accessibilityHidden(true)
+    }
+
+    /// The run's time per lap type so far, the open lap included, each with this iPhone's target
+    /// when it has one: "Inhale 1:12 / 2:00 · Hold 0:40 · Rest 3:10", the open lap's type
+    /// emphasised. Nothing for a run without lap types.
+    @ViewBuilder
+    private func sumsLine(now: Int, slug: String) -> some View {
+        let sums = RunPresentation.lapSums(run.state, timer: run.timer, now: now)
+        if !sums.isEmpty {
+            sums.enumerated().reduce(Text("")) { line, item in
+                let (index, sum) = item
+                var part = "\(sum.label) \(DurationFormat.format(sum.ms))"
+                if let target = environment.lapTargets.ms(topicId: run.topicId, lapType: sum.key) {
+                    part += " / \(DurationFormat.format(target))"
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("total \(RunPresentation.spoken(total))")
-                .accessibilityIdentifier("tile.\(slug).total")
+                let text =
+                    sum.isCurrent
+                    ? Text(part).fontWeight(.semibold).foregroundStyle(Color.qr.ink)
+                    : Text(part)
+                // Interpolated, not `+`: the parts keep their own weight and colour.
+                return Text("\(line)\(index > 0 ? " · " : "")\(text)")
             }
+            .font(.qr(.footnote))
+            .monospacedDigit()
+            .foregroundStyle(.qr.inkSoft)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(
+                sums.map { sum in
+                    let target = environment.lapTargets.ms(topicId: run.topicId, lapType: sum.key)
+                    return "\(sum.label) \(RunPresentation.spoken(sum.ms))"
+                        + (target.map { " of \(RunPresentation.spoken($0))" } ?? "")
+                }.joined(separator: ", ")
+            )
+            .accessibilityIdentifier("tile.\(slug).sums")
         }
     }
 

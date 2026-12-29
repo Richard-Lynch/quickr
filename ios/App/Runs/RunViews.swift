@@ -31,6 +31,8 @@ private struct RunTicking: ViewModifier {
         guard wanted != holding else { return }
         holding = wanted
         if wanted { environment.runTicker.retain() } else { environment.runTicker.release() }
+        // A running clock on screen keeps the screen on (`KeepAwake`).
+        if wanted { KeepAwake.retain() } else { KeepAwake.release() }
     }
 }
 
@@ -53,7 +55,8 @@ struct RunDuration: View {
     }
 }
 
-/// The run screen's two clocks (#294): the total, and the open segment's at about 60% of it. Each
+/// The run screen's two clocks (#294): a big one and one at about 60% of it. The open segment's is
+/// the big one and the total the smaller; with nothing open the total is the big one. Each
 /// scales with Dynamic Type up to `runClockSize()`'s cap; `RunDuration` shrinks a long one to fit.
 enum RunClockFont {
     static let total = Font.qr(.sansSemiBold, size: 96, relativeTo: .largeTitle)
@@ -76,6 +79,7 @@ struct SegmentClock: View {
     let ms: Int
     let ticking: Bool
     let paused: Bool
+    var font = RunClockFont.segment
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -115,7 +119,7 @@ struct SegmentClock: View {
     }
 
     private var clock: some View {
-        RunDuration(ms: ms, font: RunClockFont.segment, ticking: ticking)
+        RunDuration(ms: ms, font: font, ticking: ticking)
             .runClockSize()
             .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
     }

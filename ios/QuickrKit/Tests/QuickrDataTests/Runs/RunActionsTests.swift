@@ -54,6 +54,28 @@ import Testing
         #expect(types == ["start", "next"])
     }
 
+    @Test("The hold pad's laps aren't cooled down, each follows the one before, and a button tap after is")
+    func padLapsFollowOneAnother() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let clock = Clock()
+        let actions = actions(h, clock: clock)
+        let started = try #require(await actions.start(topic: h.ref, version: 1))
+        let run = try render(h, started.runId)
+        // Inside Start's cooldown, and from the run as it was rendered before any of them.
+        let done: Int = await actions.padLaps(3, run: run)
+        #expect(done == 3)
+        let none: Int = await actions.padLaps(0, run: run)
+        #expect(none == 0)
+        let types = try runTaps(h)
+        #expect(types == ["start", "lap", "lap", "lap"])
+        // Each lap named the segment the one before had opened: all three applied.
+        let after = try render(h, started.runId)
+        #expect(after.state.lapCount == 3)
+        let early: OutboxEnqueueResult? = await actions.tap(.lap, run: after, expect: RunTapExpect(after))
+        #expect(early == nil)
+    }
+
     @Test("A second Start inside the cooldown is ignored, and one after it routes to the open run")
     func doubleStart() async throws {
         let h = try OutboxHarness()
