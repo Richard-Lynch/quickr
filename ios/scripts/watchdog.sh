@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Runs a command (stdout and stderr merged onto stdout) and kills it when it hangs:
 # - no output at all, not even part of a line, for IOS_WATCHDOG_SILENCE_MIN minutes
-#   (default 20); call sites with long silent phases (package resolution) raise it, or
+#   (default 20); call sites with long silent phases (package resolution) raise it,
+# - with IOS_WATCHDOG_TEST_SILENCE_MIN set: no output for that many minutes once the tests are
+#   running, that is from the first line a test process prints ("Test run started" from
+#   Swift Testing, "Test Suite '…' started" from XCTest). A hung test is then killed on this
+#   limit, however long the one above is for the build and the simulator's boot before it, or
 # - it printed xcodebuild's final line ("** TEST SUCCEEDED **", "** BUILD FAILED **", …) and
 #   is still running IOS_WATCHDOG_GRACE_SECS seconds later (default 60), whatever it prints
 #   after: xcodebuild sometimes never exits once the tests have finished.
@@ -16,7 +20,8 @@
 # Simulators are not in the group (CoreSimulator, under launchd, runs them) and are left alone.
 #
 # Exits with the command's own status. When it had to kill: the status the final line reports
-# (0 for SUCCEEDED, 65 like xcodebuild for FAILED), or 124 (as timeout(1)) after silence.
+# (0 for SUCCEEDED, 65 like xcodebuild for FAILED), or 124 (as timeout(1)) after silence. A
+# limit that is not a whole number is refused before the command starts (exit 2).
 # Interrupted: 130 (INT) or 143 (TERM), after passing that signal on.
 #
 # Every IOS_WATCHDOG_HEARTBEAT_SECS (default 60; 0 = off) it prints a liveness line to stderr,
@@ -30,9 +35,19 @@ if [[ "${IOS_WATCHDOG:-1}" == 0 ]]; then
   exec "$@" 2>&1
 fi
 
+# A limit that is not a whole number would be read as 0, or as a variable's name: refuse it.
+for limit in IOS_WATCHDOG_SILENCE_MIN IOS_WATCHDOG_SILENCE_SECS IOS_WATCHDOG_TEST_SILENCE_MIN IOS_WATCHDOG_TEST_SILENCE_SECS; do
+  [[ "${!limit:-}" =~ ^[0-9]*$ ]] && continue
+  echo "ios: watchdog: $limit must be a whole number, not '${!limit}'" >&2
+  exit 2
+done
 silence=$(( ${IOS_WATCHDOG_SILENCE_MIN:-20} * 60 ))
 # Tests use seconds.
 [[ -n "${IOS_WATCHDOG_SILENCE_SECS:-}" ]] && silence="$IOS_WATCHDOG_SILENCE_SECS"
+# The limit once the tests are running; empty = the same limit throughout.
+test_silence=""
+[[ -n "${IOS_WATCHDOG_TEST_SILENCE_MIN:-}" ]] && test_silence=$(( IOS_WATCHDOG_TEST_SILENCE_MIN * 60 ))
+[[ -n "${IOS_WATCHDOG_TEST_SILENCE_SECS:-}" ]] && test_silence="$IOS_WATCHDOG_TEST_SILENCE_SECS"
 grace="${IOS_WATCHDOG_GRACE_SECS:-60}"
 poll="${IOS_WATCHDOG_POLL_SECS:-1}"
 heartbeat="${IOS_WATCHDOG_HEARTBEAT_SECS:-60}"
@@ -63,10 +78,12 @@ stop_group() {
 sent=0        # bytes of the log already copied to stdout
 final=""      # SUCCEEDED or FAILED once the final line was seen
 final_at=0
+testing=0     # 1 once a test process has printed its first line
 # The last 120 bytes seen so far (longer than any final line), so a final line split across
 # any number of polls is still found.
 carry=""
-# Copies what the log gained since the last call to stdout and looks for the final line in it.
+# Copies what the log gained since the last call to stdout and looks for the final line, and
+# for the first line of a test process, in it.
 # Fails when nothing new arrived.
 pump() {
   local size chunk="$dir/chunk" match
@@ -81,6 +98,12 @@ pump() {
       [[ "$match" == *SUCCEEDED* ]] && final=SUCCEEDED || final=FAILED
       final_at=$SECONDS
     fi
+  fi
+  if [[ -n "$test_silence" ]] && (( !testing )); then
+    # Counted, not `grep -q`: that stops reading at the first match, and under pipefail the
+    # writer's SIGPIPE would then turn a match into a failure.
+    match="$( { printf '%s' "$carry"; cat "$chunk"; } | grep -Ec "Test run started|Test Suite '[^']*' started")"
+    (( ${match:-0} > 0 )) && testing=1
   fi
   carry="$( { printf '%s' "$carry"; cat "$chunk"; } | tail -c 120)"
   return 0
@@ -115,7 +138,12 @@ while kill -0 "$pid" 2>/dev/null; do
     echo "ios: watchdog killed $name: still running ${grace}s after its final line (** … $final **)" >&2
     [[ "$final" == SUCCEEDED ]] && finish 0 || finish 65
   fi
-  if (( SECONDS - last >= silence )); then
+  if (( testing )); then
+    if (( SECONDS - last >= test_silence )); then
+      echo "ios: watchdog killed $name: no output for ${test_silence}s with the tests running (IOS_WATCHDOG_TEST_SILENCE_MIN)" >&2
+      finish 124
+    fi
+  elif (( SECONDS - last >= silence )); then
     echo "ios: watchdog killed $name: no output for ${silence}s (IOS_WATCHDOG_SILENCE_MIN)" >&2
     finish 124
   fi

@@ -33,8 +33,15 @@ if [[ -n "${CI:-}" || -n "${IOS_TEST_PARALLEL_WIDTH:-}" ]]; then
   export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${IOS_TEST_PARALLEL_WIDTH:-4}"
   echo "ios: at most $TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH tests at a time in the test process"
 fi
+# A cold package fetch runs first, under its own long silence limit, so the limits the caller set
+# hold for the build and the tests (common.sh).
+xcb_fetch_packages
+# IOS_SIM_PREBOOT=1 (CI): boot the simulator while the build runs. Elsewhere sim_hold booted it.
+[[ "${IOS_SIM_PREBOOT:-0}" == 1 ]] && sim_preboot "$udid"
 # A hung test fails after IOS_TEST_ALLOWANCE seconds (default 300; a test may raise its own
 # executionTimeAllowance up to IOS_TEST_MAX_ALLOWANCE, default 600) instead of stalling the run.
 xcb -destination "id=$udid" -testPlan "$plan" -resultBundlePath "$result" \
   -test-timeouts-enabled YES -default-test-execution-time-allowance "${IOS_TEST_ALLOWANCE:-300}" \
-  -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" test
+  -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" test || status=$?
+sim_preboot_stop
+exit "${status:-0}"

@@ -443,6 +443,34 @@ sim_release() {
   return 0
 }
 
+# Starts booting simulator $1 in the background and returns at once, so the boot overlaps the
+# build instead of following it; xcodebuild still waits for the device itself, so a boot that
+# fails or is slow here costs nothing. For CI, where sim_hold does not boot (see sim_boot).
+# Prints how long the boot took, or that it did not finish within IOS_SIM_BOOT_TIMEOUT seconds
+# (default 300). sim_preboot_stop ends the wait if it is still going.
+_sim_preboot_pid=""
+sim_preboot() {
+  local udid="$1" limit="${IOS_SIM_BOOT_TIMEOUT:-300}"
+  (
+    started=$SECONDS
+    if perl -e 'alarm shift; exec @ARGV' "$limit" xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; then
+      echo "ios: simulator $udid finished booting in the background after $((SECONDS - started))s" >&2
+    else
+      echo "ios: simulator $udid did not finish booting in the background within ${limit}s; xcodebuild waits for it itself" >&2
+    fi
+  ) </dev/null >&2 &
+  _sim_preboot_pid=$!
+  echo "ios: booting simulator $udid in the background while the build runs" >&2
+}
+
+sim_preboot_stop() {
+  [[ -n "$_sim_preboot_pid" ]] || return 0
+  pkill -P "$_sim_preboot_pid" 2>/dev/null || true
+  kill "$_sim_preboot_pid" 2>/dev/null || true
+  wait "$_sim_preboot_pid" 2>/dev/null || true
+  _sim_preboot_pid=""
+}
+
 # sim_hold's traps: EXIT releases, then runs the caller's own EXIT handler with `$?` and errexit
 # as they were (as _sim_trap_ticket does); INT, TERM and HUP end the run through EXIT unless the
 # caller traps them itself.
@@ -505,13 +533,36 @@ xcb() {
   [[ "$IOS_JOBS" != 0 ]] && args+=(-jobs "$IOS_JOBS")
   args+=("$@")
   # The first build fetches the packages, which can be quiet for a long time: at least 40 min
-  # then, even when IOS_WATCHDOG_SILENCE_MIN is lower (CI sets 5 for the test step).
+  # then, even when IOS_WATCHDOG_SILENCE_MIN is lower (CI sets 8 for the test step). Only that
+  # limit is raised: IOS_WATCHDOG_TEST_SILENCE_MIN, which holds once the tests are running, stays
+  # as set, so a hung test is still killed on time after a cold fetch. test.sh fetches first
+  # (xcb_fetch_packages), so there the lower limit holds for its build too.
   local silence="${IOS_WATCHDOG_SILENCE_MIN:-20}"
   [[ -d "$SPM_DIR/checkouts" ]] || (( silence >= 40 )) || silence=40
   if command -v xcbeautify >/dev/null; then
     IOS_WATCHDOG_SILENCE_MIN="$silence" watchdog "${XCODEBUILD:-xcodebuild}" "${args[@]}" | "$IOS_DIR/scripts/linebuffered.py" xcbeautify --quiet
   else
     IOS_WATCHDOG_SILENCE_MIN="$silence" watchdog "${XCODEBUILD:-xcodebuild}" "${args[@]}"
+  fi
+}
+
+# Fetches the package checkouts when there are none yet (a fresh clone, CI without its cache),
+# in an xcodebuild call of its own with the long silence limit a fetch needs, so the build and
+# test call after it runs under the caller's own limits. Does nothing once they are there, or
+# when no remote package is pinned. Its output goes to build/fetch-packages.log, shown if it fails.
+xcb_fetch_packages() {
+  [[ -f "$RESOLVED" && ! -d "$SPM_DIR/checkouts" ]] || return 0
+  local args=(-resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME" -clonedSourcePackagesDirPath "$SPM_DIR"
+    -onlyUsePackageVersionsFromResolvedFile)
+  local silence="${IOS_WATCHDOG_SILENCE_MIN:-20}" log="$BUILD_DIR/fetch-packages.log"
+  (( silence >= 40 )) || silence=40
+  mkdir -p "$BUILD_DIR"
+  echo "ios: fetching the package checkouts into $SPM_DIR" >&2
+  # No test runs here, so no test-phase limit.
+  if ! IOS_WATCHDOG_SILENCE_MIN="$silence" IOS_WATCHDOG_TEST_SILENCE_MIN="" IOS_WATCHDOG_TEST_SILENCE_SECS="" \
+    watchdog xcodebuild "${args[@]}" >"$log"; then
+    tail -n 40 "$log" >&2
+    die "could not fetch the package checkouts (xcodebuild -resolvePackageDependencies; all of it: $log)"
   fi
 }
 

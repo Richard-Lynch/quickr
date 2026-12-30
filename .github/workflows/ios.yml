@@ -1,15 +1,17 @@
 name: iOS
 
-# - `swift test` for ios/QuickrKit on the host, and `make ios-check-ci` (xcodegen, then build +
-#   the Unit plan on the minimum iOS simulator, no signing).
-# - A push (main, feat/ios-app) or a manual dispatch runs both, always: a push's `ios gate`
+# - `swift test` for ios/QuickrKit on the host, `make ios-check-ci` (xcodegen, then build +
+#   the Unit plan on the minimum iOS simulator, no signing), and `make ios-script-test` (the
+#   tests of ios/scripts), each in a job of its own, side by side.
+# - A push (main, feat/ios-app) or a manual dispatch runs all three, always: a push's `ios gate`
 #   certifies its commit for a v* tag's deploy, so it never skips on a diff.
-# - A non-draft PR (opened, ready for review, new commits) runs them only when it touches the
-#   iOS paths (the `ios changes` job decides); the Makefile is in the paths because it is the
-#   build interface CI calls.
-# `ios gate` is the one check to require: it fails unless the path check succeeded and both
-# jobs passed or were skipped by it (a workflow-level path filter would leave a required check
-# pending, and a skipped required job would count as passing on its own).
+# - A non-draft PR (opened, ready for review, new commits) runs the first two only when it
+#   touches the iOS paths, and the script tests only when it touches what they test (the
+#   `ios changes` job decides both); the Makefile is in the paths because it is the build
+#   interface CI calls.
+# `ios gate` is the one check to require: it fails unless the path check succeeded and every
+# job passed or was skipped because the path check said so (a workflow-level path filter would
+# leave a required check pending, and a skipped required job would count as passing on its own).
 on:
   # No path filter: every commit on these branches gets an `ios gate`.
   push:
@@ -40,10 +42,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       ios: ${{ steps.diff.outputs.ios }}
+      scripts: ${{ steps.diff.outputs.scripts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+          persist-credentials: false
       - name: Check deployment floor against the base revision
         run: |
           git show HEAD^1:ios/project.yml > "$RUNNER_TEMP/base.yml"
@@ -51,10 +55,16 @@ jobs:
       # A PR checks out its merge commit, so HEAD^1 is the base it merges into. A push or a
       # dispatch runs everything: a push's gate certifies its commit for a v* tag's deploy, so it
       # never skips on a diff (a skip would carry a red gate on the previous commit forward).
+      # `scripts` is what `make ios-script-test` tests or reads: ios/scripts, the Makefile's
+      # targets, project.yml (the deployment floor, the app's Info.plist keys) and this workflow.
       - id: diff
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then echo "ios=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           changed="$(git diff --name-only HEAD^1 HEAD)"
           echo "$changed"
           if grep -qE '^(ios/|shared/|scripts/|Makefile$|\.github/workflows/ios\.yml$)' <<< "$changed"; then
@@ -62,6 +72,31 @@ jobs:
           else
             echo "ios=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -qE '^(ios/scripts/|ios/project\.yml$|Makefile$|\.github/workflows/ios\.yml$)' <<< "$changed"; then
+            echo "scripts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "scripts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The tests of ios/scripts (the xcodebuild watchdog, the simulator cap, prune, TestFlight, …).
+  # They need no build, so they run beside the two slow jobs instead of in front of each, and on
+  # a PR only when what they test changed. On macOS: they test the scripts under the bash, perl
+  # and lockf the other jobs run them with.
+  scripts:
+    name: script tests
+    needs: changes
+    if: >-
+      needs.changes.outputs.scripts == 'true' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    runs-on: xcode-27
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Script tests (watchdog, simulator cap)
+        timeout-minutes: 8
+        run: make ios-script-test
 
   package:
     name: swift test
@@ -73,6 +108,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Toolchain identity
         id: toolchain
         timeout-minutes: 2
@@ -84,9 +121,6 @@ jobs:
         with:
           path: ios/QuickrKit/.build
           key: spm-host-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('ios/QuickrKit/Package.swift', 'ios/**/Package.resolved') }}
-      - name: Script tests (watchdog, simulator cap)
-        timeout-minutes: 5
-        run: make ios-script-test
       # The job's 15 min is the outer bound; these fail a hung `swift test` sooner. The tests run
       # with a strict (one-thread) cooperative pool, so a test that blocks a pool thread hangs
       # here, where it is cheap to see, as it would on the 3-core runner (swift-test.sh). The
@@ -112,6 +146,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install xcodegen ${{ env.XCODEGEN_VERSION }}
         run: |
           set -euo pipefail
@@ -126,18 +162,21 @@ jobs:
           key: spm-ios-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('ios/QuickrKit/Package.swift', 'ios/**/Package.resolved') }}
       - run: xcodebuild -version && xcodegen --version
         timeout-minutes: 2
-      - name: Script tests (watchdog, simulator cap)
-        timeout-minutes: 5
-        run: make ios-script-test
       # Fails unless an iPhone simulator at the deployment floor exists (PLAN §6a rule 12).
-      # Healthy: ~2 min to build, ~1 min to boot and install, 1–2 min of tests. xcodebuild prints
-      # all along, so 5 silent minutes is a hang (a cold package fetch still gets 40, common.sh).
+      # Healthy (Dec 2026, https://github.com/Richard-Lynch/quickr/issues/429): ~5 min to build,
+      # up to 7 min from the last build output to the first test output, 5 to 8 min of tests.
+      # The watchdog's two limits come from the longest healthy silences seen: 270 s before the
+      # tests start (so 8 min there) and about 210 s once they run (so 5 min there; a hung test
+      # is killed on that one). A cold package fetch runs first with 40 min of its own (test.sh).
       - name: Build + Unit plan (no signing)
-        # Green runs take 9.7 to 13.2 min on hosted macos-26 (Nov 2026), and one overran 15 min by 75 ms after
-        # "Test Succeeded" (#230). The watchdog still catches hangs (5 silent minutes); this is only the budget.
+        # Green runs take 18 to 21 min on xcode-27 (Dec 2026), and one overran 15 min by 75 ms after
+        # "Test Succeeded" (#230). The watchdog catches hangs sooner; this is only the budget.
         timeout-minutes: 22
         env:
-          IOS_WATCHDOG_SILENCE_MIN: 5
+          IOS_WATCHDOG_SILENCE_MIN: 8
+          IOS_WATCHDOG_TEST_SILENCE_MIN: 5
+          # Boot the simulator while the build runs (test.sh).
+          IOS_SIM_PREBOOT: 1
         run: make ios-check-ci
       - name: Upload test results
         if: failure()
@@ -150,7 +189,7 @@ jobs:
   ios:
     name: ios gate
     if: always()
-    needs: [changes, package, app]
+    needs: [changes, scripts, package, app]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -165,9 +204,19 @@ jobs:
           if os.environ["DRAFT"] == "true":
               print(f"::error title=ios::draft PR: nothing certified; re-run once it is ready for review")
               sys.exit(1)
-          results = {job: v["result"] for job, v in json.loads(os.environ["NEEDS"]).items()}
-          print(results)
-          bad = {j: r for j, r in results.items() if r != "success" and not (r == "skipped" and j != "changes")}
+          needs = json.loads(os.environ["NEEDS"])
+          results = {job: v["result"] for job, v in needs.items()}
+          decided = needs["changes"].get("outputs") or {}
+          print(results, decided)
+          # The output of `ios changes` that lets each job skip. A skip passes only when that
+          # output is 'false': a job skipped for any other reason (the path check failed, a job
+          # added to `needs` but not here) certifies nothing.
+          skips_on = {"scripts": "scripts", "package": "ios", "app": "ios"}
+          def passed(job, result):
+              if result == "success":
+                  return True
+              return result == "skipped" and decided.get(skips_on.get(job)) == "false"
+          bad = {j: r for j, r in results.items() if not passed(j, r)}
           if bad:
               print(f"::error title=ios::not passed: {bad}")
               sys.exit(1)
