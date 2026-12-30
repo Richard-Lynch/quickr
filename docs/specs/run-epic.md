@@ -69,6 +69,9 @@ RunEventOut    += the same five fields, echoed; null for other types
 move.target    += the run's start event, the current terminal stop, a mark   // §1.5
 TimingSegment  += excluded: bool                   // default false
 RunOpenSegment += excluded: bool                   // default false
+                  event_id: UUID | null           // its opener, as TimingSegment.event_id (null: the start)
+                  opened_by: ... | null           // as TimingSegment.opened_by
+stop           += target: UUID | null             // an auto stop only (required): the opener it expects, §1.6
 Timing         += marks: [TimingMark]              // default []
 RunState       += marks: [TimingMark]
 TimingMark      = { id: UUID, at: datetime, label: string | null, kind: string }
@@ -106,6 +109,9 @@ for a key that version doesn't have. `start` doesn't take it: a start opens the 
 
 **Fold rule (replaces `lap_typing` by ordinal).** Walk the final lap segments in time order:
 
+0. A timer with **no lap types** is unchanged: every lap has no type and the label "Lap n", and a `lap_type` sent
+   for it is 422 at the server and ignored by the fold. The rules below apply only with one or more lap types. After
+   steps, the first lap is "the first lap" of rule 2, as today.
 1. A lap whose opener carries a `lap_type` that is one of the timer's keys has that type. An unknown key is treated as
    absent (the pure fold never fails).
 2. A lap without one takes the type **after the previous lap's type** in the timer's order, wrapping. The first lap
@@ -122,6 +128,12 @@ after it re-derive by rule 2. So removing a lap no longer renames every later la
 **Edit times.** An edit rebuilds the timing from `TimingEditSegment`s, which would drop names. So `TimingEditSegment`
 gains optional `lap_type`. A level-4 client sends the shown type for every lap segment. `make_timing` applies rules 1
 to 3 with it.
+
+**Every existing editor must round-trip it.** The Edit-times drafts and serialisers on iOS
+(`QuickrCore/Runs/TimingEdit.swift`) and on the PWA (`frontend/src/components/runs/timingEdit.ts`) drop fields they
+don't know today. Both are changed in this PR to carry `lap_type` and `excluded` (§1.4) from the loaded timing into
+the saved one, for every segment the edit keeps; a segment the edit adds has neither. Without this, saving times on
+a typed or flagged run would rename its laps and clear its flags. Round-trip tests are in stream 2 (§4.3).
 
 **What it buys.** The hold pad sends one `lap` per stage it reaches. A skipped stage sends nothing and records nothing.
 
@@ -222,6 +234,11 @@ and after. Fold v6 adds them to pass 3:
 | The start event           | `lo` = the original start − 24 h. `hi` = the first segment boundary, the first pause's start, the first gap edge, the run's end, or the move's `at`, whichever is earliest. | `end − to` must stay within 7 days, else `out_of_range`.                                    |
 | The current terminal stop | `lo` = the last segment boundary, the last pause's end or the last gap edge, whichever is latest. `hi` = the move's `at`.                                                   | Only the stop named by `terminal_id`. A reopened stop is a gap edge: `no_target`, as today. |
 
+- **A run stopped while paused.** The terminal closes the open pause, so that pause's end **is** the stop. It
+  follows a moved stop: the pause's end becomes `to`. The stop's `lo` is then that pause's **start**, not its end,
+  so the stop can move both ways and the extra time stays paused.
+- **The 7-day bound holds for both ends.** After any move of the start or the stop, `end − start` of the moved pair
+  must be at most 7 days, else the move is void `out_of_range`. The server checks the same on the late merge.
 - Pass 2 still runs on **original** instants. `before_start` and `after_stop` are judged against the original start
   and stop, so a moved start or end never revives or kills a tap.
 - The rebuild uses the moved `b_0` and `b_end`. `RunState.started_at`, `ended_at`, `runs.started_at` and, on a stopped
@@ -256,13 +273,24 @@ and the open segment's active time has reached `auto_end_ms`, and:
 - with two or more lap types, the open segment is a lap of the **last** type (Rest);
 - with fewer, any open lap.
 
-A pure function `auto_end_at(state, timer) → instant | null` gives the instant the open segment's active time reached
-the limit. `run-auto-end-vectors.json` pins it.
+After a reopen ("same bowl") the count starts again: the active time is measured from the segment's start or from the
+last gap resume inside it, whichever is later. So a reopened run isn't due at once.
+
+A pure function `auto_end_at(state, timer) → instant | null` gives the instant that active time reached the limit. `run-auto-end-vectors.json` pins it.
 
 - **Who ends it.** The server's scheduler tick, and any level-4 client that sees a due run (on foreground, and on its
   ticker). Both send the same event: `stop` with `auto: true`, `at = auto_end_at(...)`, and the id
-  `uuid5(run id, "auto-end:" + the open segment's opener id)`. So two senders collapse into one event. If their
+  `uuid5(run id, "auto-end:" + the open segment's opener id + ":" + the number of applied reopens)`, and
+  `target` = that opener's id (the run id for the first segment). So two senders collapse into one event. If their
   instants differ (one hadn't seen a tap), the second gets 409 `event_conflict` and drops its copy without a notice.
+- **It is conditional, on every fold.** A plain stop carries no expectation, so a stale one could cut off real
+  activity: a phone that was offline taps Inhale, and its taps arrive after the server's auto stop. So an auto stop
+  applies only if, in the fold of everything else, the segment open at its `at` was opened by its `target`. If not,
+  it is void `stale`, the run has no terminal from it, and the taps after it are judged as if it weren't there.
+  Effects are recomputed from scratch on every fold (timers2.md §3.4), so this is deterministic: the fold runs passes
+  1 and 2 with the auto stop as a candidate terminal, checks the segment it closed, and refolds without it when the
+  check fails. When a late tap voids an auto stop that had made an entry, the server treats the run as it does after
+  a `reopen`: the entry is withdrawn the same way, and the run is open again.
 - **Fold.** An applied `stop` with `auto: true` also acts as `exclude(target = the segment it closes, true)` at its
   arrival position. So the long trailing Rest stays out of Rest's numbers and out of `counted_ms`, also after a "same
   bowl". A later `exclude(false)` undoes it.
@@ -272,7 +300,7 @@ the limit. `run-auto-end-vectors.json` pins it.
 | Who                    | Behaviour                                                                                                                                                             |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Old client, new server | 426.                                                                                                                                                                  |
-| New client, old server | The timer fields are held with the topic write; an `auto` stop is held. The run simply stays open until the server is updated.                                        |
+| New client, old server | The timer fields can't be saved yet (§1.9); an `auto` stop is held. The run simply stays open until the server is updated.                                            |
 | Stats                  | `cycles` per point. Nothing else changes: a bowl is a run.                                                                                                            |
 | MCP                    | `run_action` stop takes `auto`; `create_topic` and `update_topic` take the timer fields; the instructions explain cycles, `run_noun` and auto-end in three sentences. |
 | PWA later              | The cycle function is ported with the fold (§1.9). The UI needs the prompt, the noun and the auto-end sender.                                                         |
@@ -286,12 +314,15 @@ run**. Smoke: Inhale 120000.
 - Progress = the sum of the type's laps' active time, the open lap included, excluded laps left out
   (`RunPresentation.lapSums`, which gains the exclusion).
 - **Migration of the on-device targets** (`LapTargets`, from the first PR): once the server reports level 4, for each
-  topic with a local target and no timer target, the app queues one topic update that adds it, then deletes the local
-  value. If the topic changed on the server meanwhile, it keeps the local value and tries again at the next sync.
+  topic with a local target and no timer target, the app publishes one topic version that adds it. Publishing a
+  version is an online write, not a queued one. **The local value is deleted only after** the app has pulled a topic
+  version whose timer holds that target. Until then the local value stays and is what the screen shows. A failed or
+  conflicting publish changes nothing and is tried again at the next sync; a per-topic "migration tried" mark
+  survives restarts so a publish is never sent twice for one base version.
 - Stats: `TimingLapTypeStats.target_ms` (the current version's) and `runs_met` (non-excluded runs in range whose sum
   reached the target of their own version).
 
-Old and new clients: as §1.2 (the builder holds the topic write while the server is behind). PWA later: a target
+Old and new clients: as §1.2 (the builder's target field is disabled while the server is behind, §1.9). PWA later: a target
 field in the builder, the bar on the sums.
 
 ### 1.8 Lap colours (needed by M1-3 and M3-1)
@@ -310,30 +341,34 @@ are optional.
   reloads.
 - **New client, old server.** This happens for real: the app ships first (§6). Rule: **every outbox item carries the
   level it needs** (`needs_level`: 4 for a `lap` with `lap_type`, a `mark`, an `exclude`, an `auto` stop, a move of
-  start, stop or a mark, an entry write with `excluded`, a topic write with the new timer fields; 3 for any other
-  `move`). **An item whose level is above the server's reported level isn't sent.** It stays queued, and so does
+  start, stop or a mark, an entry write with `excluded`; 3 for any other `move`). **An item whose level is above the server's reported level isn't sent.** It stays queued, and so does
   everything queued after it for the same run or entry. The local fold already shows its effect. The sync status shows
   "Waiting for the server update". When the server reports the level, the queue drains in order.
+- **Online-only writes are gated, not queued.** Publishing a topic version and Edit times never go through the
+  outbox. While the server is behind: the builder's three new fields (§2.7) are shown disabled with "Waiting for the
+  server update"; Edit times on a run with a named lap, a flag or a mark is disabled with the same line (it would
+  need `TimingEditSegment.lap_type` and `.excluded`, which the old server refuses); other Edit-times saves send no
+  new field. The target migration (§1.7) waits.
 - **The PWA in this PR.** The web minimum rises to 4 too, so the PWA must read level-4 data correctly now: `fold.ts`
   ports fold v6 from the vectors, the generated client and zod schemas are refreshed, the types gain the new fields,
-  and unknown `mark.kind` is tolerated. It shows marks nowhere and sends none of the new shapes. That is the whole of
-  the PWA's share of PR 2.
+  and unknown `mark.kind` is tolerated. Its Edit-times editor keeps `lap_type` and `excluded` (§1.2). It shows marks
+  nowhere and sends no other new shape. That is the whole of the PWA's share of PR 2.
 - **`compat/supported-clients.json`.** Builds below level 4 may be dropped in the bump PR; they are skipped either way.
 - **OpenAPI.** New enum values and optional fields. No `openapi-break-approvals.txt` entry.
 
 ### 1.10 Vectors and fixtures
 
-| File                                                                      | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shared/fixtures/run-fold-vectors.json`                                   | New v6 cases: `typed_lap_basic`, `typed_lap_skips_stage`, `typed_lap_unknown_key`, `untyped_equals_v5`, `typed_then_untyped_rotates`, `typed_remove_keeps_names`, `mark_applied`, `mark_before_start`, `mark_after_stop`, `mark_removed`, `mark_moved`, `mark_late_merge`, `exclude_lap`, `exclude_first_segment`, `exclude_last_wins`, `exclude_removed_target`, `exclude_open_segment`, `move_start_earlier`, `move_start_later`, `move_start_out_of_range`, `move_stop`, `move_stop_reopened_is_no_target`, `auto_stop_excludes`, `auto_stop_then_reopen`. Every existing case must still pass unchanged. |
-| `shared/fixtures/run-cycle-vectors.json`                                  | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `shared/fixtures/run-auto-end-vectors.json`                               | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `shared/fixtures/timing-stats-vectors.json`                               | Excluded entry, excluded lap, `counted_ms`, `cycles`, `target_ms`, `runs_met`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `shared/fixtures/stats-vectors.json`, `entries-vectors.json`              | Excluded entries: counted, left out of aggregates, filterable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `shared/fixtures/stats-chart-vectors.json`                                | Runs per day, week, month; the trend's median and quartiles (§2.11).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `shared/fixtures/live-activity-vectors.json`, `apns-payload-vectors.json` | `lap_index`, `cycle`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `shared/fixtures/api/`                                                    | New `recordRunEvent.lap_typed.json`, `.mark.json`, `.exclude.json`, `.stop_auto.json`, `.move_start.json`, `.move_stop.json`, `updateEntry.excluded.json`; `getRun`, `listRuns`, `listChanges.run`, `getEntry.v1_timing`, `getTopicTiming`, the topic fixtures and `getClientVersions` regenerated.                                                                                                                                                                                                                                                                                                          |
-| `shared/fixtures/requests/`                                               | A request golden for each new `recordRunEvent` shape and for `updateEntry.excluded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| File                                                                      | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shared/fixtures/run-fold-vectors.json`                                   | New v6 cases: `typed_lap_basic`, `typed_lap_skips_stage`, `typed_lap_unknown_key`, `untyped_equals_v5`, `typed_then_untyped_rotates`, `typed_remove_keeps_names`, `mark_applied`, `mark_before_start`, `mark_after_stop`, `mark_removed`, `mark_moved`, `mark_late_merge`, `exclude_lap`, `exclude_first_segment`, `exclude_last_wins`, `exclude_removed_target`, `exclude_open_segment`, `move_start_earlier`, `move_start_later`, `move_start_out_of_range`, `move_stop`, `move_stop_reopened_is_no_target`, `auto_stop_excludes`, `auto_stop_then_reopen`, `auto_stop_stale_is_void`, `auto_stop_voided_by_late_tap`, `auto_stop_rearms_after_reopen`, `move_stop_paused_run`, `move_stop_seven_days`, `no_lap_types_unchanged`, `laps_after_steps`. Every existing case must still pass unchanged. |
+| `shared/fixtures/run-cycle-vectors.json`                                  | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `shared/fixtures/run-auto-end-vectors.json`                               | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `shared/fixtures/timing-stats-vectors.json`                               | Excluded entry, excluded lap, `counted_ms`, `cycles`, `target_ms`, `runs_met`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `shared/fixtures/stats-vectors.json`, `entries-vectors.json`              | Excluded entries: counted, left out of aggregates, filterable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `shared/fixtures/stats-chart-vectors.json`                                | Runs per day, week, month; the trend's median and quartiles (§2.11).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `shared/fixtures/live-activity-vectors.json`, `apns-payload-vectors.json` | `lap_index`, `cycle`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `shared/fixtures/api/`                                                    | New `recordRunEvent.lap_typed.json`, `.mark.json`, `.exclude.json`, `.stop_auto.json`, `.move_start.json`, `.move_stop.json`, `updateEntry.excluded.json`; `getRun`, `listRuns`, `listChanges.run`, `getEntry.v1_timing`, `getTopicTiming`, the topic fixtures and `getClientVersions` regenerated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `shared/fixtures/requests/`                                               | A request golden for each new `recordRunEvent` shape and for `updateEntry.excluded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ## 2. iOS design
 
@@ -379,8 +414,9 @@ public struct RunTimeline: Sendable, Hashable {
     public var pauses: [RunPause]      // the open pause included, ending at `now`
     public var gaps: [ClosedRange<Int>]
     public var marks: [RunMark]
-    public static func make(state: RunState, timer: TopicTimer?, now: Int) -> RunTimeline
-    public static func make(timing: Timing, timer: TopicTimer?) -> RunTimeline
+    // `runId` names the first span; the open span's id is `RunOpenSegment.eventId` (§1.1), else `runId`.
+    public static func make(runId: String, state: RunState, timer: TopicTimer?, now: Int) -> RunTimeline
+    public static func make(runId: String?, timing: Timing, timer: TopicTimer?) -> RunTimeline
 }
 ```
 
@@ -628,6 +664,12 @@ following are built.
 Built if `tap.frame` is over budget. The expected cause is the write and the observation hop coming before the view
 changes.
 
+- Today `RunWrites` makes the event's id and stamp inside its transaction, and `RunActions` keeps its writer and
+  guards private. So the skeleton (§4.2) lands an explicit two-step interface in `RunActions`, owned by stream 2:
+  `prepare(_ type:run:lapType:) -> PreparedTap?` (synchronous, main actor: the guards, a fresh id, the stamped `at`,
+  and the folded state) and `commit(_ prepared: PreparedTap) async -> OutboxEnqueueResult?` (the write, with that id
+  and `at`). `RunWrites.tap` gains optional `id` and `at` parameters for it. Stream 7 calls these two; it edits
+  neither file.
 - `RunActions` gains a synchronous first half: on touch-down it builds the event (id and `at` fixed there), folds it
   over the run's current local state **in memory**, and publishes that state to an `@Observable` overlay
   (`RunOverlayStore`, keyed by run id) before anything is awaited.
@@ -699,7 +741,7 @@ Alembic migration; `openapi.json`; the vector generators; `shared/fixtures/**`; 
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Python                         | `run_fold.Event.lap_type`, `.label`, `.kind`, `.excluded`, `.auto`; `Segment.excluded`; `OpenSegment.excluded`; `Mark(id, at, label, kind)`; `RunState.marks`; `Timing.marks`; `run_fold.cycles(segments, laps) -> list[Cycle]`; `run_fold.auto_end_at(state, timer) -> int \| None`; `run_fold.auto_end_id(run_id, opener_id) -> str`                                                                                                                                                          |
 | Swift, `QuickrCore`            | `RunEventType.mark`, `.exclude`; `RunEvent.lapType`, `.label`, `.kind`, `.excluded`, `.auto`; `RunSegment.excluded`; `RunOpenSegment.excluded`; `RunMark`; `RunState.marks`; `Timing.marks`; `Entry.excluded`; `TopicTimer.LapType.targetMs`; `TopicTimer.autoEndMs`, `.runNoun`; `RunCycles.cycles(_:timer:) -> [RunCycle]`; `RunCycles.current(_ state: RunState, timer:) -> Int?`; `RunAutoEnd.dueAt(_:timer:) -> Int?`; lap-move's window function extended to the start, the end and marks |
-| Swift, `QuickrData.RunActions` | `lap(run:lapType:expect:)`; `mark(run:at:label:)`; `exclude(runId:topicId:target:excluded:)`; `autoEnd(run:)`; lap-move's `move` accepting the start, the terminal and a mark; `EntryActions.setExcluded(_:entryId:)`; `OutboxItem.needsLevel`                                                                                                                                                                                                                                                  |
+| Swift, `QuickrData.RunActions` | `lap(run:lapType:expect:)`; `mark(run:at:label:)`; `exclude(runId:topicId:target:excluded:)`; `autoEnd(run:)`; lap-move's `move` accepting the start, the terminal and a mark; `EntryActions.setExcluded(_:entryId:)`; `OutboxItem.needsLevel`; `prepare(_:run:lapType:) -> PreparedTap?` and `commit(_:)` (§3.2); `RunWrites.tap(..., id:at:)`; `RunOpenSegment.eventId`; `SyncStatus.serverSupports(level:)` for the online-only gates                                                        |
 
 **Acceptance:**
 
@@ -708,13 +750,17 @@ Alembic migration; `openapi.json`; the vector generators; `shared/fixtures/**`; 
   v5 vector through v6 unchanged.
 - `test_api_runs.py::test_level3_client_gets_426_for_typed_lap`, `::test_lap_type_unknown_key_is_422`,
   `::test_mark_late_merge_keeps_edited_false`, `::test_exclude_on_edited_run_is_void`,
-  `::test_auto_stop_same_id_is_idempotent`, `::test_move_start_updates_started_at`,
+  `::test_auto_stop_same_id_is_idempotent`, `::test_stale_auto_stop_is_void_and_run_stays_open`,
+  `::test_auto_stop_voided_by_late_tap_withdraws_entry`, `::test_second_auto_stop_after_reopen_has_new_id`,
+  `::test_move_stop_of_paused_run_moves_pause_end`, `::test_move_stop_beyond_seven_days_is_out_of_range`, `::test_move_start_updates_started_at`,
   `::test_move_stop_updates_captured_at`.
 - `test_migrations.py` passes up and down.
 
 ### 4.3 Stream 2, `ports`
 
-**Owns:** `ios/QuickrKit/Sources/QuickrCore/Runs/RunFold.swift`, `RunModels.swift`, `RunLapSums.swift`, new
+**Owns:** `ios/QuickrKit/Sources/QuickrCore/Runs/RunFold.swift`, `RunModels.swift`, `RunLapSums.swift`,
+`TimingEdit.swift` and `TimingEdit+Nudge.swift` (the round trip, §1.2), `frontend/src/components/runs/timingEdit.ts`
+(the same), new
 `RunCycles.swift`, `RunAutoEnd.swift`; `QuickrData/API/**` (DTOs), `QuickrData/Outbox/**`,
 `QuickrData/Session/RunWrites.swift`, `RunActions.swift` (the new functions only; stream 7 owns its touch path, in a
 new file), `QuickrData/Entries/**` for `excluded`; `frontend/src/lib/runs/fold.ts`, `types.ts`, new `cycles.ts`,
@@ -728,6 +774,10 @@ new file), `QuickrData/Entries/**` for `excluded`; `frontend/src/lib/runs/fold.t
   `.testQueueDrainsWhenServerReportsLevel`.
 - `RunMappingTests.testMissingExcludedAndMarksDecodeAsDefaults` (a level-3 server's response).
 - `RunLapSumsTests.testExcludedLapIsLeftOut`.
+- `TimingEditTests.testEditKeepsLapTypesAndExcluded`, `.testEditKeepsFieldsOfSegmentsItDoesNotTouch`; PWA
+  `timingEdit.test.ts` "keeps lap_type and excluded through a save".
+- `RunActionsTests.testPrepareThenCommitUsesOneIdAndStamp`; `ServerLevelGateTests.testBuilderFieldsDisabledWhileServerIsBehind`,
+  `.testEditTimesDisabledForTypedRunWhileServerIsBehind`.
 - PWA: `runFold.vectors.test.ts` on v6, `cycles.vectors.test.ts`, `types` decode test for an unknown `mark.kind`;
   `make check-frontend` green.
 - `make ios-core-test` green.
@@ -898,8 +948,11 @@ A level bump, so the app goes first (the `client-versions` skill).
 8. The owner sets up Smoke once: the noun "Bowl", the auto-end time, and confirms the Inhale target that the
    migration moved onto the timer.
 
-Rollback: before step 6, nothing on the server has changed. After step 6, the migration is additive, so the backend
-can go back one image only if no level-4 event has been stored; otherwise fix forward.
+Rollback: before step 6, nothing on the server has changed. After step 6 there is **no rollback of the backend image
+once any level-4 data is stored**: a level-4 event, an entry with `excluded`, an edited timing with the new fields, or
+a topic version whose timer has `auto_end_ms`, `run_noun` or `target_ms` (the older server parses stored timers
+strictly and would fail on it). In practice that is minutes after step 6, when the queue drains. So after step 6: fix
+forward, or restore the pre-deploy dump and accept losing what came after it.
 
 ## 7. Decisions made here
 
@@ -942,3 +995,20 @@ The owner can overrule any of these.
    Exhale (so either can be skipped) and makes up and down mean "the next stage". If direction shouldn't matter at
    all, every swap becomes "the next stage", and skipping Hold means passing through it quickly: it would record a
    short Hold.
+
+## 9. Review resolution (Codex, one round, 2026-12-30)
+
+Eleven findings, all P0 or P1, all fixed in place. No second round was run.
+
+| Finding                                                                                         | Fix                                                         |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| The typing rule left out timers with no lap types                                               | §1.2 rule 0                                                 |
+| Moving the stop of a run stopped while paused had no pause rule; a moved stop could pass 7 days | §1.5                                                        |
+| A stale automatic stop could cut off real activity (P0)                                         | §1.6: the stop names its opener and is judged on every fold |
+| The automatic stop's id repeated after a reopen                                                 | §1.6: the id counts reopens, and the limit re-arms          |
+| The target migration deleted the local copy before the server had it (P0)                       | §1.7                                                        |
+| The PWA's and iOS's Edit times would drop lap names and flags (P0)                              | §1.2, §1.9, stream 2                                        |
+| Topic versions and Edit times aren't queued, so the queue rule didn't cover them                | §1.9: gated while the server is behind                      |
+| Rollback was unsafe once a level-4 timer was stored                                             | §6                                                          |
+| The timeline's factories had no run id or open-segment opener                                   | §1.1, §2.2                                                  |
+| Stream 7 couldn't reach `RunActions`' private writer or fix the event id                        | §3.2, §4.2: `prepare` and `commit`                          |
