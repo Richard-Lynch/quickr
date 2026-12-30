@@ -42,6 +42,18 @@ public final class RunActions {
         /// A move of `(runId, target, to)` (`AppSession.moveRun`, lap-move.md §3.5); throws
         /// `RunMoveRefused` when nothing was enqueued.
         public var move: @Sendable (String, String, Int) async throws -> OutboxEnqueueResult
+        /// A tap with the run epic's extras (`AppSession.tapRun(_:runId:target:extras:)`): a
+        /// lap's type, a reopen's gap, a prepared id and stamp. Not given: `tap`, and
+        /// `WriterError.unsupported` when the extras carry anything.
+        public var event:
+            @Sendable (RunTapType, String, RunTapTarget, RunActions.TapExtras) async throws -> OutboxEnqueueResult?
+        /// A mark on `(runId, at, label)` (`AppSession.markRun`). Not given: nil.
+        public var mark: @Sendable (String, Int?, String?) async throws -> OutboxEnqueueResult?
+        /// The flag of `(runId, target, excluded)` (`AppSession.excludeRun`). Not given: nil.
+        public var exclude: @Sendable (String, String, Bool) async throws -> OutboxEnqueueResult?
+        /// A start at the topic's current version (`AppSession.startRun(topic:)`, the hold pad's
+        /// press on an idle topic); nil when the topic isn't in the store. Not given: nil.
+        public var startCurrent: @Sendable (TopicRef) async throws -> RunStartResult?
 
         public init(
             start: @escaping @Sendable (TopicRef, Int) async throws -> RunStartResult,
@@ -51,13 +63,52 @@ public final class RunActions {
             },
             move: @escaping @Sendable (String, String, Int) async throws -> OutboxEnqueueResult = { _, _, _ in
                 throw RunMoveRefused(.noTarget)
-            }
+            },
+            event: (
+                @Sendable (RunTapType, String, RunTapTarget, RunActions.TapExtras) async throws -> OutboxEnqueueResult?
+            )? = nil,
+            mark: @escaping @Sendable (String, Int?, String?) async throws -> OutboxEnqueueResult? = { _, _, _ in nil },
+            exclude: @escaping @Sendable (String, String, Bool) async throws -> OutboxEnqueueResult? = { _, _, _ in nil
+            },
+            startCurrent: @escaping @Sendable (TopicRef) async throws -> RunStartResult? = { _ in nil }
         ) {
             self.start = start
             self.tap = tap
             self.backdate = backdate
             self.move = move
+            self.event =
+                event ?? { type, runId, target, extras in
+                    guard extras == TapExtras() else { throw WriterError.unsupported }
+                    return try await tap(type, runId, target)
+                }
+            self.mark = mark
+            self.exclude = exclude
+            self.startCurrent = startCurrent
         }
+    }
+
+    /// What a tap carries beyond its type and target (run-epic.md §1.2, §1.6, §3.2); all nil is a
+    /// plain tap.
+    public struct TapExtras: Sendable, Hashable {
+        /// The type a `lap` opens.
+        public var lapType: String?
+        /// A `reopen`'s gap: `.active` is Carry on.
+        public var gap: RunReopenGap?
+        /// A prepared tap's event id and stamp (server clock, epoch ms), and the pad's stamp.
+        public var id: String?
+        public var stamp: Int?
+
+        public init(lapType: String? = nil, gap: RunReopenGap? = nil, id: String? = nil, stamp: Int? = nil) {
+            self.lapType = lapType
+            self.gap = gap
+            self.id = id
+            self.stamp = stamp
+        }
+    }
+
+    public enum WriterError: Error, Sendable, Hashable {
+        /// The writer takes plain taps only (it was built without `event`), and the tap isn't one.
+        case unsupported
     }
 
     /// What a backdated tap did (lap-move.md §2.2's re-check on confirm).
@@ -91,6 +142,11 @@ public final class RunActions {
     @ObservationIgnored private let cooldown: Duration
     /// When each topic's controls were last tapped.
     @ObservationIgnored private var lastTap: [String: ContinuousClock.Instant] = [:]
+    /// The hold pad's write chains, by topic id: the latest `pad` call of each (run-epic.md §2.9).
+    @ObservationIgnored private var padChains: [String: Task<PadWriteResult, Never>] = [:]
+    /// Now on the server's clock, epoch ms: what `prepare` stamps with. The device clock until the
+    /// app sets it to the device clock plus the bound store's offset (`RunTicker.offsetMs`).
+    @ObservationIgnored public var serverNow: () -> Int = { RunInstant.milliseconds(Date()) }
 
     /// - Parameter writer: the active session's writer, read at each tap; nil before a store is
     ///   bound (the tap does nothing).
@@ -218,12 +274,16 @@ public final class RunActions {
     /// the topic has another open run: A15).
     ///
     /// `gap` (run-epic.md §1.6): `.active` is Carry on, where the time since the stop is active
-    /// time of the lap and no pause. Skeleton: accepted and not sent yet, so every reopen is
-    /// today's resume (the gap is a pause) until stream 2 (ports) carries it to the wire.
+    /// time of the lap and no pause; nil (or `.pause`) is today's resume, where the gap is a pause.
     @discardableResult
     public func reopen(runId: String, topicId: UUID, gap: RunReopenGap? = nil) async -> OutboxEnqueueResult? {
         guard !coolingDown(topicId.wireString), let writer = writer() else { return nil }
-        return await guarded(topicId.wireString) { try await writer.tap(.reopen, runId, .current) } ?? nil
+        guard gap == .active else {
+            return await guarded(topicId.wireString) { try await writer.tap(.reopen, runId, .current) } ?? nil
+        }
+        return await guarded(topicId.wireString) {
+            try await writer.event(.reopen, runId, .current, TapExtras(gap: .active))
+        } ?? nil
     }
 
     /// Removes a pause, a lap boundary or a reopened stop (`target`, an event id) of the run, or
@@ -267,71 +327,133 @@ public final class RunActions {
         return result != nil
     }
 
-    // MARK: - The run epic's writes (docs/specs/run-epic.md §4.2): the skeleton's signatures
+    // MARK: - The run epic's writes (docs/specs/run-epic.md §4.2)
 
     /// Lap, naming the type the lap opens (run-epic.md §1.2); nil rotates as today. Cooled down
-    /// like `tap`. Skeleton: `lapType` isn't sent yet (the lap rotates); stream 2 (ports).
+    /// like `tap`.
     @discardableResult
     public func lap(run: LocalRun, lapType: String?, expect: RunTapExpect) async -> OutboxEnqueueResult? {
-        await tap(.lap, run: run, expect: expect)
+        guard let lapType else { return await tap(.lap, run: run, expect: expect) }
+        guard !coolingDown(run.topicId.wireString), let writer = writer() else { return nil }
+        return await guarded(run.topicId.wireString) {
+            try await writer.event(.lap, run.id, .expect(expect), TapExtras(lapType: lapType))
+        } ?? nil
     }
 
     /// A time marker at `at` (server clock; nil: now) with an optional label (run-epic.md §1.3).
-    /// Skeleton: nothing is written, nil; stream 2 (ports).
+    /// Not cooled down (a mark changes no control under the finger, and two can be close), but the
+    /// topic is busy while it is written. Nil when nothing was enqueued.
     @discardableResult
     public func mark(run: LocalRun, at: Int? = nil, label: String? = nil) async -> OutboxEnqueueResult? {
-        nil  // stream 2 (ports): the `mark` event
+        guard let writer = writer() else { return nil }
+        return await guarded(run.topicId.wireString) { try await writer.mark(run.id, at, label) } ?? nil
     }
 
     /// Flags the segment `target` opened (a lap or next event's id, or the run id for the first
-    /// segment) as bad data, or clears the flag (run-epic.md §1.4). Skeleton: nothing is written,
-    /// nil; stream 2 (ports).
+    /// segment) as bad data, or clears the flag (run-epic.md §1.4), on the run `runId` routes to or
+    /// on its entry's timing. Not cooled down (a row action, never a double tap on a moving
+    /// control); the topic is busy while it is written. Nil when nothing was enqueued (no such
+    /// target, or an edited timing: Edit times toggles the flag there).
     @discardableResult
     public func exclude(runId: String, topicId: UUID, target: String, excluded: Bool) async -> OutboxEnqueueResult? {
-        nil  // stream 2 (ports): the `exclude` event
+        guard let writer = writer() else { return nil }
+        return await guarded(topicId.wireString) { try await writer.exclude(runId, target, excluded) } ?? nil
     }
 
     /// The hold pad's writes (run-epic.md §2.9, R7): `events` one after the other, each against the
     /// local view as the one before left it, with no cooldown, and starting none for the buttons.
     /// It stops at the first event that wasn't written and reports it.
     ///
-    /// Skeleton: a `.lap` is today's untyped Lap (its `lapType` and `at` aren't sent), a `.remove`
-    /// today's remove, and a `.start` isn't written (the writer needs the topic's version);
-    /// the per-run chain and the stamps are stream 2's (ports).
+    /// - **Serialised**, one chain per topic (so per run: a topic has one open run, and a `.start`
+    ///   has no run yet): a call waits for the one before it.
+    /// - `.start` starts a run at the topic's current version; the events after it go to that run.
+    /// - `.lap` is a typed lap and `.remove` a remove, each stamped at its `at` (server clock) and
+    ///   kept strictly after the run's latest `at` (`RunWrites.tap(stamp:)`).
+    /// - The topic is busy while the chain writes, so Stop, Discard and Resume wait.
     public func pad(_ events: [PadEvent], topic: TopicRef, run: LocalRun?) async -> PadWriteResult {
         guard let writer = writer() else { return PadWriteResult(written: 0, failed: events.first) }
+        let key = topic.id.lowercased()
+        let previous = padChains[key]
+        let runId = run?.id
+        let task = Task { @MainActor [weak self] () -> PadWriteResult in
+            _ = await previous?.value
+            guard let self else { return PadWriteResult(written: 0, failed: events.first) }
+            return await self.padWrite(events, topic: topic, runId: runId, writer: writer)
+        }
+        padChains[key] = task
+        let result = await task.value
+        if padChains[key] == task { padChains[key] = nil }
+        return result
+    }
+
+    private func padWrite(_ events: [PadEvent], topic: TopicRef, runId: String?, writer: Writer) async
+        -> PadWriteResult
+    {
+        var runId = runId
         var written = 0
         for event in events {
-            var result: OutboxEnqueueResult?
-            switch event {
-            case .start:
-                result = nil  // stream 2 (ports)
-            case .lap:
-                if let run { result = await guarded(topic.id) { try await writer.tap(.lap, run.id, .current) } ?? nil }
-            case .remove(let target, _):
-                if let run {
-                    result = await guarded(topic.id) { try await writer.tap(.remove, run.id, .event(target)) } ?? nil
+            let done: Bool? = await guarded(topic.id) {
+                switch event {
+                case .start:
+                    guard let started = try await writer.startCurrent(topic) else { return false }
+                    runId = started.runId
+                    return true
+                case .lap(let lapType, let at):
+                    guard let runId else { return false }
+                    return try await writer.event(.lap, runId, .current, TapExtras(lapType: lapType, stamp: at)) != nil
+                case .remove(let target, let at):
+                    guard let runId else { return false }
+                    return try await writer.event(.remove, runId, .event(target), TapExtras(stamp: at)) != nil
                 }
             }
-            guard result != nil else { return PadWriteResult(written: written, failed: event) }
+            guard done == true else { return PadWriteResult(written: written, failed: event) }
             written += 1
         }
         return PadWriteResult(written: written, failed: nil)
     }
 
-    /// The first, synchronous half of a tap (run-epic.md §3.2): the guards, a fresh id, the
-    /// stamped `at` and the folded state, before anything is awaited. Nil when the tap is ignored.
-    /// Skeleton: always nil (callers fall back to `tap`); stream 2 (ports) builds it.
+    /// The first, synchronous half of a tap (run-epic.md §3.2): the guards (a writer, the busy
+    /// guard, the cooldown, which it starts, and a target for the tap in `run`), a fresh id, the
+    /// stamp (`serverNow`, kept after the run's latest `at`) and the run's local state with the
+    /// tap folded in, before anything is awaited. For Next, Lap, Skip, Pause, Resume and Stop; nil
+    /// for any other type, and when the tap is ignored (callers then do nothing, or fall back to
+    /// `tap` for the other types).
     public func prepare(_ type: RunTapType, run: LocalRun, lapType: String? = nil) -> PreparedTap? {
-        nil  // stream 2 (ports)
+        let folded: Set<RunTapType> = [.next, .lap, .skip, .pause, .resume, .stop]
+        let topicId = run.topicId.wireString
+        guard folded.contains(type), let eventType = RunEventType(rawValue: type.rawValue), writer() != nil,
+            !isBusy(run.topicId), let fields = RunWrites.target(run, type), !coolingDown(topicId)
+        else { return nil }
+        let id = UUID().wireString
+        let at = run.backdateNow(serverNow: serverNow())
+        let named = type == .lap ? lapType : nil
+        let event = RunEvent(
+            id: id, type: eventType, at: at, seg: fields.seg, step: fields.step, pauseId: fields.pauseId,
+            lapType: named)
+        let state: RunState
+        if let timer = run.timer,
+            let whole = try? RunFold.fold(runId: run.id, timer: timer, events: run.events + [event])
+        {
+            state = whole
+        } else {
+            // The pinned version isn't stored here: the step-independent overlay, as the view's.
+            state = RunFold.overlay(run.state, events: [event], pauseId: run.openPauseId)
+        }
+        return PreparedTap(
+            id: id, type: type, runId: run.id, topicId: topicId.lowercased(), at: at, lapType: named, state: state)
     }
 
-    /// The second half: the write, with the prepared id and `at`. Skeleton: today's tap against
-    /// the local view (the prepared id and `at` aren't used yet); stream 2 (ports).
+    /// The second half: the write, with the prepared id and stamp (`RunWrites.tap(id:stamp:)`).
+    /// No cooldown check: `prepare` made it. Nil when nothing was enqueued or the write failed
+    /// (`lastFailure`); the caller then drops its optimistic state.
     @discardableResult
     public func commit(_ prepared: PreparedTap) async -> OutboxEnqueueResult? {
         guard let writer = writer() else { return nil }
-        return await guarded(prepared.topicId) { try await writer.tap(prepared.type, prepared.runId, .current) } ?? nil
+        return await guarded(prepared.topicId) {
+            try await writer.event(
+                prepared.type, prepared.runId, .current,
+                TapExtras(lapType: prepared.lapType, id: prepared.id, stamp: prepared.at))
+        } ?? nil
     }
 
     private func guarded<T: Sendable>(_ topicId: String, _ body: () async throws -> T) async -> T? {
@@ -356,7 +478,15 @@ extension RunActions.Writer {
             start: { topic, version in try await session.startRun(topic: topic, version: version) },
             tap: { type, runId, target in try await session.tapRun(type, runId: runId, target: target) },
             backdate: { kind, runId, at in try await session.backdateRun(kind, runId: runId, at: at) },
-            move: { runId, target, to in try await session.moveRun(runId: runId, target: target, to: to) })
+            move: { runId, target, to in try await session.moveRun(runId: runId, target: target, to: to) },
+            event: { type, runId, target, extras in
+                try await session.tapRun(type, runId: runId, target: target, extras: extras)
+            },
+            mark: { runId, at, label in try await session.markRun(runId: runId, at: at, label: label) },
+            exclude: { runId, target, excluded in
+                try await session.excludeRun(runId: runId, target: target, excluded: excluded)
+            },
+            startCurrent: { topic in try await session.startRun(topic: topic) })
     }
 }
 

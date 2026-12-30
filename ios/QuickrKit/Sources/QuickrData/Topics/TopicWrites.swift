@@ -235,10 +235,24 @@ public struct TopicWrites: Sendable {
     /// back to the form (`staleRevision`), which asks for a reload instead. `captured_at` is never
     /// sent with it (the server derives it, T1). On success the entry is in the store (fence
     /// permitting) and a pull follows.
+    ///
+    /// run-epic.md §1.9: while the server reports a level below 4, the save carries no lap type
+    /// and no flag (the older server refuses them). The form disables a save that needs them
+    /// (`ServerLevelGate.editTimesEnabled`), so this only drops fields a rotation gives back.
     public func updateEntryTiming(entryId: UUID, _ edit: TimingDraft.Edit, expectedRevision: Int) async
         -> Outcome<Entry>
     {
-        let body = EntryUpdateDTO(timing: TimingEditDTO(edit), expectedRevision: expectedRevision)
+        let level: Int?
+        do {
+            level = try await store.writer.read { db in
+                try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1")
+            }
+        } catch {
+            return .failed(String(describing: error))
+        }
+        let body = EntryUpdateDTO(
+            timing: TimingEditDTO(edit, level4: ServerLevelGate.supports(level, level: 4)),
+            expectedRevision: expectedRevision)
         return await send(
             { try await client.updateEntry(id: entryId, body, options: options).outcome },
             apply: { db, entry in _ = try ServerLayer.upsert(db, entry: entry) })

@@ -233,7 +233,9 @@ public enum RunOverlay {
         return RunEvent(
             id: item.id.lowercased(), type: type, at: at, seg: payload.event.seg, step: payload.event.step,
             pauseId: payload.event.pauseId?.lowercased(), target: payload.event.target?.lowercased(),
-            to: payload.event.to.flatMap(RunInstant.parse))
+            to: payload.event.to.flatMap(RunInstant.parse), lapType: payload.event.lapType,
+            label: payload.event.label, kind: payload.event.kind, excluded: payload.event.excluded,
+            gap: payload.event.gap.flatMap(RunReopenGap.init(rawValue:)))
     }
 
     /// The fold says `stopped`; the server decides `finishing` (§3.5), and a finishing run's

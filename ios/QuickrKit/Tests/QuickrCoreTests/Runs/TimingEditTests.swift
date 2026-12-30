@@ -337,12 +337,77 @@ import Testing
         #expect(rebuilt.terminalId == "s1")
         #expect(rebuilt.edited)
 
-        // Removing the middle lap renumbers and flips the later lap's type.
+        // Removing the middle lap: the laps it keeps keep their types (run-epic.md §1.2).
         d.segments.remove(at: 1)
         let merged = d.check(timer: Self.tiktok, now: Self.now)
-        #expect(merged.segments.map(\.label) == ["Run 1", "Rest 1"])
+        #expect(merged.segments.map(\.label) == ["Run 1", "Run 2"])
         let mergedTiming = try #require(merged.edit).timing(timer: Self.tiktok, terminalId: nil)
-        #expect(mergedTiming.segments.map(\.lapType) == ["run", "rest"])
+        #expect(mergedTiming.segments.map(\.lapType) == ["run", "run"])
+    }
+
+    // MARK: The round trip (run-epic.md §1.2, §1.4)
+
+    static let smoke = TopicTimer(
+        steps: [],
+        laps: ["inhale", "hold", "exhale", "rest"].map { TopicTimer.LapType(key: $0, label: $0.capitalized) })
+
+    /// Inhale 1, Rest 1 (named: the stages between were skipped), Inhale 2 flagged bad data; a
+    /// mark at 0:30 and one at 2:20.
+    static let named: Timing = {
+        func lap(_ type: String, _ label: String, _ from: String, _ to: String, excluded: Bool = false) -> RunSegment {
+            var s = seg(.lap, nil, label, from, to, paused: 0)
+            s.lapType = type
+            s.excluded = excluded
+            return s
+        }
+        return Timing(
+            startedAt: ms("07:00:00.000"), endedAt: ms("07:02:30.000"), activeMs: 150_000, pausedMs: 0, complete: true,
+            edited: false,
+            segments: [
+                lap("inhale", "Inhale 1", "07:00:00.000", "07:01:00.000"),
+                lap("rest", "Rest 1", "07:01:00.000", "07:01:30.000"),
+                lap("inhale", "Inhale 2", "07:01:30.000", "07:02:30.000", excluded: true),
+            ],
+            skipped: [], pauses: [], terminalId: "s1",
+            marks: [RunMark(id: "m1", at: ms("07:00:30.000")), RunMark(id: "m2", at: ms("07:02:20.000"))])
+    }()
+
+    @Test func testEditKeepsLapTypesAndExcluded() throws {
+        var d = Self.draft(Self.named)
+        // Move the first boundary; nothing else is touched.
+        d.segments[0].endedAt = Self.at("07:00:50")
+        let r = d.check(timer: Self.smoke, now: Self.now)
+        #expect(r.errors.isEmpty)
+        #expect(r.segments.map(\.label) == ["Inhale 1", "Rest 1", "Inhale 2"])
+        let edit = try #require(r.edit)
+        #expect(edit.segments.map(\.lapType) == ["inhale", "rest", "inhale"])
+        #expect(edit.segments.map(\.excluded) == [false, false, true])
+        #expect(edit.needsLevel4)
+        let rebuilt = edit.timing(timer: Self.smoke, terminalId: "s1")
+        #expect(rebuilt.segments.map(\.label) == ["Inhale 1", "Rest 1", "Inhale 2"])
+        #expect(rebuilt.segments.map(\.lapType) == ["inhale", "rest", "inhale"])
+        #expect(rebuilt.segments.map(\.excluded) == [false, false, true])
+        #expect(rebuilt.marks.map(\.id) == ["m1", "m2"])
+        #expect(!rebuilt.autoEnded)
+    }
+
+    @Test func testEditKeepsFieldsOfSegmentsItDoesNotTouch() throws {
+        var d = Self.draft(Self.named)
+        // Remove the named Rest, add a lap at the end, and end the run before the second mark.
+        d.segments.remove(at: 1)
+        d.segments[1].endedAt = Self.at("07:02:10")
+        d.addSegment(steps: [])
+        let edit = try #require(d.check(timer: Self.smoke, now: Self.now).edit)
+        #expect(edit.segments.map(\.lapType) == ["inhale", "inhale", nil], "an added segment names nothing")
+        #expect(edit.segments.map(\.excluded) == [false, true, false])
+        let rebuilt = edit.timing(timer: Self.smoke, terminalId: nil)
+        #expect(rebuilt.segments.map(\.label) == ["Inhale 1", "Inhale 2", "Hold 1"], "the added lap rotates on")
+        #expect(rebuilt.marks.map(\.id) == ["m1"], "a mark outside the new range is dropped")
+        // A lap turned into a step loses its type; a plain run needs no level-4 field.
+        var plain = Self.draft()
+        #expect(try #require(plain.check(steps: Self.steps, now: Self.now).edit).needsLevel4 == false)
+        plain.setSegmentStep(1, "coffee")
+        #expect(plain.segments[1].lapType == nil)
     }
 
     @Test func untypedTimersStillReadLapN() throws {

@@ -65,6 +65,12 @@ extension RunOverlay {
     /// makes of a reopen with no taps after it, built without the events: for the overlay (no
     /// step list) and for a reopen from an entry (no events at all, §5.3). The approved §5.3
     /// reading (t2-m1-lead, F1-OUTBOX): the run doesn't jump when the ack lands.
+    ///
+    /// Carry on (`reopen.gap == .active`, run-epic.md §1.6): no gap pause, the time since the stop
+    /// is the open segment's own. Either way the reopened run has no automatic end any more
+    /// (`autoEnded` false), so the flag the automatic stop gave its last segment goes with it, and
+    /// `lastActivityAt` is the reopen's instant. Lap types are walked with each lap's own type as
+    /// its name (`RunFold.LapWalk`), so a named lap keeps its type.
     static func reopenState(
         _ state: RunState, reopen: RunEvent, steps: [TopicTimer.Step]?, laps: [TopicTimer.LapType]?
     ) -> RunState {
@@ -77,16 +83,23 @@ extension RunOverlay {
         s.endedAt = nil
         s.open = RunOpenSegment(
             index: segments.count, kind: last.kind, step: last.step, label: last.label, startedAt: last.startedAt,
-            lapType: last.lapType, excluded: last.excluded, eventId: last.eventId, openedBy: last.openedBy)
+            lapType: last.lapType, excluded: state.autoEnded ? false : last.excluded, eventId: last.eventId,
+            openedBy: last.openedBy)
         s.nextStep = steps?.first { !done.contains($0.key) }?.key
         s.pausedSince = nil
         s.segments = segments
-        s.pauses = state.pauses + [RunPause(start: endedAt, end: reopen.at, id: state.terminalId)]
-        s.lastActivityAt = s.pauses.map(\.end).reduce(last.startedAt, max)  // as the fold's (run-epic.md §1.6)
+        if reopen.gap != .active {
+            s.pauses = state.pauses + [RunPause(start: endedAt, end: reopen.at, id: state.terminalId)]
+        }
+        // As the fold's (run-epic.md §1.6): the reopen is the latest activity.
+        s.lastActivityAt = max(s.pauses.map(\.end).reduce(last.startedAt, max), reopen.at)
+        s.autoEnded = false
         s.effects[reopen.id.lowercased()] = .applied
         s.terminalId = nil
         if let laps, !laps.isEmpty {
-            s.nextLapType = RunFold.lapTyping(lapCount + (last.kind == .lap ? 1 : 0) + 1, laps).lapType
+            var walk = RunFold.LapWalk(laps)
+            for segment in state.segments where segment.kind == .lap { _ = walk.take(segment.lapType) }
+            s.nextLapType = walk.nextKey()
         } else {
             s.nextLapType = nil
         }
@@ -131,7 +144,7 @@ extension RunOverlay {
         let closed = RunState(
             status: .stopped, startedAt: timing.startedAt, endedAt: timing.endedAt, open: nil, nextStep: nil,
             pausedSince: nil, segments: timing.segments, skipped: timing.skipped, pauses: timing.pauses, effects: [:],
-            terminalId: timing.terminalId?.lowercased())
+            terminalId: timing.terminalId?.lowercased(), marks: timing.marks, autoEnded: timing.autoEnded)
         let discard = mine[(at + 1)...].first { $0.1.type == .discard }
         var state = reopenState(closed, reopen: reopen, steps: info.steps, laps: info.timer?.laps)
         if let discard {
@@ -230,8 +243,9 @@ extension RunOverlay {
 
     /// `timing` with the pause or lap boundary `target` removed (timers2.md §3.4, §6.5): a removed
     /// pause's time becomes active; a removed lap boundary joins its segment to the one before,
-    /// and later laps renumber (and so may change type, §3.2). Without the lap types (`laps` nil),
-    /// typed laps keep their labels. A target that isn't in the timing changes nothing (the server
+    /// and later laps are relabelled, each keeping its own type as the one it names (run-epic.md
+    /// §1.2, `RunFold.LapWalk`: a timing doesn't say which laps were named, so none is re-rotated).
+    /// Without the lap types (`laps` nil), typed laps keep their labels. A target that isn't in the timing changes nothing (the server
     /// answers `no_target`).
     static func removing(_ target: String, from timing: Timing, laps: [TopicTimer.LapType]?) -> Timing {
         var result = timing
@@ -266,12 +280,11 @@ extension RunOverlay {
             result.segments = joined
             return result
         }
-        var n = 0
+        var walk = RunFold.LapWalk(laps ?? [])
         result.segments = joined.map { segment in
             guard segment.kind == .lap else { return segment }
-            n += 1
             var segment = segment
-            (segment.lapType, segment.label) = RunFold.lapTyping(n, laps ?? [])
+            (segment.lapType, segment.label) = walk.take(segment.lapType)
             return segment
         }
         return result
@@ -281,7 +294,8 @@ extension RunOverlay {
 
     /// Whether the entry's run is offered "Resume run" on tiles, toasts and the run screen
     /// (timers2.md glossary, OQ-1, A15): `RunPresentation.resumable` (an unedited timed entry
-    /// within 15 minutes of its stop), the entry is the topic's latest stop (no later timed entry,
+    /// within 15 minutes of its stop, or, after an automatic end, within seven days of its start:
+    /// "Carry on", run-epic.md §1.6, D27), the entry is the topic's latest stop (no later timed entry,
     /// and no later stop of a run still here: a finishing run has no entry yet), and the topic
     /// has no locally open run (a reopen would be refused with 409 `conflict`), the entry's own
     /// run included (already reopened here).

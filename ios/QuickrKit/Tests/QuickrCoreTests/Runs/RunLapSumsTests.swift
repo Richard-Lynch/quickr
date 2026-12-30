@@ -59,6 +59,24 @@ import Testing
         #expect(RunPresentation.lapSums(state, timer: nil, now: 20_000).map(\.key) == ["exhale"])
     }
 
+    /// run-epic.md §1.4: a lap flagged bad data is left out of its type's sum (and so of the
+    /// target's progress); its type keeps its row.
+    @Test func testExcludedLapIsLeftOut() {
+        var stuck = Self.lap("inhale", from: 20_000, to: 320_000)
+        stuck.excluded = true
+        var state = Self.state(
+            [Self.lap("inhale", from: 0, to: 20_000), stuck, Self.lap("hold", from: 320_000, to: 325_000)],
+            open: "inhale", openAt: 325_000)
+        var sums = RunPresentation.lapSums(state, timer: Self.timer, now: 330_000)
+        #expect(sums.map(\.ms) == [25_000, 5_000, 0])
+        #expect(sums.map(\.laps) == [2, 1, 0])
+        // The open lap flagged: out of the sum, still the current type.
+        state.open?.excluded = true
+        sums = RunPresentation.lapSums(state, timer: Self.timer, now: 330_000)
+        #expect(sums.map(\.ms) == [20_000, 5_000, 0])
+        #expect(sums.map(\.isCurrent) == [true, false, false])
+    }
+
     @Test func nothingForARunWithNoLapTypes() {
         let state = Self.state([Self.lap(nil, from: 0, to: 10_000)], open: nil, openAt: 10_000)
         #expect(RunPresentation.lapSums(state, timer: TopicTimer(steps: []), now: 20_000).isEmpty)

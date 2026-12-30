@@ -72,9 +72,10 @@ import Testing
         let lap1 = try #require(open.target(for: .segmentStart(1)))
         #expect((lap1.target, lap1.at, lap1.lo, lap1.hi) == (Self.id(1), Self.s(60), Self.s(0), Self.s(90)))
         #expect(lap1.range(now: Self.s(100)) == (Self.s(0) + 1)...(Self.s(90) - 1))
-        #expect(lap1.accepts(Self.s(0) + 1, stampedAt: Self.s(100)) && !lap1.accepts(Self.s(90), stampedAt: Self.s(100)))
+        #expect(lap1.accepts(Self.s(0) + 1, stampedAt: Self.s(100)))
+        #expect(!lap1.accepts(Self.s(90), stampedAt: Self.s(100)))
         let lap2 = try #require(open.target(for: .segmentStart(2)))
-        #expect(lap2.hi == nil)
+        #expect(lap2.hi == Self.t0 + RunFold.maxRunMs + 1, "only the 7-day limit, and now")
         #expect(lap2.range(now: Self.s(100)) == (Self.s(60) + 1)...Self.s(100), "capped by the move's own at")
         #expect(!lap2.accepts(Self.s(101), stampedAt: Self.s(100)))
         #expect(lap2.range(now: Self.s(60)) == nil, "empty")
@@ -140,7 +141,8 @@ import Testing
         #expect((end.target, end.lo, end.hi) == (Self.id(2), Self.s(30), Self.s(70)))
         let start = try #require(targets.target(for: .pauseStart(1)))
         #expect((start.target, start.lo, start.hi) == (Self.id(3), Self.s(40), Self.s(80)))
-        #expect(try Self.targets([Self.e(1, .pause, 30)]).target(for: .pauseStart(0))?.hi == nil, "open pause")
+        let open = try Self.targets([Self.e(1, .pause, 30)]).target(for: .pauseStart(0))
+        #expect(open?.hi == Self.t0 + RunFold.maxRunMs + 1, "open pause")
     }
 
     @Test("the opener of the open segment: the run for segment 0, the lap after; nil once stopped")

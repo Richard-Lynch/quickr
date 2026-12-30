@@ -95,6 +95,39 @@ import Testing
         }
     }
 
+    /// run-epic.md §1.9: a level-3 server's response has no `excluded`, `marks`, `auto_ended` or
+    /// `last_activity_at`; they read as false, none, false and nil. The same fixtures as the
+    /// level-4 server sends them carry the real values.
+    @Test func testMissingExcludedAndMarksDecodeAsDefaults() throws {
+        func level3(_ name: String) throws -> Data {
+            let root = try JSONSerialization.jsonObject(with: try #require(try Fixtures.api(name).body))
+            return try JSONSerialization.data(withJSONObject: FixtureCoverageTests.asLevel3(root))
+        }
+        let marked = try Self.result("recordRunEvent.mark")
+        #expect(!marked.run.state.marks.isEmpty)
+        let old = try Self.decode(RunEventResultDTO.self, try level3("recordRunEvent.mark"))
+        #expect(old.run.state.marks.isEmpty)
+        #expect(old.run.state.lastActivityAt == nil)
+        #expect(old.run.state.segments.allSatisfy { !$0.excluded })
+        #expect(old.run.state.open.map { !$0.excluded && $0.eventId == nil && $0.openedBy == nil } ?? true)
+        #expect(old.run.events.allSatisfy { $0.event.lapType == nil && $0.event.kind == nil && $0.event.auto == nil })
+
+        let flagged = try Self.result("recordRunEvent.exclude")
+        let excluded = flagged.run.state.segments.map(\.excluded) + [flagged.run.state.open?.excluded ?? false]
+        #expect(excluded.contains(true))
+
+        let ended = try Self.decode(EntryDTO.self, try #require(try Fixtures.api("getEntry.auto_ended").body))
+        #expect(ended.timing?.autoEnded == true)
+        #expect(ended.timing?.segments.last?.excluded == true, "the stuck lap is bad data while the stop stands")
+        let entry = try Self.decode(EntryDTO.self, try level3("getEntry.auto_ended"))
+        #expect(entry.excluded == false)
+        #expect(entry.timing?.autoEnded == false)
+        #expect(entry.timing?.marks.isEmpty == true)
+        #expect(entry.timing?.segments.allSatisfy { !$0.excluded } == true)
+        let run = try Self.decode(RunDTO.self, try #require(try Fixtures.api("getRun.stop_auto").body))
+        #expect(run.state.autoEnded, "derived from the terminal stop's `auto`")
+    }
+
     @Test func effectsMapAppliedAndVoid() throws {
         let merged = try Self.result("recordRunEvent.merged")
         #expect(merged.effect == .void(.merged))

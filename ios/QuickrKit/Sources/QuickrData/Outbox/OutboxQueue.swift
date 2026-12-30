@@ -154,6 +154,8 @@ enum OutboxQueue {
         let merged: OutboxPayload
         switch try target.payload() {
         case .entryCreate(let topic, var body):
+            // A create has no `excluded` (run-epic.md §1.4): the flag goes as its own update.
+            if patch.excluded != nil { return nil }
             for (key, value) in patch.answers ?? [:] {
                 if let value { body.answers[key] = .some(value) } else { body.answers.removeValue(forKey: key) }
             }
@@ -173,6 +175,7 @@ enum OutboxQueue {
             earlier.notes = patch.notes ?? earlier.notes
             earlier.source = patch.source ?? earlier.source
             earlier.meta = patch.meta ?? earlier.meta
+            earlier.excluded = patch.excluded ?? earlier.excluded
             merged = .entryUpdate(entryId: entryId, topicId: topicId, patch: earlier)
         default:
             return nil

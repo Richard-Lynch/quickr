@@ -392,8 +392,6 @@ public enum RunFold {
         var roles: [(stop: RunEvent, reopen: RunEvent)] = []
         /// Applied pairs whose reopen has `gap: "active"` (run-epic.md §1.6): no gap pause, no wall.
         var active: [(stop: RunEvent, reopen: RunEvent)] = []
-        /// The applied reopens, in arrival order (of `roles` and `active` together).
-        var applied: [RunEvent] = []
         /// Marks in arrival order, judged after pass 3 (run-epic.md §1.3).
         var marks: [RunEvent] = []
         /// Excludes whose target was seen first, in arrival order (run-epic.md §1.4).
@@ -470,7 +468,6 @@ public enum RunFold {
             openReopen = nil
             effects[reopen.id.lowercased()] = .void(.reverted)
             terminal = stop
-            applied.removeAll { $0.id == reopen.id }
             if let i = active.firstIndex(where: { $0.stop.id == stop.id && $0.reopen.id == reopen.id }) {
                 active.remove(at: i)
                 return nil  // no gap pause to restore
@@ -495,14 +492,14 @@ public enum RunFold {
             // run-epic.md §1.6: with gap "active" the pair is no gap pause and no wall, so the time
             // between the stop and the reopen is the open segment's own.
             if e.gap == .active { active.append((t, e)) } else { roles.append((t, e)) }
-            applied.append(e)
             self.terminal = nil
             return nil
         }
 
-        /// The `at` of the last applied reopen in arrival order (run-epic.md §1.6,
-        /// `lastActivityAt`); a reverted one doesn't count.
-        var lastReopenAt: Int? { applied.last?.at }
+        /// The `at` of the last applied reopen, by arrival (run-epic.md §1.6, `lastActivityAt`):
+        /// the one the run is open by. A later stop ends it and a discard reverts it, so an
+        /// earlier reopen never counts again, whatever its `at`.
+        var lastReopenAt: Int? { openReopen?.reopen.at }
 
         /// run-epic.md §1.4, pass 1: the target must have arrived before it and be a start, a next
         /// or a lap; else `no_target`, for good. An eligible one is judged after pass 3. An exclude
@@ -741,7 +738,7 @@ public enum RunFold {
                 nextLapType = walk.nextKey()  // the lap an unnamed `lap` tap would open now
                 // The latest of the open segment's start, the last closed pause's end and the last
                 // applied reopen (by arrival), run-epic.md §1.6.
-                lastActivityAt = max(openStart, pauses.last?.end ?? openStart, arrival.lastReopenAt ?? openStart)
+                lastActivityAt = (pauses.map(\.end) + [arrival.lastReopenAt].compactMap { $0 }).reduce(openStart, max)
             }
             return RunState(
                 status: status, startedAt: startedAt, endedAt: status == .stopped ? stoppedAt : nil, open: open,

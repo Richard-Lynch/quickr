@@ -26,7 +26,9 @@ extension RunPresentation {
     /// One sum per lap type of `timer`, in its order, zero for a type with no lap yet; then any
     /// type the run has that the timer doesn't (an older version's), by first appearance, under
     /// its key. Empty when the timer has no lap types and the run no typed lap. Untyped laps and
-    /// steps aren't counted. `now` is on the run clock, as for `segmentMs`.
+    /// steps aren't counted, and neither is a lap flagged bad data (`excluded`, run-epic.md §1.4:
+    /// out of the sums and the target; its type still gets a row). `now` is on the run clock, as
+    /// for `segmentMs`.
     public static func lapSums(_ state: RunState, timer: TopicTimer?, now: Int) -> [RunLapSum] {
         var sums = (timer?.laps ?? []).map {
             RunLapSum(key: $0.key, label: $0.label, ms: 0, laps: 0, isCurrent: false)
@@ -43,11 +45,16 @@ extension RunPresentation {
             sums[index].laps += 1
             if current { sums[index].isCurrent = true }
         }
-        for segment in state.segments where segment.kind == .lap {
+        for segment in state.segments where segment.kind == .lap && !segment.excluded {
             if let key = segment.lapType, !key.isEmpty { add(key, ms: segment.activeMs, current: false) }
         }
         if let open = state.open, open.kind == .lap, let key = open.lapType, !key.isEmpty {
-            add(key, ms: segmentMs(state, now: now), current: true)
+            if open.excluded {
+                // Left out of the sum, but still the current type.
+                if let index = sums.firstIndex(where: { $0.key == key }) { sums[index].isCurrent = true }
+            } else {
+                add(key, ms: segmentMs(state, now: now), current: true)
+            }
         }
         return sums
     }

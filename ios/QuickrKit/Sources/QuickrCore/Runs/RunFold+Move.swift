@@ -32,8 +32,9 @@ public struct RunMoveTarget: Sendable, Hashable {
     /// The boundary's current instant (after the moves already folded), epoch ms.
     public var at: Int
     /// The window, exclusive at both ends (`lo < to < hi`): the neighbours, the gaps' walls, the
-    /// run's start and its end. `hi` is nil when unbounded (the open run's latest boundary or edge):
-    /// the move's own `at` ("now") bounds it then.
+    /// run's start and its end, and 7 days after the start event (so an open run's latest boundary
+    /// or edge is bounded there, and by the move's own `at`, "now"). `hi` is nil only when
+    /// unbounded: an open run's start with nothing after it, an open run's mark.
     public var lo: Int
     public var hi: Int?
 
@@ -161,6 +162,11 @@ extension RunFold {
         /// The open interval `(lo, hi)` a move of this boundary or edge must land in (`Int.max`:
         /// unbounded above).
         func window(_ mark: Mark) -> (lo: Int, hi: Int) {
+            let (lo, hi) = unbounded(mark)
+            return (lo, min(hi, originalStart + RunFold.maxRunMs + 1))
+        }
+
+        private func unbounded(_ mark: Mark) -> (lo: Int, hi: Int) {
             let end = bEnd ?? Int.max
             switch mark {
             case .boundary(let k):
@@ -200,6 +206,8 @@ extension RunFold {
             // A stale or void tap, a resume that ended nothing, a gap's edge.
             guard let mark = movable[target], let to = m.to else { return .void(.noTarget) }
             let (lo, hi) = window(mark)
+            // Nothing happens later than 7 days after the start event, moved or tapped (§5
+            // `too_long`, run-epic.md §1.6): `window` holds that bound too.
             guard lo < to, to < hi, to <= m.at else { return .void(.outOfRange) }
             switch mark {
             case .boundary(let k): b[k] = to
@@ -293,7 +301,7 @@ extension RunFold {
                     edge = .pauseEnd(k)
                     at = edges[k].end ?? Int.max
                 }
-                return RunMoveTarget(target: id, edge: edge, at: at, lo: lo, hi: hi == Int.max ? nil : hi)
+                return RunMoveTarget(target: id, edge: edge, at: at, lo: lo, hi: hi)
             }
         }
     }

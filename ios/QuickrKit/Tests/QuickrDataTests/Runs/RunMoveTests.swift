@@ -72,9 +72,10 @@ import Testing
         #expect((first.lo, first.hi) == (ms(0), ms(90)))
         let open = try #require(targets.target(for: .segmentStart(2)))
         #expect(open.target == lap2)
-        #expect((open.lo, open.hi) == (ms(60), nil), "the open lap's start: bounded by now only")
+        #expect((open.lo, open.hi) == (ms(60), ms(0) + RunFold.maxRunMs + 1), "the open lap's start: now, and 7 days")
         #expect(open.range(now: run.backdateNow(serverNow: ms(100))) == (ms(60) + 1)...ms(100))
-        #expect(targets.target(id: runId) == nil, "the run's start is never a target")
+        #expect(targets.target(id: runId)?.edge == .runStart, "fold v6: the run's start is a target (run-epic §1.5)")
+        #expect(targets.target(for: .runEnd) == nil, "an open run has no stop to move")
 
         let item = try Self.appended(try await h.runs().move(runId: runId, target: lap1, to: ms(50)))
         let payload = try h.payload(item)
@@ -105,8 +106,13 @@ import Testing
         #expect(late?.range == (ms(0) + 1)...(ms(90) - 1))
         let early = await Self.refusal { try await writes.move(runId: runId, target: lap1, to: ms(0)) }
         #expect(early?.reason == .outOfRange, "strict: not onto the run's start")
-        let start = await Self.refusal { try await writes.move(runId: runId, target: runId, to: ms(10)) }
-        #expect(start?.reason == .noTarget)
+        // Fold v6 (run-epic.md §1.5): the start can move, but not onto or past the first boundary.
+        let start = await Self.refusal { try await writes.move(runId: runId, target: runId, to: ms(60)) }
+        #expect(start?.reason == .outOfRange)
+        let stranger = await Self.refusal {
+            try await writes.move(runId: runId, target: UUID().wireString, to: ms(10))
+        }
+        #expect(stranger?.reason == .noTarget)
         #expect(try h.runItems.isEmpty)
     }
 
@@ -122,7 +128,7 @@ import Testing
         var run = try #require(try h.localRun(runId))
         let start = try #require(run.moveTargets().target(for: .pauseStart(0)))
         #expect(start.target == pause)
-        #expect((start.lo, start.hi) == (ms(0), nil))
+        #expect((start.lo, start.hi) == (ms(0), ms(0) + RunFold.maxRunMs + 1))
         _ = try Self.appended(try await writes.move(runId: runId, target: pause, to: ms(20)))
         run = try #require(try h.localRun(runId))
         #expect(run.state.pausedSince == ms(20), "the clocks follow at once")
@@ -156,6 +162,57 @@ import Testing
         let server = try #require(h.server.run(runId))
         #expect(server.state.effects[move.id.lowercased()] == .applied)
         #expect(server.state.segments.map(\.endedAt) == [ms(50)])
+    }
+
+    @Test("run-epic §1.5, §1.3 · a move takes the run's start, its terminal stop and a mark, live and from an entry")
+    func moveAcceptsStartStopAndMark() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let writes = h.runs()
+        let runId = try await h.start(writes)
+        h.wall.advance(by: 60)
+        let lap = try Self.appended(try await writes.lap(runId: runId)).id.lowercased()
+        h.wall.advance(by: 10)
+        let mark = try Self.appended(try await writes.mark(runId: runId)).id.lowercased()
+        h.wall.advance(by: 20)
+
+        // Live: the start (its target is the run) and a mark; a lap boundary is still level 3.
+        let live = try #require(try h.localRun(runId)).moveTargets()
+        #expect(live.target(id: runId)?.edge == .runStart)
+        #expect(live.target(id: mark)?.edge == .mark(mark))
+        let start = try Self.appended(try await writes.move(runId: runId, target: runId, to: ms(-30)))
+        #expect(try start.needsLevel == 4)
+        let moved = try Self.appended(try await writes.move(runId: runId, target: mark, to: ms(65)))
+        #expect(try moved.needsLevel == 4)
+        #expect(try Self.appended(try await writes.move(runId: runId, target: lap, to: ms(50))).needsLevel == 3)
+        var run = try #require(try h.localRun(runId))
+        #expect(run.state.startedAt == ms(-30))
+        #expect(run.state.marks.map(\.at) == [ms(65)])
+
+        // Stopped, still in the view: the terminal stop.
+        let stop = try Self.appended(try await writes.stop(runId: runId)).id.lowercased()
+        h.wall.advance(by: 10)
+        run = try #require(try h.localRun(runId))
+        #expect(run.moveTargets().target(id: stop)?.edge == .runEnd)
+        let end = try Self.appended(try await writes.move(runId: runId, target: stop, to: ms(85)))
+        #expect(try end.needsLevel == 4)
+        #expect(try h.localRun(runId)?.state.endedAt == ms(85))
+
+        // From the entry, once the run is acked and gone from the view: the same three.
+        _ = try await h.outbox().flushNow()
+        #expect(try h.localRun(runId) == nil)
+        let entryId = try #require(UUID(uuidString: runId))
+        _ = await Self.loader(h).run(id: entryId, topicId: h.topic.id)
+        h.wall.advance(by: 10)
+        for (target, to) in [(runId, ms(-40)), (mark, ms(70)), (stop, ms(88))] {
+            let item = try Self.appended(try await writes.move(runId: runId, target: target, to: to))
+            #expect(try item.needsLevel == 4)
+            #expect(try h.payload(item).runId == runId)
+        }
+        let timing = try #require(try h.view(entryId)?.entry.timing)
+        #expect(timing.startedAt == ms(-40))
+        #expect(timing.endedAt == ms(88))
+        #expect(timing.marks.map(\.at) == [ms(70)])
     }
 
     @Test("B3 · a move waits for a pending reopen of its run")
@@ -274,7 +331,10 @@ import Testing
         let (runId, entry) = try await RunLocalViewTests.stoppedAndSynced(h, laps: [60], stop: 90)
         let lap = try #require(entry.timing?.segments[1].eventId)
         _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
-        #expect(try await h.store.entryMoveAvailability(entryId: runId).targets.count == 1)
+        // The lap's boundary, and fold v6's start and stop (run-epic.md §1.5).
+        #expect(
+            try await h.store.entryMoveAvailability(entryId: runId).targets.map(\.edge).sorted { "\($0)" < "\($1)" }
+                == [.runEnd, .runStart, .segmentStart(1)])
         // Another device moves the lap; this device pulls the entry.
         #expect(h.server.recordElsewhere(runId, .move, at: ms(200), target: lap, to: ms(70)) == 200)
         let moved = try #require(h.server.run(runId)?.entry)
@@ -330,13 +390,15 @@ import Testing
         let oldBody = try WireCoding.encoder().encode(RunDTO(old.domain))
         _ = try Self.appended(try await h.runs().move(runId: runId, target: lap, to: ms(50)))
         _ = try await h.outbox().flushNow()
-        #expect(try await h.store.entryMoveAvailability(entryId: runId).targets.first?.at == ms(50))
+        #expect(
+            try await h.store.entryMoveAvailability(entryId: runId).targets.target(for: .segmentStart(1))?.at == ms(50))
         // A fetch that started before the ack answers the old revision.
         h.server.inject(
             where: { $0.method == .get && $0.url.path().contains("/runs/") },
             .respond(header(HTTPResponse(status: 200, headers: ["Content-Type": "application/json"], body: oldBody))))
         _ = await Self.loader(h).run(id: entry.id, topicId: h.topic.id)
-        #expect(try await h.store.entryMoveAvailability(entryId: runId).targets.first?.at == ms(50))
+        #expect(
+            try await h.store.entryMoveAvailability(entryId: runId).targets.target(for: .segmentStart(1))?.at == ms(50))
     }
 
     @Test("B3 · Codex r1: a move queued before a reopen from the entry shows in the resuming run")

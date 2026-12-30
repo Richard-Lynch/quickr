@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import QuickrCore
+import os
 
 /// The ordering scopes of outbox.md §7.1, built by walking the unresolved items in `seq` order.
 /// An `entry.*` item waits for every earlier item of its entity and every earlier `topic.*` item
@@ -18,9 +19,10 @@ import QuickrCore
 ///   can't overtake a retrying stop and be merged into the run still open on the server (§4.5). A
 ///   failed one doesn't hold it (the server merges if it must), nor does one of a run whose own
 ///   start failed (that run never existed on the server).
-/// - A `reopen`, `remove` or `move` waits for the earlier active item its `target` names
-///   (timers2.md §5.5, lap-move.md §3.5): a reopen for its stop, a remove for the pause or lap it
-///   removes, a move for the boundary it retimes (a move whose target arrives after it is
+/// - A `reopen`, `remove`, `move` or `exclude` waits for the earlier active item its `target` names
+///   (timers2.md §5.5, lap-move.md §3.5, run-epic.md §1.4): a reopen for its stop, a remove for the
+///   pause, lap or mark it removes, a move for the boundary it retimes, an exclude for the lap or
+///   start that opened its segment (a move or exclude whose target arrives after it is
 ///   `no_target` for good). A failed one holds nothing (the server answers `no_target`). Moves
 ///   are never coalesced: two moves of one boundary both go (Q4), and a move also waits for its
 ///   run's earlier active move, so they arrive in the order they were made (each is judged
@@ -63,7 +65,7 @@ struct OutboxScope {
         return result
     }
 
-    private func run(_ item: OutboxItem) -> String { aliases[item.entityId] ?? item.entityId }
+    func run(_ item: OutboxItem) -> String { aliases[item.entityId] ?? item.entityId }
 
     /// The earliest unresolved item in `item`'s scope seen so far, if any.
     func earliest(before item: OutboxItem) -> OutboxItem? {
@@ -82,7 +84,7 @@ struct OutboxScope {
                 blockers.append(activeStopOfRun[run])
             case .start:
                 blockers.append(activeEndsOfTopic[item.topicId]?.first { $0.run != run }?.item)
-            case .reopen, .remove, .move:
+            case .reopen, .remove, .move, .exclude:
                 blockers.append(payload?.event.target.flatMap { activeRunEvent[$0.lowercased()] })
                 if payload?.type == .reopen { blockers.append(activeFinishOfRun[run]) }
                 if payload?.type == .move { blockers.append(activeMoveOfRun[run]) }
@@ -110,6 +112,38 @@ struct OutboxScope {
         if type == .stop || type == .discard, startOfRun[run]?.state != .failed {
             activeEndsOfTopic[item.topicId, default: []].append((run, item))
         }
+    }
+}
+
+/// run-epic.md §1.9, "new client, old server": while the server reports a level below the one an
+/// item needs (`OutboxItem.needsLevel`), that item waits in the queue, and so does everything
+/// queued after it for the same run or entry. Walked in `seq` order; a failed item holds nothing.
+/// An unknown server level (before its first answer) holds nothing.
+struct ServerLevelHold {
+    private static let log = Logger(subsystem: "com.bahumia.quickr", category: "outbox")
+
+    let serverLevel: Int?
+    /// The runs and entries with a held item so far, by entity kind and id.
+    private var entities: Set<String> = []
+
+    init(serverLevel: Int?) { self.serverLevel = serverLevel }
+
+    /// Whether `item` waits for the server's update; `entity` is its run (aliases resolved) or
+    /// entity id. An item whose payload doesn't decode holds nothing: the send fails it.
+    mutating func holds(_ item: OutboxItem, entity: String) -> Bool {
+        guard let serverLevel, item.state != .failed else { return false }
+        let key = "\(item.entityKind.rawValue):\(entity)"
+        if entities.contains(key) { return true }
+        let needs: Int
+        do {
+            needs = try item.needsLevel
+        } catch {
+            Self.log.error("needsLevel of \(item.id, privacy: .public): \(String(describing: error), privacy: .public)")
+            return false
+        }
+        guard needs > serverLevel else { return false }
+        entities.insert(key)
+        return true
     }
 }
 
@@ -184,8 +218,14 @@ enum OutboxFlush {
         // everything queued before it (§8.3, §9.2), and Undo restores it unchanged.
         let held = Set(items.filter { $0.state == .held }.map(\.entityId))
         var scope = OutboxScope(aliases: try OutboxScope.aliases(db))
+        // run-epic.md §1.9: an item above the server's reported level isn't sent, and neither is
+        // anything queued after it for the same run or entry. Other runs and entries keep flowing.
+        var waiting = ServerLevelHold(serverLevel: state.serverApiLevel)
         for var item in items {
             defer { scope.add(item) }
+            if waiting.holds(item, entity: item.entityKind == .run ? scope.run(item) : item.entityId) {
+                continue
+            }
             guard item.state == .pending || item.state == .uncertain, !skipping.contains(item.id),
                 item.entityKind != .entry || !held.contains(item.entityId),
                 force || item.due.map({ now.hasPassed(deadline: $0) }) ?? true, scope.earliest(before: item) == nil

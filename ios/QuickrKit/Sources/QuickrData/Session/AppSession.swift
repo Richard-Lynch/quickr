@@ -503,6 +503,55 @@ public final class AppSession {
         return result
     }
 
+    /// A tap with the run epic's extras (a lap's type, a reopen's gap, a prepared id and stamp;
+    /// `RunWrites.tap`) and a flush.
+    @discardableResult
+    public func tapRun(_ type: RunTapType, runId: String, target: RunTapTarget = .current, extras: RunActions.TapExtras)
+        async throws -> OutboxEnqueueResult?
+    {
+        let result = try await runWrites().tap(
+            type, runId: runId, target: target, id: extras.id, stamp: extras.stamp, lapType: extras.lapType,
+            gap: extras.gap)
+        if result != nil { await scheduler?.requestFlush(reason: .enqueue) }
+        return result
+    }
+
+    /// A time marker (`RunWrites.mark`, run-epic.md §1.3) and a flush.
+    @discardableResult
+    public func markRun(runId: String, at: Int? = nil, label: String? = nil) async throws -> OutboxEnqueueResult? {
+        let result = try await runWrites().mark(runId: runId, at: at, label: label)
+        if result != nil { await scheduler?.requestFlush(reason: .enqueue) }
+        return result
+    }
+
+    /// A segment's bad-data flag (`RunWrites.exclude`, run-epic.md §1.4) and a flush.
+    @discardableResult
+    public func excludeRun(runId: String, target: String, excluded: Bool) async throws -> OutboxEnqueueResult? {
+        let result = try await runWrites().exclude(runId: runId, target: target, excluded: excluded)
+        if result != nil { await scheduler?.requestFlush(reason: .enqueue) }
+        return result
+    }
+
+    /// Starts a run at the topic's current version as stored (`RunWrites.startCurrent`, the hold
+    /// pad's press on an idle topic) and asks for a flush. Nil when the topic isn't in the store.
+    @discardableResult
+    public func startRun(topic: TopicRef) async throws -> RunStartResult? {
+        let result = try await runWrites().startCurrent(topic: topic)
+        if result?.started == true { await scheduler?.requestFlush(reason: .enqueue) }
+        return result
+    }
+
+    /// An entry's bad-data flag (run-epic.md §1.4): `EntryActions` over the bound store's entry
+    /// outbox, each write followed by a flush. Before a store is bound its writes fail
+    /// (`SessionError.noStore`, logged by `setExcluded`).
+    public func entryActions(origin: OutboxOrigin = .app) -> EntryActions {
+        guard let store, let outbox else { return EntryActions(write: { _, _ in throw SessionError.noStore }) }
+        let scheduler = scheduler
+        return EntryActions(
+            store: store, outbox: outbox, origin: origin,
+            flush: { await scheduler?.requestFlush(reason: .enqueue) })
+    }
+
     /// A backdated lap, next or pause (`RunWrites.backdate`, lap-move.md §2.3) and a flush.
     @discardableResult
     public func backdateRun(_ kind: RunBackdate.Kind, runId: String, at: Int) async throws -> OutboxEnqueueResult? {

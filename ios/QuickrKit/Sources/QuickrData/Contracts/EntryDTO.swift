@@ -203,10 +203,16 @@ public struct TimingEditDTO: Codable, Sendable, Hashable {
         public var kind: String
         @RequiredKey public var step: String?
         public var endedAt: String
+        /// run-epic.md §1.2, §1.4: the type a lap names and the segment's bad-data flag. Each is
+        /// sent only when set (a synthesised `encodeIfPresent`), so a save that carries neither is
+        /// the level-3 shape, which an older server takes (§1.9).
+        public var lapType: String?
+        public var excluded: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case kind, step
+            case kind, step, excluded
             case endedAt = "ended_at"
+            case lapType = "lap_type"
         }
     }
 
@@ -220,10 +226,14 @@ public struct TimingEditDTO: Codable, Sendable, Hashable {
         case startedAt = "started_at"
     }
 
-    public init(_ edit: TimingDraft.Edit) {
+    /// `level4` false (the server reports a level below 4, run-epic.md §1.9) sends no level-4
+    /// field; the form disables such a save when the edit needs one (`ServerLevelGate`).
+    public init(_ edit: TimingDraft.Edit, level4: Bool = true) {
         startedAt = RunInstant.format(edit.startedAt)
         segments = edit.segments.map {
-            Segment(kind: $0.kind.rawValue, step: $0.step, endedAt: RunInstant.format($0.endedAt))
+            Segment(
+                kind: $0.kind.rawValue, step: $0.step, endedAt: RunInstant.format($0.endedAt),
+                lapType: level4 ? $0.lapType : nil, excluded: level4 && $0.excluded ? true : nil)
         }
         skipped = edit.skipped
         pauses = edit.pauses.map { TimingPauseDTO(start: RunInstant.format($0.start), end: RunInstant.format($0.end)) }

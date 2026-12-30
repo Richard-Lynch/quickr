@@ -143,16 +143,31 @@ extension OutboxItem {
     /// The decoded payload.
     public func payload() throws -> OutboxPayload { try OutboxPayload.decode(kind: kind, json: payloadJSON) }
 
-    /// The API level the server must report before this item is sent (run-epic.md §1.9): 3 for a
-    /// `move` (lap-move.md §3.7), 1 otherwise. Skeleton: no item needs 4 yet, because none of the
-    /// level-4 shapes (a typed lap, a mark, an exclude, a reopen with `gap`, a move of the start,
-    /// the stop or a mark, an entry write with `excluded`) is written; stream 2 (ports) adds them
-    /// here and holds an item above the server's level in the flush.
-    /// Throws when the payload doesn't decode.
+    /// The API level the server must report before this item is sent (run-epic.md §1.9): 4 for a
+    /// `lap` with `lap_type`, a `mark`, an `exclude`, a `reopen` with `gap`, a `move` of the run's
+    /// start (its target is the run), of a stop or of a mark (`RunEventPayload.needsLevel`, set
+    /// when it was queued) and an entry update with `excluded`; 3 for any other `move`
+    /// (lap-move.md §3.7); 1 otherwise. The flush holds an item above the server's level
+    /// (`OutboxFlush.claimNext`). Throws when the payload doesn't decode.
     public var needsLevel: Int {
         get throws {
-            guard let event = try runEventPayload()?.event else { return 1 }
-            return event.type == RunEventType.move.rawValue ? 3 : 1
+            switch try payload() {
+            case .entryUpdate(_, _, let patch):
+                return patch.excluded == nil ? 1 : 4
+            case .runEvent(let payload):
+                let event = payload.event
+                let derived: Int
+                switch payload.type {
+                case .mark, .exclude: derived = 4
+                case .lap: derived = event.lapType == nil ? 1 : 4
+                case .reopen: derived = event.gap == nil ? 1 : 4
+                case .move: derived = event.target?.lowercased() == payload.runId ? 4 : 3
+                default: derived = 1
+                }
+                return max(derived, payload.needsLevel ?? 1)
+            case .entryCreate, .entryDelete, .topicArchive, .topicUnarchive:
+                return 1
+            }
         }
     }
 

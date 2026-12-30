@@ -17,12 +17,22 @@ public struct TimingDraft: Sendable, Hashable {
         /// The step's key; nil for a lap.
         public var step: String?
         public var endedAt: String
+        /// The lap type the loaded timing shows for this lap, and its bad-data flag (run-epic.md
+        /// §1.2, §1.4): carried into the save for every segment the edit keeps, so saving times
+        /// never renames a lap or clears a flag. A segment the edit adds has neither.
+        public var lapType: String?
+        public var excluded: Bool
 
-        public init(id: UUID = UUID(), kind: RunSegmentKind, step: String?, endedAt: String) {
+        public init(
+            id: UUID = UUID(), kind: RunSegmentKind, step: String?, endedAt: String, lapType: String? = nil,
+            excluded: Bool = false
+        ) {
             self.id = id
             self.kind = kind
             self.step = step
             self.endedAt = endedAt
+            self.lapType = lapType
+            self.excluded = excluded
         }
     }
 
@@ -59,6 +69,8 @@ public struct TimingDraft: Sendable, Hashable {
     public var pauses: [Pause]
     /// A field whose text still equals its original's sends the original's millisecond.
     public var originals: [Field: Original]
+    /// The loaded timing's marks (run-epic.md §1.3): the server keeps those inside the new range.
+    public var marks: [RunMark]
     public let clock: TimingEditClock
 
     /// The draft a stopped run's timing opens as (`draftFromTiming`).
@@ -73,8 +85,11 @@ public struct TimingDraft: Sendable, Hashable {
         startedAt = field(.startedAt, timing.startedAt)
         segments = timing.segments.map { s in
             let id = UUID()
-            return Segment(id: id, kind: s.kind, step: s.step, endedAt: field(.segmentEnd(id), s.endedAt))
+            return Segment(
+                id: id, kind: s.kind, step: s.step, endedAt: field(.segmentEnd(id), s.endedAt),
+                lapType: s.kind == .lap ? s.lapType : nil, excluded: s.excluded)
         }
+        marks = timing.marks
         pauses = timing.pauses.map { p in
             let id = UUID()
             return Pause(id: id, start: field(.pauseStart(id), p.start), end: field(.pauseEnd(id), p.end))
@@ -125,6 +140,7 @@ public struct TimingDraft: Sendable, Hashable {
     /// (`withSegmentStep`).
     public mutating func setSegmentStep(_ index: Int, _ step: String?) {
         guard segments.indices.contains(index) else { return }
+        if (step == nil) != (segments[index].kind == .lap) { segments[index].lapType = nil }  // another kind
         segments[index].kind = step == nil ? .lap : .step
         segments[index].step = step
         if let step { skipped.removeAll { $0 == step } }
@@ -156,11 +172,19 @@ public struct TimingDraft: Sendable, Hashable {
             public var kind: RunSegmentKind
             public var step: String?
             public var endedAt: Int
+            /// `TimingEditSegment.lap_type` and `.excluded` (run-epic.md §1.2, §1.4): the type this
+            /// lap names (nil: by rotation) and its bad-data flag.
+            public var lapType: String?
+            public var excluded: Bool
 
-            public init(kind: RunSegmentKind, step: String?, endedAt: Int) {
+            public init(
+                kind: RunSegmentKind, step: String?, endedAt: Int, lapType: String? = nil, excluded: Bool = false
+            ) {
                 self.kind = kind
                 self.step = step
                 self.endedAt = endedAt
+                self.lapType = lapType
+                self.excluded = excluded
             }
         }
 
@@ -169,13 +193,22 @@ public struct TimingDraft: Sendable, Hashable {
         /// In step order.
         public var skipped: [String]
         public var pauses: [RunPause]
+        /// The loaded timing's marks; the rebuild keeps those inside the new range. Not sent.
+        public var marks: [RunMark]
 
-        public init(startedAt: Int, segments: [Segment], skipped: [String], pauses: [RunPause]) {
+        public init(
+            startedAt: Int, segments: [Segment], skipped: [String], pauses: [RunPause], marks: [RunMark] = []
+        ) {
             self.startedAt = startedAt
             self.segments = segments
             self.skipped = skipped
             self.pauses = pauses
+            self.marks = marks
         }
+
+        /// The save needs a level-4 server (run-epic.md §1.9): a segment carries a lap type or a
+        /// flag, which a level-3 server refuses (422).
+        public var needsLevel4: Bool { segments.contains { $0.lapType != nil || $0.excluded } }
 
         /// v1 callers: a rebuild over `steps` and no lap types, without a terminal id.
         public func timing(steps: [TopicTimer.Step]) -> Timing {
@@ -183,12 +216,13 @@ public struct TimingDraft: Sendable, Hashable {
         }
 
         /// The `Timing` the server rebuilds from it (`edited_timing`, `make_timing`): labels from
-        /// the timer's steps, laps labelled by its lap types in order (timers2.md §3.2), each
-        /// segment's paused time its overlap with the pauses. An edit's timing carries no event
-        /// ids; it keeps `terminalId` (§3.3).
+        /// the timer's steps, laps typed and labelled by the walk of run-epic.md §1.2 (a lap's own
+        /// `lapType`, else by rotation), each segment's paused time its overlap with the pauses.
+        /// An edit's timing carries no event ids; it keeps `terminalId` (§3.3), each segment's
+        /// flag and the marks inside the new range; it is never `autoEnded` (an edit owns the times).
         public func timing(timer: TopicTimer, terminalId: String?) -> Timing {
             let labels = Dictionary(timer.steps.map { ($0.key, $0.label) }, uniquingKeysWith: { first, _ in first })
-            var laps = 0
+            var walk = RunFold.LapWalk(timer.laps)
             var from = startedAt
             var out: [RunSegment] = []
             let plain = pauses.map { RunPause(start: $0.start, end: $0.end) }
@@ -197,22 +231,23 @@ public struct TimingDraft: Sendable, Hashable {
                 if let step = segment.step {
                     typing = (nil, labels[step] ?? step)
                 } else {
-                    laps += 1
-                    typing = RunFold.lapTyping(laps, timer.laps)
+                    typing = walk.take(segment.lapType)
                 }
                 let paused = TimingDraft.overlap(from, segment.endedAt, plain)
                 out.append(
                     RunSegment(
                         kind: segment.kind, step: segment.step, label: typing.label, startedAt: from,
                         endedAt: segment.endedAt, activeMs: segment.endedAt - from - paused, pausedMs: paused,
-                        lapType: typing.lapType))
+                        lapType: typing.lapType, excluded: segment.excluded))
                 from = segment.endedAt
             }
             let paused = plain.reduce(0) { $0 + $1.end - $1.start }
+            let kept = marks.filter { startedAt <= $0.at && $0.at <= from }
+                .sorted { $0.at != $1.at ? $0.at < $1.at : codePointLess($0.id, $1.id) }
             return Timing(
                 startedAt: startedAt, endedAt: from, activeMs: from - startedAt - paused, pausedMs: paused,
                 complete: RunFold.isComplete(steps: timer.steps, segments: out, skipped: skipped), edited: true,
-                segments: out, skipped: skipped, pauses: plain, terminalId: terminalId)
+                segments: out, skipped: skipped, pauses: plain, terminalId: terminalId, marks: kept)
         }
     }
 
@@ -317,14 +352,13 @@ public struct TimingDraft: Sendable, Hashable {
         }
 
         // The live durations (shown while editing, valid or not).
-        var laps = 0
+        var walk = RunFold.LapWalk(timer.laps)
         var from = start
         var shown: [ShownSegment] = []
         for (i, segment) in segments.enumerated() {
             let label: String
             if segment.kind == .lap {
-                laps += 1
-                label = RunFold.lapTyping(laps, timer.laps).label
+                label = walk.take(segment.lapType).label
             } else {
                 label = segment.step.flatMap { labels[$0] ?? $0 } ?? "Step"
             }
@@ -349,10 +383,11 @@ public struct TimingDraft: Sendable, Hashable {
                 startedAt: start,
                 segments: segments.enumerated().map { i, segment in
                     Edit.Segment(
-                        kind: segment.kind, step: segment.kind == .step ? segment.step : nil, endedAt: ends[i] ?? 0)
+                        kind: segment.kind, step: segment.kind == .step ? segment.step : nil, endedAt: ends[i] ?? 0,
+                        lapType: segment.kind == .lap ? segment.lapType : nil, excluded: segment.excluded)
                 },
                 skipped: skipped.sorted { (order.firstIndex(of: $0) ?? 0) < (order.firstIndex(of: $1) ?? 0) },
-                pauses: pauseTimes)
+                pauses: pauseTimes, marks: marks)
         }
         return Checked(errors: errors, edit: edit, segments: shown, activeMs: active, pausedMs: paused)
     }

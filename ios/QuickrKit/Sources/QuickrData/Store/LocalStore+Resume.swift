@@ -17,24 +17,38 @@ public struct ResumableRun: Sendable, Hashable {
     public var endedAt: Int
     /// The run's active time, for "Resume · 1:44".
     public var totalMs: Int
+    /// The stop was automatic (`timing.autoEnded`, run-epic.md §1.6): the offer is "Carry on".
+    public var autoEnded: Bool
+    /// The last instant it is offered (epoch ms on the run clock, inclusive):
+    /// `RunPresentation.reopenWindowEnd`, 15 minutes after a stop the owner made, seven days after
+    /// the start of a run that ended automatically (R8, D27).
+    public var offeredUntil: Int
 
-    public init(runId: String, topicId: UUID, terminalId: UUID, endedAt: Int, totalMs: Int) {
+    /// `offeredUntil` nil: 15 minutes after `endedAt` (a stop the owner made).
+    public init(
+        runId: String, topicId: UUID, terminalId: UUID, endedAt: Int, totalMs: Int, autoEnded: Bool = false,
+        offeredUntil: Int? = nil
+    ) {
         self.runId = runId
         self.topicId = topicId
         self.terminalId = terminalId
         self.endedAt = endedAt
         self.totalMs = totalMs
+        self.autoEnded = autoEnded
+        self.offeredUntil = offeredUntil ?? endedAt + RunPresentation.reopenWindowMs
     }
 
+    /// The `gap` its reopen sends (`RunActions.reopen(runId:topicId:gap:)`): `.active` (Carry on)
+    /// after an automatic end, nil (the gap is a pause) otherwise.
+    public var gap: RunReopenGap? { autoEnded ? .active : nil }
+
     /// Whether it is still offered at `now` (epoch ms on the run clock, the store's server
-    /// offset): OQ-1's 15 minutes after the stop (`RunPresentation.reopenWindowMs`), inclusive.
-    public func isOffered(at now: Int) -> Bool { now - endedAt <= RunPresentation.reopenWindowMs }
+    /// offset): up to `offeredUntil`, inclusive.
+    public func isOffered(at now: Int) -> Bool { now <= offeredUntil }
 
     /// The device instant the window closes, given the store's server offset (`RunTicker.offsetMs`):
     /// a surface schedules its re-read there (a `TimelineView`), and again whenever the offset moves.
-    public func closes(offsetMs: Int) -> Date {
-        RunInstant.date(endedAt + RunPresentation.reopenWindowMs + 1 - offsetMs)
-    }
+    public func closes(offsetMs: Int) -> Date { RunInstant.date(offeredUntil + 1 - offsetMs) }
 
     /// The secondary `reopen(target: terminalId)` of §1.2 rows 2 and 13.
     public var action: RunAction { RunAction(kind: .reopen(target: terminalId), role: .secondary, enabled: true) }
@@ -42,7 +56,7 @@ public struct ResumableRun: Sendable, Hashable {
     /// The topic's latest stop when the store offers it Resume, the window aside: the timed entry
     /// with the latest `timing.endedAt` (then id, `RunOverlay.resumable`'s order, not
     /// `captured_at`'s), under `RunOverlay.resumable` (unedited, the topic's latest stop, no
-    /// locally open run: A15) read at the stop itself, so only the 15 minutes are left to
+    /// locally open run: A15) read at the stop itself, so only the window (`offeredUntil`) is left to
     /// `isOffered(at:)`, which the surface reads on its own clock. Nil without a terminal id (a
     /// pre-v2 timing: §8.2 shows no Resume).
     public static func latest(_ db: Database, topicId: UUID) throws -> ResumableRun? {
@@ -58,7 +72,8 @@ public struct ResumableRun: Sendable, Hashable {
         let runId = entry.id.wireString
         guard try RunOverlay.resumable(db, entryId: runId, now: RunInstant.date(timing.endedAt)) else { return nil }
         return ResumableRun(
-            runId: runId, topicId: topicId, terminalId: terminal, endedAt: timing.endedAt, totalMs: timing.activeMs)
+            runId: runId, topicId: topicId, terminalId: terminal, endedAt: timing.endedAt, totalMs: timing.activeMs,
+            autoEnded: timing.autoEnded, offeredUntil: RunPresentation.reopenWindowEnd(timing))
     }
 }
 

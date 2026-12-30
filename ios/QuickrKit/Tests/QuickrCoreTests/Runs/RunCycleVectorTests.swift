@@ -42,7 +42,8 @@ import Testing
             let timer = TopicTimer(steps: [], laps: c.laps.map { TopicTimer.LapType(key: $0, label: $0) })
             let segments = try c.segments.enumerated().map { i, s in
                 RunSegment(
-                    kind: try #require(RunSegmentKind(rawValue: s.kind), "\(c.name)"), step: s.kind == "step" ? "s" : nil,
+                    kind: try #require(RunSegmentKind(rawValue: s.kind), "\(c.name)"),
+                    step: s.kind == "step" ? "s" : nil,
                     label: "", startedAt: i, endedAt: i + 1, activeMs: 1, pausedMs: 0, lapType: s.lapType)
             }
             let cycles = RunCycles.cycles(segments, timer: timer)
