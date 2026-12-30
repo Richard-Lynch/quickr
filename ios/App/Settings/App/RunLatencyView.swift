@@ -23,9 +23,11 @@ struct RunLatencyView: View {
                 )
                 .font(.qr(.footnote))
             }
-            Section("Clocks") {
+            Section {
                 LabeledContent("Server clock offset", value: "\(environment.runTicker.offsetMs) ms")
                     .accessibilityIdentifier("latency.offset")
+            } header: {
+                Text("Clocks")
             } footer: {
                 Text(
                     "The app’s clocks add this to the iPhone’s clock; the Live Activity’s don’t, so the two "

@@ -51,8 +51,9 @@ extension AppEnvironment {
         if result != nil {
             let began = ContinuousClock.now
             await flushAfterActivityTap(store, session: session)
+            let took = RunLatency.ms(since: began)
             RunLatency.shared.note(
-                "activity \(tap.button.rawValue) flush: \(lastActivityTapFlush ?? "-") in \(RunLatency.ms(since: began)) ms")
+                "activity \(tap.button.rawValue) flush: \(lastActivityTapFlush ?? "-") in \(took) ms")
         } else {
             RunLatency.shared.note("activity \(tap.button.rawValue): nothing written (void or stale)")
         }
