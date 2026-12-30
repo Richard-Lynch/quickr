@@ -58,15 +58,4 @@ extension RunPresentation {
         }
         return sums
     }
-
-    /// How many Lap taps take a run whose open lap is of type `from` to one of type `to`, the
-    /// types rotating in `timer`'s order (timers2.md §1.1): 0 when it is there already, nil when
-    /// either isn't one of the timer's types. A lap can't name its type, so reaching a later type
-    /// passes through the ones between, each a lap of no length.
-    public static func lapsToReach(_ to: String, from: String?, timer: TopicTimer?) -> Int? {
-        guard let types = timer?.laps.map(\.key), let target = types.firstIndex(of: to), let from,
-            let current = types.firstIndex(of: from)
-        else { return nil }
-        return (target - current + types.count) % types.count
-    }
 }

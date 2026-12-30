@@ -2,8 +2,7 @@ import Foundation
 import QuickrCore
 import Testing
 
-/// The live per-lap-type sums (`RunPresentation.lapSums`) and the hold pad's lap count
-/// (`lapsToReach`).
+/// The live per-lap-type sums (`RunPresentation.lapSums`).
 @Suite struct RunLapSumsTests {
     static let timer = TopicTimer(
         steps: [],
@@ -80,16 +79,5 @@ import Testing
     @Test func nothingForARunWithNoLapTypes() {
         let state = Self.state([Self.lap(nil, from: 0, to: 10_000)], open: nil, openAt: 10_000)
         #expect(RunPresentation.lapSums(state, timer: TopicTimer(steps: []), now: 20_000).isEmpty)
-    }
-
-    @Test func lapsToReachCountsForwardThroughTheRotation() {
-        #expect(RunPresentation.lapsToReach("hold", from: "inhale", timer: Self.timer) == 1)
-        #expect(RunPresentation.lapsToReach("rest", from: "inhale", timer: Self.timer) == 2)
-        #expect(RunPresentation.lapsToReach("inhale", from: "rest", timer: Self.timer) == 1)
-        #expect(RunPresentation.lapsToReach("inhale", from: "hold", timer: Self.timer) == 2)
-        #expect(RunPresentation.lapsToReach("rest", from: "rest", timer: Self.timer) == 0)
-        #expect(RunPresentation.lapsToReach("exhale", from: "rest", timer: Self.timer) == nil)
-        #expect(RunPresentation.lapsToReach("rest", from: nil, timer: Self.timer) == nil)
-        #expect(RunPresentation.lapsToReach("rest", from: "rest", timer: nil) == nil)
     }
 }

@@ -38,6 +38,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.feedback")
                 }
             }
+            RhythmTrackSetting()
             AppAboutSection()
         }
         .listStyle(.insetGrouped)
