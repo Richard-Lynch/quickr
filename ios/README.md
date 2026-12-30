@@ -608,8 +608,12 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
   uploaded either way. A second hang fails the job, and a hang after a test
   had failed is not retried. While CI is on iOS 27.2, a run whose every failure
   is a test that ran out of its time limit is retried once too
-  (`IOS_TEST_TIME_LIMIT_RETRIES=1`); any other failure beside them is final, and
-  the two retries share one count. `IOS_CI_DIAG=1` prints the runner's size and, every
+  (`IOS_TEST_TIME_LIMIT_RETRIES=1`); any other failure or a crash beside them, or
+  a restart of the test host that no time limit preceded, is final (the rule is
+  in `scripts/unfinished-tests.py`), and the two retries share one count. A
+  retry counts only if it executed at least as many tests as had started
+  before it, and any attempt that ends with status 0 and no test's result
+  fails the plan. `IOS_CI_DIAG=1` prints the runner's size and, every
   30 s, its load (`ios-diag:` lines); the job summary gets a table of how long
   each phase took.
 

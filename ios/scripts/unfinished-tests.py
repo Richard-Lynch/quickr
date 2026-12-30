@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reads xcodebuild's output of a test run that did not finish.
 
-Usage: unfinished-tests.py [--failed | --only-time-limits] <file with xcodebuild's output>
+Usage: unfinished-tests.py [--failed | --only-time-limits | --count | --started-count] <file with xcodebuild's output>
 
 Without --failed: lists the tests and suites that started and never reported a result
 (hang-evidence.sh, when the watchdog is about to kill a hung test run).
@@ -10,6 +10,11 @@ were none (test.sh, which must not retry a hung run into a pass when a test had 
 With --only-time-limits: lists the tests that ran out of their time limit, and only when that is
 every failure the run reported; nothing when anything else failed too, or nothing did (test.sh,
 which retries such a run once on a starved runner).
+
+With --count: prints how many distinct tests reported a result (test.sh, which does not let a
+run that executed no test certify the job). With --started-count: how many distinct tests
+started (test.sh: a retry must have executed at least as many, so every test the first attempt
+cut off has run).
 
 Both formats are read: Swift Testing ("◇ Test name() started.", then "✔ Test name() passed
 after 0.1 seconds.", or failed, or skipped; "✘ Test name() recorded an issue at …") and XCTest
@@ -69,8 +74,8 @@ CRASH = re.compile(
     r"|signal (?:kill|abrt|segv|trap|ill|bus)|lost connection to the test",
     re.I,
 )
-# Printed when xcodebuild starts the test host again. It is all three at once, so on its own
-# it proves no crash: the host is also restarted after a time limit.
+# Printed when xcodebuild starts the test host again, after a crash and after a time limit
+# alike. It matches CRASH; named here for the tests and the docs.
 RESTART = "Restarting after unexpected exit, crash, or test timeout"
 # Swift Testing's own issue for a time limit, whole: the location, then exactly this text to
 # the end of the line. An expectation's issue says "Expectation failed" there first, and a
@@ -78,6 +83,9 @@ RESTART = "Restarting after unexpected exit, crash, or test timeout"
 TIME_LIMIT_ISSUE = re.compile(
     r"(Test) (.+) recorded an issue at [^\s:]+:\d+:\d+: Time limit was exceeded: \d+(?:\.\d+)? seconds\s*$"
 )
+
+
+CASES = re.compile(r" with \d+ test cases?$")
 
 
 def crash(line):
@@ -118,59 +126,117 @@ def failed(lines):
     return list(dict.fromkeys(names))
 
 
-def only_time_limits(lines):
-    """Returns the tests that ran out of time, or [] when any other failure was reported.
+def events(lines):
+    """Yields (kind, name) per line that matters, in order.
 
-    Only what is positively a time limit counts as one: Swift Testing's issue for it, whole
-    (TIME_LIMIT_ISSUE). Its suite and the run then report a failure of their own, and the test
-    host is restarted (RESTART), which say nothing more. Everything else is another failure:
-    an issue of any other wording, a failed XCTest case, a test reported failed with no
-    time-limit issue, a suite or run reported failed with none at all, a dead test process.
+    Kinds: "crash" (explicit evidence of a dead test process), "restart" (RESTART), "limit"
+    (Swift Testing's own time-limit issue, whole), "issue" (any other issue), "started",
+    "passed", "skipped", "failed". Names are tests only: suites, the run's own lines and a
+    parameterised test's cases are left out, and "Test name(_:) with 2 test cases" is its test.
     """
-    limited, other, failed_lines = [], [], []
     for line in lines:
+        if RESTART in line:
+            yield "restart", line.strip()
+            continue
         if crash(line):
-            if RESTART not in line:
-                other.append(crash(line))
+            yield "crash", crash(line)
             continue
         match = XCTEST.search(line)
         if match:
-            if match.group(2) == "failed":
-                other.append("Test Case " + match.group(1))
+            yield match.group(2), "Test Case " + match.group(1)
             continue
         if line.lstrip().startswith("Test Suite"):
             continue
         match = TIME_LIMIT_ISSUE.search(line)
         if match:
-            limited.append("Test " + match.group(2))
+            yield "limit", "Test " + match.group(2)
             continue
         match = SWIFT_TESTING_ISSUE.search(line)
         if match:
-            other.append(match.group(1) + " " + match.group(2))
+            yield "issue", match.group(1) + " " + match.group(2)
             continue
         match = SWIFT_TESTING.search(line)
-        if match and what_of(match) == "failed":
-            failed_lines.append((match.group(1), match.group(2)))
-    for kind, name in failed_lines:
-        # The run's and a suite's own line follow from the issues; a test's must have one.
-        derived = name.startswith("run ") or kind == "Suite"
-        if (derived and not limited) or (
-            not derived and kind + " " + name not in limited
-        ):
-            other.append(kind + " " + name)
-    return [] if other else list(dict.fromkeys(limited))
+        if not match or match.group(1) != "Test":
+            continue
+        name = match.group(2)
+        if name == "run" or name.startswith(("run with ", "case passing ")):
+            continue
+        what = what_of(match)
+        yield what, "Test " + CASES.sub("", name)
+
+
+def only_time_limits(lines):
+    """Returns the tests that ran out of time, or [] unless the attempt may be retried.
+
+    A positive rule, not a list of known failures. All of these must hold:
+    1. at least one test recorded Swift Testing's own time-limit issue, whole (TIME_LIMIT_ISSUE);
+    2. every test reported failed, and every issue, is such a time limit;
+    3. no explicit evidence of a dead test process anywhere (CRASH);
+    4. a restart of the test host (RESTART) follows a time-limit issue recorded since the
+       previous restart: the line is what a time limit produces. One with no time limit before
+       it is a process that died for another reason;
+    5. a test that started and never reported started before such a restart, which cut it off
+       (xcodebuild does not run it again). With no restart after it, it is unaccounted for.
+    test.sh then requires the retry to execute at least as many tests as started here, so the
+    tests of rule 5 have all run and passed before the run counts.
+    """
+    limited, other, done = [], [], set()
+    last_start, last_restart, limit_since_restart = {}, -1, False
+    for at, (kind, name) in enumerate(events(lines)):
+        if kind == "limit":
+            limited.append(name)
+            limit_since_restart = True
+        elif kind == "restart":
+            if not limit_since_restart:
+                other.append(name)
+            last_restart, limit_since_restart = at, False
+        elif kind == "started":
+            last_start[name] = at
+        elif kind in ("passed", "skipped"):
+            done.add(name)
+        elif kind == "failed":
+            if name not in limited:
+                other.append(name)
+        else:  # "crash", "issue"
+            other.append(name)
+    other += [
+        n
+        for n, at in last_start.items()
+        if n not in done and n not in limited and at > last_restart
+    ]
+    return [] if other or not limited else list(dict.fromkeys(limited))
+
+
+def executed(lines):
+    """Returns how many distinct tests reported a result: passed, failed, or out of time."""
+    return len(
+        {name for kind, name in events(lines) if kind in ("passed", "failed", "limit")}
+    )
+
+
+def started_count(lines):
+    """Returns how many distinct tests started."""
+    return len({name for kind, name in events(lines) if kind == "started"})
 
 
 def main(argv):
     want_failed = argv[1:2] == ["--failed"]
     want_limits = argv[1:2] == ["--only-time-limits"]
-    if want_failed or want_limits:
+    want_count = argv[1:2] == ["--count"]
+    want_started = argv[1:2] == ["--started-count"]
+    if want_failed or want_limits or want_count or want_started:
         argv = argv[:1] + argv[2:]
     if len(argv) != 2:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
     try:
         with open(argv[1], errors="replace") as handle:
+            if want_started:
+                print(started_count(handle))
+                return 0
+            if want_count:
+                print(executed(handle))
+                return 0
             if want_limits:
                 print("\n".join(only_time_limits(handle)), end="")
                 return 0

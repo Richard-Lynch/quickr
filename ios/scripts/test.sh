@@ -80,8 +80,32 @@ kill_file="$(dirname "$result")/watchdog-kill"
 raw_log="$(dirname "$result")/xcodebuild-output.log"
 # IOS_TEST_ACTION picks xcodebuild's action: test (default), or build-for-testing and
 # test-without-building for a build kept between runs (ios-diag.yml).
+# A run that executed no test certifies nothing, whatever xcodebuild's status: an attempt that
+# ended with status 0 (the first, or a retry) must have at least one test's result in its output,
+# or the plan fails. A retry must also have executed at least as many tests as had started in
+# the attempt it replaces, so every test that attempt cut off has now run. Sets status.
+summary() { [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || printf "$@" >>"$GITHUB_STEP_SUMMARY"; }
+require_tests_ran() {  # require_tests_ran [at least this many]
+  local ran least="${1:-1}"
+  (( status == 0 )) || return 0
+  if ! ran="$(python3 "$(dirname "$0")/unfinished-tests.py" --count "$raw_log")" || [[ ! "$ran" =~ ^[0-9]+$ ]]; then
+    warn "the $plan plan: could not read $raw_log to count the tests it executed; not passing it"
+    status=65
+  elif (( ran == 0 )); then
+    warn "the $plan plan executed no test, so it does not pass"
+    summary '### iOS %s plan executed no test\n\nxcodebuild ended with status 0, and no test reported a result.\n\n' "$plan"
+    status=65
+  elif (( ran < least )); then
+    warn "the $plan plan's retry executed $ran tests, fewer than the $least that started in the attempt before it, so it does not pass"
+    summary '### iOS %s plan: the retry ran too few tests\n\nIt executed %s; %s had started in the attempt before it.\n\n' "$plan" "$ran" "$least"
+    status=65
+  else
+    echo "ios: the $plan plan: $ran tests reported a result" >&2
+  fi
+}
 status=0
 run_plan 1 "$result" "${IOS_TEST_ACTION:-test}" "$@" || status=$?
+[[ "${IOS_TEST_ACTION:-test}" == build-for-testing ]] || require_tests_ran
 sim_preboot_stop
 # A run killed for silence with its tests running is retried, IOS_TEST_HANG_RETRIES times (default
 # 0; CI sets 1): the tests only, on the build that is there, into a result bundle of its own. A
@@ -91,9 +115,10 @@ sim_preboot_stop
 #
 # A run whose every failure is a test that ran out of its time limit is retried the same way,
 # IOS_TEST_TIME_LIMIT_RETRIES times (default 0; ios.yml sets 1 while its runner is starved,
-# https://github.com/Richard-Lynch/quickr/issues/475). Any other failure with them is final.
+# https://github.com/Richard-Lynch/quickr/issues/475), but only when the whole attempt is
+# passes the rule in unfinished-tests.py --only-time-limits (no other failure, no crash, a
+# restart of the test host only after a time limit). Anything else with them is final.
 # Both kinds share the count: with each at 1, the tests run twice at most.
-summary() { [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || printf "$@" >>"$GITHUB_STEP_SUMMARY"; }
 tries=0
 while (( status != 0 )); do
   if (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silence ]]; then
@@ -132,8 +157,13 @@ while (( status != 0 )); do
   [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::warning title=$title::$note ${names//$'\n'/, }"
   summary '### %s\n\n%s\n\n' "$title" "$note"
   [[ -z "$names" ]] || summary '%s\n\n' "$(sed 's/^/- /' <<<"$names")"
+  if ! least="$(python3 "$(dirname "$0")/unfinished-tests.py" --started-count "$raw_log")" || [[ ! "$least" =~ ^[0-9]+$ ]]; then
+    warn "could not read $raw_log to count the tests that started: not retrying"
+    break
+  fi
   status=0
   run_plan $((tries + 1)) "${result%.xcresult}-retry$tries.xcresult" test-without-building "$@" || status=$?
+  require_tests_ran "$(( least > 0 ? least : 1 ))"
   if (( status == 0 )); then summary 'The retry passed.\n\n'; else summary 'The retry failed too (status %s).\n\n' "$status"; fi
 done
 diag_stop

@@ -22,6 +22,7 @@ cat >"$tmp/bin/xcodebuild" <<SH
 action="\${!#}"
 echo "\$action \$*" >>"$tmp/calls"
 hang() { echo "◇ Test run started."; echo "◇ Test stuck() started."; echo "◇ Test fine() started."; echo "✔ Test fine() passed after 0.1 seconds."; sleep 120; }
+RESTART="Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches."
 limits() {
   echo "◇ Test run started."; echo "◇ Test slow() started."; echo "◇ Test slower() started."
   echo "✘ Test slow() recorded an issue at A.swift:9:2: Time limit was exceeded: 300.000 seconds"
@@ -47,7 +48,23 @@ case "\$action:\${FAKE_TEST:-hang}" in
     echo "** TEST FAILED **"; exit 65 ;;
   test:limits-and-fail) limits; echo "✘ Test broken() recorded an issue at A.swift:3:5: Expectation failed"
     echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; echo "** TEST FAILED **"; exit 65 ;;
-  *) echo "◇ Test run started."; echo "** TEST SUCCEEDED **" ;;
+  # Trial c's shape (30 Dec 2026): time limits, then the test host is restarted, and a test that
+  # was in flight never reports and is not run again.
+  test:cut | test:cut-short) echo "◇ Test run started."; echo "◇ Test fine() started."; echo "◇ Test inflight() started."
+    limits; echo "\$RESTART"; echo "◇ Test run started."; echo "✔ Test fine() passed after 0.1 seconds."
+    echo "** TEST FAILED **"; exit 65 ;;
+  test-without-building:cut) echo "◇ Test run started."
+    for t in "fine()" "inflight()" "slow()" "slower()"; do echo "◇ Test \$t started."; echo "✔ Test \$t passed after 0.1 seconds."; done
+    echo "** TEST SUCCEEDED **" ;;
+  test:restart-first) echo "◇ Test run started."; echo "◇ Test boom() started."; echo "\$RESTART"; limits
+    echo "** TEST FAILED **"; exit 65 ;;
+  test:limits-and-unfinished) limits; echo "◇ Test vanished() started."; echo "** TEST FAILED **"; exit 65 ;;
+  test:no-tests | test-without-building:hang-then-no-tests | test-without-building:limits-then-no-tests)
+    echo "◇ Test run started."; echo "** TEST SUCCEEDED **" ;;
+  test:hang-then-no-tests) hang ;;
+  test:limits-then-no-tests) limits; echo "** TEST FAILED **"; exit 65 ;;
+  *) echo "◇ Test run started."; echo "◇ Test fine() started."; echo "✔ Test fine() passed after 0.1 seconds."
+    echo '✔ Test many(_:) with 2 test cases passed after 0.1 seconds.'; echo "** TEST SUCCEEDED **" ;;
 esac
 SH
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/xcodegen"
@@ -163,6 +180,33 @@ grep -q "The retry passed" "$tmp/summary" && fail "the summary claims a retry pa
 run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=program-crash-then-hang
 check "a crash, then a hang: not retried, the run fails" 65 "$status" "test process: QuickR (4242) encountered an error (Crash"
 (( $(wc -l <"$tmp/calls") == 1 )) || fail "a hang after a crash was retried: $(cat "$tmp/calls")"
+# Time limits, then the restart they cause, and a test it cut off: retried, and green only because
+# the retry ran every test that had started.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=cut
+check "time limits, then a restart that cut a test off: retried, and a full retry counts" 0 "$status" "4 tests reported a result"
+grep -q "ran out of time and were retried" "$tmp/summary" && grep -q "The retry passed" "$tmp/summary" \
+  || fail "summary: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=cut-short
+check "the retry passes but ran fewer tests than had started: the run fails" 65 "$status" "fewer than the 4 that started"
+grep -q "The retry passed" "$tmp/summary" && fail "the summary claims the retry passed: $(cat "$tmp/summary")"
+# A restart with no time limit before it is a process that died for another reason.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=restart-first
+check "a restart before any time limit: not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a restart before the time limits was retried: $(cat "$tmp/calls")"
+grep -q "retried" "$tmp/summary" && fail "the summary mentions a retry: $(cat "$tmp/summary")"
+# With no restart, a test that started and never reported is unaccounted for.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-and-unfinished
+check "time limits and a test that never reported: not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "time limits beside an unfinished test were retried: $(cat "$tmp/calls")"
+# A run, or a retry, that executed no test certifies nothing.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=no-tests
+check "status 0 with no test executed: the run fails, naming the plan" 65 "$status" "the Unit plan executed no test"
+grep -q "plan executed no test" "$tmp/summary" || fail "summary: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=hang-then-no-tests
+check "a hang, then a retry that executed no test: the run fails" 65 "$status" "the Unit plan executed no test"
+grep -q "The retry passed" "$tmp/summary" && fail "the summary claims the retry passed: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-then-no-tests
+check "time limits, then a retry that executed no test: the run fails" 65 "$status" "the Unit plan executed no test"
 run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-twice
 check "time limits twice: the run fails" 65 "$status"
 (( $(wc -l <"$tmp/calls") == 2 )) || fail "time limits twice made $(wc -l <"$tmp/calls") calls, not 2"
