@@ -202,6 +202,7 @@ public final class HomeModel {
             let states = localRunsForTesting?(store) ?? store.observeLocalRuns(refresh: session.refresh.stream())
             for try await runs in states {
                 guard isCurrent(observation) else { return }
+                RunLatency.shared.mark(.state)  // run-epic.md §3.1
                 if !runsRead {
                     runsRead = true
                     loaded = topicsRead

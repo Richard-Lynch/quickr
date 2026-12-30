@@ -58,6 +58,7 @@ struct RunScreen: View {
         guard let topicId, let session = environment.session, let store = session.store else { return }
         do {
             for try await all in store.observeLocalRuns(topicId: topicId, refresh: session.refresh.stream()) {
+                RunLatency.shared.mark(.state)  // run-epic.md §3.1
                 runs = all
             }
         } catch {
@@ -130,6 +131,7 @@ struct RunPanel: View {
             .padding(16)
         }
         .scrollDisabled(padPressed)
+        .runLatencyFrame(run)  // run-epic.md §3.1: `tap.frame`
         .onChange(of: padOffered) { _, offered in
             if !offered { padPressed = false }
         }
@@ -279,6 +281,7 @@ struct RunPanel: View {
     }
 
     private func perform(_ action: RunAction) {
+        RunActions.touched(action, surface: "run.button")  // run-epic.md §3.1
         switch action.kind {
         case .start: start()
         case .addDetails:

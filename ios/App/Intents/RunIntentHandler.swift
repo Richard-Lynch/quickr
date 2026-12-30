@@ -51,6 +51,7 @@ extension AppEnvironment {
             return RunIntentResult(.ignored(topic: nil), topicId: topicId)
         }
         var result = try await writes.perform(request)
+        RunLatency.shared.intentMark(.write)
         await liveActivities.reconcile(startFor: result.started ? result.topicId : nil)
         // T2-M1 (M1-REVIEW P1-2, timers2.md §9.1): the run alerts too, while the hold is held.
         if result.wrote { await rescheduleRunAlerts(store, session: session) }

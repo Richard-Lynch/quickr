@@ -150,7 +150,12 @@ public final class LiveActivities {
                 Self.log.notice("Live Activity refused: \(String(describing: error), privacy: .public)")
             }
         case .update(let id, let state):
+            let began = ContinuousClock.now
             await center.update(id: id, state, staleDate: stale)
+            // run-epic.md §3.1: `tap.activity` and `intent.activity` end here.
+            RunLatency.shared.activityUpdated()
+            RunLatency.shared.note(
+                "activity update seg=\(state.seg) rev=\(state.revision) \(state.status) took \(RunLatency.ms(since: began)) ms")
         case .end(let id, let state, let dismissal):
             await center.end(id: id, state, dismissal: dismissal)
         }

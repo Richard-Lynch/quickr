@@ -163,6 +163,9 @@ struct RootView: View {
         .overlay(alignment: .bottomLeading) {
             if UITestClockControl.isShown { UITestClockControl().padding(.leading, 12).padding(.bottom, 80) }
         }
+        .overlay(alignment: .topLeading) {
+            if RunLatencyProbe.isRequested { RunLatencyProbe() }
+        }
         #endif
         #if DEBUG || QUICKR_PERF
         .overlay(alignment: .topTrailing) {

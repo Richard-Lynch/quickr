@@ -72,7 +72,10 @@ final class WidgetReloader {
         do {
             let shown = try await reader.dueList(now: Date())
             guard !Task.isCancelled else { return }
-            if timelines.shouldReload(WidgetFingerprint(shown)) { reloadTimelines() }
+            if timelines.shouldReload(WidgetFingerprint(shown)) {
+                reloadTimelines()
+                RunLatency.shared.mark(.widget)  // run-epic.md §3.1: the reload is requested
+            }
             if controls.shouldReload(ControlFingerprint(shown)) { reloadControls() }
             checked(shown)
         } catch {

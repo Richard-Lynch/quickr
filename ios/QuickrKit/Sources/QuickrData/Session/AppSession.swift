@@ -488,6 +488,7 @@ public final class AppSession {
     @discardableResult
     public func startRun(topic: TopicRef, version: Int) async throws -> RunStartResult {
         let result = try await runWrites().start(topic: topic, version: version)
+        RunLatency.shared.mark(.write)
         if result.started { await scheduler?.requestFlush(reason: .enqueue) }
         return result
     }
@@ -499,6 +500,7 @@ public final class AppSession {
         notes: String? = nil
     ) async throws -> OutboxEnqueueResult? {
         let result = try await runWrites().tap(type, runId: runId, target: target, answers: answers, notes: notes)
+        RunLatency.shared.mark(.write)
         if result != nil { await scheduler?.requestFlush(reason: .enqueue) }
         return result
     }

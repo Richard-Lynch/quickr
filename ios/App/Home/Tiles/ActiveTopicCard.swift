@@ -74,6 +74,7 @@ struct ActiveTopicCard: View {
         .fixedSize(horizontal: false, vertical: true)
         .qrCard(border: theme.tint.opacity(0.45))
         .runTicking(!paused)
+        .runLatencyFrame(run)  // run-epic.md §3.1: `tap.frame`
         .accessibilityElement(children: .contain)
         .accessibilityLabel(topic.topic.name)
         .accessibilityIdentifier("tile.\(slug)")
@@ -321,6 +322,7 @@ struct ActiveTopicCard: View {
     /// One of the card's controls. The card only ever holds an open run's primary (Next or Lap),
     /// Stop and Pause/Resume; anything else has no tap here.
     private func perform(_ action: RunAction) {
+        RunActions.touched(action, surface: "home.card")  // run-epic.md §3.1
         // Captured now: a second tap before the card catches up targets what it showed.
         let (run, expect, environment) = (run, RunTapExpect(run), environment)
         let type: RunTapType

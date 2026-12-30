@@ -66,6 +66,9 @@ public enum RunActivityTaps {
 
     public static func perform(_ tap: RunActivityTap) async throws {
         guard let handler = handler() else { throw Failure.noHandler }
+        // run-epic.md §3.1: `intent.*` runs from here, the first of our code in `perform()`.
+        RunLatency.shared.intentBegan("activity")
+        defer { RunLatency.shared.intentMark(.returned) }
         try await handler(tap)
     }
 }

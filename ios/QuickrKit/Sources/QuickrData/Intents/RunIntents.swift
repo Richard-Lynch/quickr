@@ -32,6 +32,9 @@ public enum RunIntents {
 
     public static func perform(_ request: RunIntentRequest) async throws -> RunIntentResult {
         guard let handler = current.withLock({ $0 }) else { throw RunActivityTaps.Failure.noHandler }
+        // run-epic.md §3.1: `intent.*` runs from here, the first of our code in `perform()`.
+        RunLatency.shared.intentBegan("intent")
+        defer { RunLatency.shared.intentMark(.returned) }
         return try await handler(request)
     }
 
