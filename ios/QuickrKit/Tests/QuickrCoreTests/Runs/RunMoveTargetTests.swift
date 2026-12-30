@@ -38,7 +38,7 @@ import Testing
     @Test func everyVectorMoveAgreesWithTheTargetsBeforeIt() throws {
         let vectors = try RunFoldVectorTests.load()
         var checked = 0
-        for c in vectors.cases where c.frozen == nil {
+        for c in vectors.all where c.frozen == nil {
             let timer = try #require(vectors.timerSets[c.timer]).domain
             let events = try c.events.map { try $0.domain() }
             for (i, move) in events.enumerated() where move.type == .move {
@@ -72,9 +72,10 @@ import Testing
         let lap1 = try #require(open.target(for: .segmentStart(1)))
         #expect((lap1.target, lap1.at, lap1.lo, lap1.hi) == (Self.id(1), Self.s(60), Self.s(0), Self.s(90)))
         #expect(lap1.range(now: Self.s(100)) == (Self.s(0) + 1)...(Self.s(90) - 1))
-        #expect(lap1.accepts(Self.s(0) + 1, stampedAt: Self.s(100)) && !lap1.accepts(Self.s(90), stampedAt: Self.s(100)))
+        #expect(lap1.accepts(Self.s(0) + 1, stampedAt: Self.s(100)))
+        #expect(!lap1.accepts(Self.s(90), stampedAt: Self.s(100)))
         let lap2 = try #require(open.target(for: .segmentStart(2)))
-        #expect(lap2.hi == nil)
+        #expect(lap2.hi == Self.t0 + RunFold.maxRunMs + 1, "only the 7-day limit, and now")
         #expect(lap2.range(now: Self.s(100)) == (Self.s(60) + 1)...Self.s(100), "capped by the move's own at")
         #expect(!lap2.accepts(Self.s(101), stampedAt: Self.s(100)))
         #expect(lap2.range(now: Self.s(60)) == nil, "empty")
@@ -82,8 +83,58 @@ import Testing
             Self.e(1, .lap, 60, seg: 0), Self.e(2, .lap, 90, seg: 1), Self.e(3, .stop, 120),
         ])
         #expect(stopped.target(for: .segmentStart(2))?.hi == Self.s(120), "the stop bounds the last")
-        #expect(stopped.target(id: Self.id(3)) == nil, "the stop isn't a target")
-        #expect(try Self.targets([]).isEmpty, "segment 0's start is the run's: not movable")
+        // Fold v6 (run-epic.md §1.5): the terminal stop and the run's start are targets too.
+        let end = try #require(stopped.target(for: .runEnd))
+        #expect((end.target, end.at, end.lo) == (Self.id(3), Self.s(120), Self.s(90)), "after the last boundary")
+        #expect(end.hi == Self.t0 + RunFold.maxRunMs + 1, "the run stays within 7 days")
+        #expect(end.accepts(Self.s(130), stampedAt: Self.s(200)) && !end.accepts(Self.s(90), stampedAt: Self.s(200)))
+        let begin = try #require(stopped.target(for: .runStart))
+        #expect((begin.target, begin.at, begin.hi) == (Self.runId, Self.t0, Self.s(60)), "before the first boundary")
+        #expect(begin.lo == Self.t0 - RunFold.startMoveBackMs, "at most 24 hours before the original start")
+        let only = try Self.targets([])
+        #expect(only.map(\.edge) == [.runStart], "an open run with no boundary: only its start, by now")
+        #expect(only.first?.hi == nil)
+    }
+
+    @Test("an applied mark is a target inside the run; a removed one isn't")
+    func markTargets() throws {
+        let mark = RunEvent(id: Self.id(1), type: .mark, at: Self.s(30), label: "a")
+        let targets = try Self.targets([mark, Self.e(2, .stop, 100)])
+        let found = try #require(targets.target(for: .mark(Self.id(1))))
+        #expect((found.at, found.lo, found.hi) == (Self.s(30), Self.t0, Self.s(100)))
+        let removed = try Self.targets([mark, Self.e(2, .remove, 40, target: 1)])
+        #expect(removed.target(for: .mark(Self.id(1))) == nil)
+    }
+
+    @Test("run-epic §1.5 · the start, the stop and a mark move to before the move's stamp; a boundary may equal it")
+    func startStopAndMarkAreStrictlyBeforeTheStamp() throws {
+        let mark = RunEvent(id: Self.id(9), type: .mark, at: Self.s(30), label: "a")
+        let events = [Self.e(1, .lap, 60, seg: 0), mark, Self.e(3, .stop, 120)]
+        let targets = try Self.targets(events)
+        let now = Self.s(150)
+        // The fold's verdict on a move of `target` to the move's own stamp.
+        func foldAtStamp(_ target: String) throws -> RunEffect? {
+            let move = RunEvent(id: Self.id(20), type: .move, at: now, target: target, to: now)
+            let state = try RunFold.fold(
+                runId: Self.runId, timer: Self.stopwatch, events: [Self.start] + events + [move])
+            return state.effects[Self.id(20)]
+        }
+        let stop = try #require(targets.target(for: .runEnd))
+        #expect(stop.range(now: now)?.upperBound == now - 1)
+        #expect(!stop.accepts(now, stampedAt: now) && stop.accepts(now - 1, stampedAt: now))
+        #expect(try foldAtStamp(Self.id(3)) == .void(.outOfRange), "as the fold judges it")
+        // An open run: its start and its mark are bounded by the stamp alone.
+        let open = try Self.targets([mark])
+        let begin = try #require(open.target(for: .runStart))
+        #expect(begin.range(now: now)?.upperBound == now - 1)
+        #expect(!begin.accepts(now, stampedAt: now) && begin.accepts(now - 1, stampedAt: now))
+        let marked = try #require(open.target(for: .mark(Self.id(9))))
+        #expect(marked.range(now: now)?.upperBound == now - 1)
+        #expect(!marked.accepts(now, stampedAt: now) && marked.accepts(now - 1, stampedAt: now))
+        // A boundary keeps `to ≤ at`.
+        let lap = try #require(try Self.targets([Self.e(1, .lap, 60, seg: 0)]).target(for: .segmentStart(1)))
+        #expect(lap.range(now: now)?.upperBound == now)
+        #expect(lap.accepts(now, stampedAt: now))
     }
 
     @Test("gaps are walls: a lap after a stop/reopen can't cross back into or over the gap")
@@ -121,7 +172,8 @@ import Testing
         #expect((end.target, end.lo, end.hi) == (Self.id(2), Self.s(30), Self.s(70)))
         let start = try #require(targets.target(for: .pauseStart(1)))
         #expect((start.target, start.lo, start.hi) == (Self.id(3), Self.s(40), Self.s(80)))
-        #expect(try Self.targets([Self.e(1, .pause, 30)]).target(for: .pauseStart(0))?.hi == nil, "open pause")
+        let open = try Self.targets([Self.e(1, .pause, 30)]).target(for: .pauseStart(0))
+        #expect(open?.hi == Self.t0 + RunFold.maxRunMs + 1, "open pause")
     }
 
     @Test("the opener of the open segment: the run for segment 0, the lap after; nil once stopped")

@@ -1,7 +1,9 @@
 import Foundation
 
 /// The run fold: a run's events in, its state and timing out (timers.md §4, §2.3; fold v4:
-/// timers2.md §3, whose §3.4 pseudocode is normative; fold v5: lap-move.md §3.3, normative).
+/// timers2.md §3, whose §3.4 pseudocode is normative; fold v5: lap-move.md §3.3, normative; fold
+/// v6: run-epic.md §1.2 to §1.6: a lap that names its type, `mark`, `exclude`, moves of the start,
+/// the stop and a mark, the automatic stop and the `reopen` with `gap: "active"`).
 ///
 /// A port of backend/app/services/run_fold.py, the reference (the PWA's `lib/runs/fold.ts` is the
 /// other port). `shared/fixtures/run-fold-vectors.json` is the contract all three check. Every
@@ -42,6 +44,47 @@ public enum RunFold {
         let type = laps[(n - 1) % laps.count]
         return (type.key, "\(type.label) \((n - 1) / laps.count + 1)")
     }
+
+    /// The lap segments' types and labels, walked in time order (run-epic.md §1.2): a lap whose
+    /// opener names one of the timer's lap types has it (an unknown key reads as none named); else
+    /// it takes the type after the previous lap's, wrapping, and the first lap the first type. The
+    /// label is the type's label and how many laps of that type there are so far. With no lap
+    /// types every lap has no type and reads "Lap n".
+    public struct LapWalk {
+        let laps: [TopicTimer.LapType]
+        private var index: [String: Int] = [:]
+        private var counts: [Int]
+        private var previous: Int?
+        private var n = 0
+
+        public init(_ laps: [TopicTimer.LapType]) {
+            self.laps = laps
+            for (i, type) in laps.enumerated() { index[type.key] = i }
+            counts = Array(repeating: 0, count: laps.count)
+        }
+
+        /// The index of the type the next lap takes; nil with no lap types.
+        func peek(_ named: String? = nil) -> Int? {
+            guard !laps.isEmpty else { return nil }
+            if let named, let i = index[named] { return i }
+            return previous.map { ($0 + 1) % laps.count } ?? 0
+        }
+
+        /// The next lap's type key and label; `named` is the type its opener named, if any.
+        public mutating func take(_ named: String? = nil) -> (lapType: String?, label: String) {
+            n += 1
+            guard let i = peek(named) else { return (nil, RunFold.lapLabel(n)) }
+            previous = i
+            counts[i] += 1
+            return (laps[i].key, "\(laps[i].label) \(counts[i])")
+        }
+
+        /// The type an unnamed lap would take now; nil with no lap types.
+        public func nextKey() -> String? { peek().map { laps[$0].key } }
+    }
+
+    /// run-epic.md §1.5: a moved start, at most this before the original.
+    public static let startMoveBackMs = 24 * 60 * 60 * 1000
 
     /// v1 callers: a fold over `steps` and no lap types.
     public static func fold(
@@ -96,21 +139,59 @@ public enum RunFold {
                 effects[e.id.lowercased()] = RunEffect(reason)
             }
         }
-        var stoppedAt: Int?
-        if let terminal, terminal.type == .stop {
-            stoppedAt = terminal.at
-            clock.endPause(at: terminal.at)  // stop while paused ends the pause (no end id: not movable)
-        }
+        let stop = terminal.flatMap { $0.type == .stop ? $0 : nil }
+        let stopEndedPause = stop != nil && clock.pausedSince != nil
+        if let stop { clock.endPause(at: stop.at) }  // stop while paused ends the pause (no end id: not movable)
         let walls = arrival.roles.filter { pair in
             arrival.removed[pair.stop.id.lowercased()] == nil && pair.stop.at >= start.at
                 && end.map { pair.stop.at <= $0 } ?? true
         }.map { (stop: $0.stop.at, reopen: $0.reopen.at) }
-        // Pass 3 (lap-move.md §3.3), before the terminal closes the open segment.
+        // Pass 3 (lap-move.md §3.3, run-epic.md §1.5), before the terminal closes the open segment:
+        // the start and the stop may move too.
         let retime = clock.retime(
-            startedAt: start.at, arrival: arrival, walls: walls, stoppedAt: stoppedAt, effects: &effects)
-        var state = clock.state(startedAt: start.at, terminal: terminal, effects: effects)
+            runId: runId, startedAt: start.at, arrival: arrival, walls: walls, stop: stop,
+            stopEndedPause: stopEndedPause, effects: &effects)
+        let stoppedAt = stop == nil ? nil : retime.bEnd
+        let marks = judgeMarks(arrival, retime.markAt, startedAt: retime.b0, stoppedAt: stoppedAt, &effects)
+        var state = clock.state(
+            runId: runId, startedAt: retime.b0, stoppedAt: stoppedAt, terminal: terminal, arrival: arrival,
+            marks: marks, effects: &effects)
         if state.status.isOpen { state.reopenId = arrival.openReopen?.reopen.id.lowercased() }
         return (state, retime)
+    }
+
+    /// After pass 3 (run-epic.md §1.3): each mark in arrival order against the run's final start
+    /// and end and its own instant after any move. The applied ones, by instant then id.
+    static func judgeMarks(
+        _ arrival: Arrival, _ markAt: [String: Int], startedAt: Int, stoppedAt: Int?,
+        _ effects: inout [String: RunEffect]
+    ) -> [RunMark] {
+        var out: [RunMark] = []
+        for e in arrival.marks {
+            let eid = e.id.lowercased()
+            let at = markAt[eid] ?? e.at
+            var reason: VoidReason?
+            if arrival.removed[eid] != nil {
+                reason = .deleted
+            } else if at < startedAt {
+                reason = .beforeStart
+            } else if let stoppedAt, at > stoppedAt {
+                reason = .afterStop
+            } else if at > startedAt + maxRunMs {
+                reason = .tooLong
+            } else {
+                out.append(RunMark(id: eid, at: at, label: e.label, kind: e.kind ?? "mark"))
+            }
+            effects[eid] = RunEffect(reason)
+        }
+        return out.sorted { $0.at != $1.at ? $0.at < $1.at : codePointLess($0.id, $1.id) }
+    }
+
+    /// Whether the run's terminal is an automatic stop (run-epic.md §1.6), from its events: what
+    /// `fold` sets as `RunState.autoEnded`. For a state that didn't come from `fold` (the server's).
+    public static func autoEnded(events: [RunEvent], terminalId: String?) -> Bool {
+        guard let terminalId else { return false }
+        return events.first { $0.id.lowercased() == terminalId }?.auto == true
     }
 
     /// The applied reopen that cleared the current terminal of an open run, from its events in
@@ -309,6 +390,12 @@ public enum RunFold {
         var openReopen: (stop: RunEvent, reopen: RunEvent)?
         /// Every applied (stop, reopen) pair, for pass 2's gap roles.
         var roles: [(stop: RunEvent, reopen: RunEvent)] = []
+        /// Applied pairs whose reopen has `gap: "active"` (run-epic.md §1.6): no gap pause, no wall.
+        var active: [(stop: RunEvent, reopen: RunEvent)] = []
+        /// Marks in arrival order, judged after pass 3 (run-epic.md §1.3).
+        var marks: [RunEvent] = []
+        /// Excludes whose target was seen first, in arrival order (run-epic.md §1.4).
+        var excludes: [RunEvent] = []
         /// Target id (lowercase) → the remove that applied.
         var removed: [String: RunEvent] = [:]
         /// Moves whose target was seen first, in arrival order (judged in pass 3).
@@ -348,9 +435,12 @@ public enum RunFold {
                         accepted.append(e)
                         continue
                     case .finish: continue
-                    // Fold v6 (run-epic.md §1.3, §1.4), skeleton: accepted, with no effect on the
-                    // state yet. Stream 2 (ports) folds them.
-                    case .mark, .exclude: reason = nil
+                    case .mark:
+                        marks.append(e)
+                        continue  // judged after pass 3 (run-epic.md §1.3)
+                    case .exclude:
+                        reason = exclude(e)
+                        if reason == nil { continue }  // judged after pass 3 (run-epic.md §1.4)
                     }
                 }
                 effects[eid] = RunEffect(reason)
@@ -378,6 +468,10 @@ public enum RunFold {
             openReopen = nil
             effects[reopen.id.lowercased()] = .void(.reverted)
             terminal = stop
+            if let i = active.firstIndex(where: { $0.stop.id == stop.id && $0.reopen.id == reopen.id }) {
+                active.remove(at: i)
+                return nil  // no gap pause to restore
+            }
             roles.removeAll { $0.stop.id == stop.id && $0.reopen.id == reopen.id }
             let sid = stop.id.lowercased()
             if let remove = removed.removeValue(forKey: sid) {  // the gap pause had been removed
@@ -395,13 +489,31 @@ public enum RunFold {
             if e.at <= t.at { return .stale }
             if e.at > start.at + maxRunMs { return .tooLong }
             openReopen = (t, e)
-            roles.append((t, e))
+            // run-epic.md §1.6: with gap "active" the pair is no gap pause and no wall, so the time
+            // between the stop and the reopen is the open segment's own.
+            if e.gap == .active { active.append((t, e)) } else { roles.append((t, e)) }
             self.terminal = nil
             return nil
         }
 
-        /// Eligibility is by type and identity only: a pause, a lap, or a reopened stop, not yet
-        /// removed, with `e.at` after it; there is no 7-day bound.
+        /// The `at` of the last applied reopen, by arrival (run-epic.md §1.6, `lastActivityAt`):
+        /// the one the run is open by. A later stop ends it and a discard reverts it, so an
+        /// earlier reopen never counts again, whatever its `at`.
+        var lastReopenAt: Int? { openReopen?.reopen.at }
+
+        /// run-epic.md §1.4, pass 1: the target must have arrived before it and be a start, a next
+        /// or a lap; else `no_target`, for good. An eligible one is judged after pass 3. An exclude
+        /// without `excluded` (the server never stores one) is `no_target` too.
+        mutating func exclude(_ e: RunEvent) -> VoidReason? {
+            guard e.excluded != nil, let t = seen[(e.target ?? "").lowercased()],
+                [.start, .next, .lap].contains(t.type)
+            else { return .noTarget }
+            excludes.append(e)
+            return nil
+        }
+
+        /// Eligibility is by type and identity only: a pause, a lap, a mark (run-epic.md §1.3) or a
+        /// reopened stop, not yet removed, with `e.at` after it; there is no 7-day bound.
         mutating func remove(_ e: RunEvent, _ effects: inout [String: RunEffect]) -> VoidReason? {
             let target = (e.target ?? "").lowercased()
             guard let t = seen[target], removed[target] == nil, e.at > t.at else { return .noTarget }
@@ -409,7 +521,7 @@ public enum RunFold {
             case .stop:
                 guard roles.contains(where: { $0.stop.id.lowercased() == target }) else { return .noTarget }
                 effects[target] = .void(.deleted)  // the gap pause goes; its reopen stays applied
-            case .pause, .lap:
+            case .pause, .lap, .mark:
                 break
             default:
                 return .noTarget
@@ -419,19 +531,22 @@ public enum RunFold {
         }
 
         /// lap-move.md §3.3, pass 1: the target must have arrived BEFORE the move and be a next,
-        /// lap, pause or resume (never another move, a start, a stop, a skip or a gap edge); else
-        /// `no_target`, for good. An eligible move is judged in pass 3. A move without `to` (the
-        /// server never stores one) is `no_target` too.
+        /// lap, pause or resume, or (run-epic.md §1.5) a mark, a stop or the run's own start (never
+        /// another move, a merged start or a skip); else `no_target`, for good. An eligible move is
+        /// judged in pass 3. A move without `to` (the server never stores one) is `no_target` too.
         mutating func move(_ e: RunEvent) -> VoidReason? {
-            guard e.to != nil, let t = seen[(e.target ?? "").lowercased()], RunFold.moveTargetTypes.contains(t.type)
+            let target = (e.target ?? "").lowercased()
+            guard e.to != nil, let t = seen[target], RunFold.moveTargetTypes.contains(t.type),
+                t.type != .start || target == runId
             else { return .noTarget }
             moves.append(e)
             return nil
         }
     }
 
-    /// The types a move can target (lap-move.md §3.3).
-    static let moveTargetTypes: Set<RunEventType> = [.next, .lap, .pause, .resume]
+    /// The types a move can target (lap-move.md §3.3); fold v6 adds the run's start, its terminal
+    /// stop and a mark (run-epic.md §1.5).
+    static let moveTargetTypes: Set<RunEventType> = [.next, .lap, .pause, .resume, .mark, .start, .stop]
 
     /// Pass 2's state: the open segment, the steps still to come, what has closed, the open pause
     /// and its owner, and the ghost boundaries of removed laps.
@@ -443,6 +558,8 @@ public enum RunFold {
             var endedAt: Int
             var eventId: String?
             var openedBy: RunOpenedBy?
+            /// The lap type its opener named (run-epic.md §1.2).
+            var named: String?
         }
 
         let timer: TopicTimer
@@ -450,6 +567,8 @@ public enum RunFold {
         var openStep: TopicTimer.Step?  // nil: a lap
         var openStart: Int
         var openEvent: (id: String?, by: RunOpenedBy?) = (nil, .start)
+        /// The lap type the open segment's opener named.
+        var openNamed: String?
         var closed: [Closed] = []
         var skipped: [String] = []
         var pauses: [RunPause] = []
@@ -478,13 +597,17 @@ public enum RunFold {
             closed.count + ghosts.count { $0.lapAt < at && at < $0.removedAt }
         }
 
-        mutating func close(at: Int, then: TopicTimer.Step?, eventId: String?, openedBy: RunOpenedBy?) {
+        mutating func close(
+            at: Int, then: TopicTimer.Step?, eventId: String?, openedBy: RunOpenedBy?, named: String? = nil
+        ) {
             closed.append(
-                Closed(step: openStep, startedAt: openStart, endedAt: at, eventId: openEvent.id, openedBy: openEvent.by)
-            )
+                Closed(
+                    step: openStep, startedAt: openStart, endedAt: at, eventId: openEvent.id, openedBy: openEvent.by,
+                    named: openNamed))
             openStep = then
             openStart = at
             openEvent = (eventId, openedBy)
+            openNamed = named
         }
 
         /// Close the open pause at `at`; `endId` is the user resume that ended it (nil: a gap resume
@@ -519,7 +642,7 @@ public enum RunFold {
             case .next:
                 close(at: e.at, then: pop(), eventId: eid, openedBy: .next)
             case .lap:
-                close(at: e.at, then: nil, eventId: eid, openedBy: .lap)
+                close(at: e.at, then: nil, eventId: eid, openedBy: .lap, named: e.lapType)
             case .skip:
                 return skip(e.step)
             case .pause:
@@ -553,16 +676,20 @@ public enum RunFold {
             return nil
         }
 
-        mutating func state(startedAt: Int, terminal: RunEvent?, effects: [String: RunEffect]) -> RunState {
+        /// `startedAt` and `stoppedAt` are the run's start and its terminal stop's instant after
+        /// any move (pass 3).
+        mutating func state(
+            runId: String, startedAt: Int, stoppedAt: Int?, terminal: RunEvent?, arrival: Arrival, marks: [RunMark],
+            effects: inout [String: RunEffect]
+        ) -> RunState {
             let status: RunStatus
-            var endedAt: Int?
             var terminalId: String?
-            if let terminal, terminal.type == .stop {
-                endPause(at: terminal.at)  // stop while paused ends the pause
-                close(at: terminal.at, then: nil, eventId: nil, openedBy: nil)
+            var autoEnded = false
+            if let terminal, terminal.type == .stop, let stoppedAt {
+                close(at: stoppedAt, then: nil, eventId: nil, openedBy: nil)
                 status = .stopped
-                endedAt = terminal.at
                 terminalId = terminal.id.lowercased()
+                autoEnded = terminal.auto == true
             } else if terminal != nil {
                 status = .discarded
                 pausedSince = nil
@@ -572,31 +699,52 @@ public enum RunFold {
                 status = pausedSince != nil ? .paused : .running
             }
 
-            let laps = timer.laps
-            let segments = RunFold.segments(closed, pauses: pauses, laps: laps, openPause: pausedSince)
+            // run-epic.md §1.4: each exclude in arrival order; the last applied one of a target
+            // wins. A segment is known by its opener: the run id for the start's.
+            var openers = Set(closed.map { $0.eventId ?? runId })
+            if status.isOpen { openers.insert(openEvent.id ?? runId) }
+            var flags: [String: Bool] = [:]
+            for x in arrival.excludes {
+                let target = (x.target ?? "").lowercased()
+                if removed[target] != nil {
+                    effects[x.id.lowercased()] = .void(.deleted)
+                } else if !openers.contains(target) {
+                    effects[x.id.lowercased()] = .void(.noTarget)  // a stale tap opened nothing
+                } else {
+                    flags[target] = x.excluded == true
+                    effects[x.id.lowercased()] = .applied
+                }
+            }
+            // The segment an automatic stop closed is excluded unless a flag says otherwise (§1.6).
+            if autoEnded, let last = closed.last, flags[last.eventId ?? runId] == nil {
+                flags[last.eventId ?? runId] = true
+            }
+
+            var walk = LapWalk(timer.laps)
+            let segments = RunFold.segments(
+                closed, pauses: pauses, walk: &walk, openPause: pausedSince,
+                excluded: closed.map { flags[$0.eventId ?? runId] ?? false })
             let lapCount = segments.count { $0.kind == .lap }
             var open: RunOpenSegment?
             var nextLapType: String?
+            var lastActivityAt: Int?
             if status.isOpen {
                 let typing: (lapType: String?, label: String) =
-                    openStep.map { (nil, $0.label) } ?? lapTyping(lapCount + 1, laps)
+                    openStep.map { (nil, $0.label) } ?? walk.take(openNamed)
                 open = RunOpenSegment(
                     index: closed.count, kind: openStep == nil ? .lap : .step, step: openStep?.key,
-                    label: typing.label, startedAt: openStart, lapType: typing.lapType, eventId: openEvent.id,
-                    openedBy: openEvent.by)
-                if !laps.isEmpty {  // the lap a `lap` tap would open now
-                    nextLapType = lapTyping(lapCount + (openStep == nil ? 1 : 0) + 1, laps).lapType
-                }
+                    label: typing.label, startedAt: openStart, lapType: typing.lapType,
+                    excluded: flags[openEvent.id ?? runId] ?? false, eventId: openEvent.id, openedBy: openEvent.by)
+                nextLapType = walk.nextKey()  // the lap an unnamed `lap` tap would open now
+                // The latest of the open segment's start, the last closed pause's end and the last
+                // applied reopen (by arrival), run-epic.md §1.6.
+                lastActivityAt = (pauses.map(\.end) + [arrival.lastReopenAt].compactMap { $0 }).reduce(openStart, max)
             }
             return RunState(
-                status: status, startedAt: startedAt, endedAt: endedAt, open: open,
+                status: status, startedAt: startedAt, endedAt: status == .stopped ? stoppedAt : nil, open: open,
                 nextStep: open != nil ? pending.first?.key : nil, pausedSince: pausedSince, segments: segments,
                 skipped: skipped, pauses: pauses, effects: effects, terminalId: terminalId, nextLapType: nextLapType,
-                lapCount: lapCount,
-                // Skeleton (run-epic.md §1.6), as the server's: the open segment's start or the last
-                // closed pause's end, whichever is later; nil once closed. Stream 2 (ports) adds the
-                // last applied reopen.
-                lastActivityAt: open == nil ? nil : pauses.map(\.end).reduce(openStart, max))
+                lapCount: lapCount, marks: marks, lastActivityAt: lastActivityAt, autoEnded: autoEnded)
         }
     }
 
@@ -608,26 +756,24 @@ public enum RunFold {
         return paused
     }
 
-    /// Closed segments with their labels and lap types (§3.2). Pauses stay whole; each segment's
-    /// `pausedMs` is its overlap with them (T5).
+    /// Closed segments with their labels and lap types (`walk`, run-epic.md §1.2) and their
+    /// `excluded` flags (one per segment; none given: all false). Pauses stay whole; each
+    /// segment's `pausedMs` is its overlap with them (T5).
     static func segments(
-        _ closed: [Clock.Closed], pauses: [RunPause], laps: [TopicTimer.LapType], openPause: Int?
+        _ closed: [Clock.Closed], pauses: [RunPause], walk: inout LapWalk, openPause: Int?, excluded: [Bool] = []
     ) -> [RunSegment] {
-        var lapN = 0
-        return closed.map { c in
-            let typing: (lapType: String?, label: String)
-            if let step = c.step {
-                typing = (nil, step.label)
-            } else {
-                lapN += 1
-                typing = lapTyping(lapN, laps)
-            }
+        var out: [RunSegment] = []
+        for (i, c) in closed.enumerated() {
+            let typing: (lapType: String?, label: String) = c.step.map { (nil, $0.label) } ?? walk.take(c.named)
             let paused = overlap(c.startedAt, c.endedAt, pauses, openPause: openPause)
-            return RunSegment(
-                kind: c.step == nil ? .lap : .step, step: c.step?.key, label: typing.label, startedAt: c.startedAt,
-                endedAt: c.endedAt, activeMs: c.endedAt - c.startedAt - paused, pausedMs: paused,
-                lapType: typing.lapType, eventId: c.eventId, openedBy: c.openedBy)
+            out.append(
+                RunSegment(
+                    kind: c.step == nil ? .lap : .step, step: c.step?.key, label: typing.label,
+                    startedAt: c.startedAt, endedAt: c.endedAt, activeMs: c.endedAt - c.startedAt - paused,
+                    pausedMs: paused, lapType: typing.lapType, eventId: c.eventId, openedBy: c.openedBy,
+                    excluded: i < excluded.count ? excluded[i] : false))
         }
+        return out
     }
 
     // MARK: - Timing
@@ -648,7 +794,7 @@ public enum RunFold {
             startedAt: state.startedAt, endedAt: endedAt, activeMs: endedAt - state.startedAt - paused,
             pausedMs: paused, complete: isComplete(steps: steps, segments: state.segments, skipped: state.skipped),
             edited: false, segments: state.segments, skipped: state.skipped, pauses: state.pauses,
-            terminalId: state.terminalId)
+            terminalId: state.terminalId, marks: state.marks, autoEnded: state.autoEnded)
     }
 }
 

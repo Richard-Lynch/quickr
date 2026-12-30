@@ -43,6 +43,10 @@ import Testing
             return TopicTimer(
                 steps: [], laps: [.init(key: "run", label: "Run"), .init(key: "rest", label: "Rest")])
         }
+        if run.topicId == smoke {
+            let topic = try decode(TopicDetailDTO.self, try #require(try Fixtures.api("getTopic.smoke").body))
+            return try #require(topic.timer)
+        }
         let versions = try decode([TopicVersionDTO].self, try #require(try Fixtures.api("listTopicVersions").body))
         if let version = versions.first(where: { $0.version == run.version }), let timer = version.timer,
             run.topicId == UUID(uuidString: "00000000-0000-4000-8000-000000000001")
@@ -52,8 +56,9 @@ import Testing
         return TopicTimer(steps: [])
     }
 
-    /// The run of test_api_fixtures.py `run_epic` (`RUN_EPIC_IDS[0]`).
-    static let foldV6Run = UUID(uuidString: "0A000000-0000-4000-8000-000000000007")!
+    /// The "Smoke" topic of test_api_fixtures.py `run_epic` (`getTopic.smoke`): four lap types, the
+    /// runs that use fold v6's rules (run-epic.md §1.2 to §1.6).
+    static let smoke = UUID(uuidString: "00000000-0000-4000-8000-000000000020")!
 
     @Test func everyRecordedRunRefoldsToItsRecordedState() throws {
         let runs = try Self.recordedRuns()
@@ -61,11 +66,6 @@ import Testing
         for (name, run) in runs {
             // The server decides a finishing run's discard outside the fold (§3.7).
             guard run.status != .discarded else { continue }
-            // The Smoke run of test_api_fixtures.py `run_epic` uses fold v6's rules (a lap that
-            // names its type, a mark, an exclude, start and stop moves, the automatic stop:
-            // docs/specs/run-epic.md §1.2 to §1.6). This port is fold v5 until stream 2a of
-            // https://github.com/Richard-Lynch/quickr/issues/433 ports v6 and removes this skip.
-            guard run.id != Self.foldV6Run else { continue }
             let state = try RunFold.fold(
                 runId: run.id.uuidString, timer: try Self.timer(of: run), events: run.foldEvents)
             var recorded = run.state
@@ -93,6 +93,39 @@ import Testing
                 timing == (try RunFold.projectTiming(result.run.state, steps: try Self.timer(of: result.run).steps)))
             #expect(result.effect == .applied)
         }
+    }
+
+    /// run-epic.md §1.9: a level-3 server's response has no `excluded`, `marks`, `auto_ended` or
+    /// `last_activity_at`; they read as false, none, false and nil. The same fixtures as the
+    /// level-4 server sends them carry the real values.
+    @Test func testMissingExcludedAndMarksDecodeAsDefaults() throws {
+        func level3(_ name: String) throws -> Data {
+            let root = try JSONSerialization.jsonObject(with: try #require(try Fixtures.api(name).body))
+            return try JSONSerialization.data(withJSONObject: FixtureCoverageTests.asLevel3(root))
+        }
+        let marked = try Self.result("recordRunEvent.mark")
+        #expect(!marked.run.state.marks.isEmpty)
+        let old = try Self.decode(RunEventResultDTO.self, try level3("recordRunEvent.mark"))
+        #expect(old.run.state.marks.isEmpty)
+        #expect(old.run.state.lastActivityAt == nil)
+        #expect(old.run.state.segments.allSatisfy { !$0.excluded })
+        #expect(old.run.state.open.map { !$0.excluded && $0.eventId == nil && $0.openedBy == nil } ?? true)
+        #expect(old.run.events.allSatisfy { $0.event.lapType == nil && $0.event.kind == nil && $0.event.auto == nil })
+
+        let flagged = try Self.result("recordRunEvent.exclude")
+        let excluded = flagged.run.state.segments.map(\.excluded) + [flagged.run.state.open?.excluded ?? false]
+        #expect(excluded.contains(true))
+
+        let ended = try Self.decode(EntryDTO.self, try #require(try Fixtures.api("getEntry.auto_ended").body))
+        #expect(ended.timing?.autoEnded == true)
+        #expect(ended.timing?.segments.last?.excluded == true, "the stuck lap is bad data while the stop stands")
+        let entry = try Self.decode(EntryDTO.self, try level3("getEntry.auto_ended"))
+        #expect(entry.excluded == false)
+        #expect(entry.timing?.autoEnded == false)
+        #expect(entry.timing?.marks.isEmpty == true)
+        #expect(entry.timing?.segments.allSatisfy { !$0.excluded } == true)
+        let run = try Self.decode(RunDTO.self, try #require(try Fixtures.api("getRun.stop_auto").body))
+        #expect(run.state.autoEnded, "derived from the terminal stop's `auto`")
     }
 
     @Test func effectsMapAppliedAndVoid() throws {

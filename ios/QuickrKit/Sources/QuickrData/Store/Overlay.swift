@@ -175,6 +175,7 @@ extension Entry {
         if let notes = patch.notes { self.notes = notes }
         if let source = patch.source { self.source = source }
         if let meta = patch.meta { self.meta = meta }
+        if let excluded = patch.excluded { self.excluded = excluded }  // run-epic.md §1.4
         self.updatedAt = updatedAt
     }
 }

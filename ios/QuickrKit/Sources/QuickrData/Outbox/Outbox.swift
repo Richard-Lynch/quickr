@@ -146,6 +146,10 @@ public struct OutboxSummary: Sendable, Hashable {
     public var failed = 0
     /// Queued items waiting behind a failed one ("Waiting for _failed item_", §7.2).
     public var blocked = 0
+    /// Queued items waiting for the server to be updated (run-epic.md §1.9, "Waiting for the
+    /// server update"): those that need a higher API level than the server reports, and the ones
+    /// queued after them for the same run or entry.
+    public var waitingForServer = 0
     /// An active item's last attempt got no response.
     public var offline = false
     /// The earliest backoff deadline or hold among pending, uncertain and held items: the
@@ -164,8 +168,13 @@ public struct OutboxSummary: Sendable, Hashable {
     static func read(_ db: Database, items: [OutboxItem], now: LeaseInstant) throws -> OutboxSummary {
         var summary = OutboxSummary()
         var scope = OutboxScope(aliases: try OutboxScope.aliases(db))
+        var waiting = ServerLevelHold(
+            serverLevel: try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1"))
         for item in items {
             defer { scope.add(item) }
+            let entity = item.entityKind == .run ? scope.run(item) : item.entityId
+            let waitsForServer = item.state != .inFlight && waiting.holds(item, entity: entity)
+            if waitsForServer { summary.waitingForServer += 1 }
             switch item.state {
             case .failed:
                 summary.failed += 1
@@ -182,7 +191,9 @@ public struct OutboxSummary: Sendable, Hashable {
             if item.state != .inFlight, item.attempts > 0, item.lastError?.status == nil, item.lastError != nil {
                 summary.offline = true
             }
-            guard item.state != .inFlight else { continue }
+            // An item waiting for the server's update has no wake: the level's arrival changes
+            // `sync_state`, which re-reads this summary.
+            guard item.state != .inFlight, !waitsForServer else { continue }
             let deadline = (item.state == .held ? item.hold : item.due) ?? now
             let wake = now.hasPassed(deadline: deadline) ? now : deadline
             if summary.nextWake.map({ wake.ct < $0.ct }) ?? true { summary.nextWake = wake }

@@ -235,10 +235,39 @@ public struct TopicWrites: Sendable {
     /// back to the form (`staleRevision`), which asks for a reload instead. `captured_at` is never
     /// sent with it (the server derives it, T1). On success the entry is in the store (fence
     /// permitting) and a pull follows.
+    ///
+    /// run-epic.md §1.9: while the server reports a level below 4, the save carries no lap type
+    /// and no flag (the older server refuses them), which is only right when leaving them out
+    /// changes nothing. An edit that needs one (`TimingDraft.Edit.needsLevel4`, judged on the
+    /// edit itself) is refused here with `ServerLevelGate.waitingText`: nothing is sent.
+    ///
+    /// Nothing is sent either while a change to the run made on this device is still in the outbox
+    /// (a remove, a move, an exclude, a reopen), under the run's id or an alias that merged into
+    /// it (`RunOverlay.queuedRunChanges`). The edit would freeze the run, and the queued change
+    /// would come back void (`run_edited`). The refusal names what it waits for
+    /// (`QueuedRunChanges.editTimesMessage`): the server's update when a queued item needs it.
     public func updateEntryTiming(entryId: UUID, _ edit: TimingDraft.Edit, expectedRevision: Int) async
         -> Outcome<Entry>
     {
-        let body = EntryUpdateDTO(timing: TimingEditDTO(edit), expectedRevision: expectedRevision)
+        let id = entryId.wireString.lowercased()
+        let level: Int?
+        let queued: QueuedRunChanges
+        let laps: [TopicTimer.LapType]
+        do {
+            (level, queued, laps) = try await store.writer.read { db in
+                let level = try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1")
+                let queued = try RunOverlay.queuedRunChanges(db, runId: id)
+                let stored = try RunOverlay.storedEntry(db, id: id)
+                let timer = try stored.flatMap { try VersionBook(db).info($0.topicId, $0.version).timer }
+                return (level, queued, timer?.laps ?? [])
+            }
+        } catch {
+            return .failed(String(describing: error))
+        }
+        if let message = queued.editTimesMessage { return .failed(message) }
+        let level4 = ServerLevelGate.supports(level, level: 4)
+        if !level4, edit.needsLevel4(laps: laps) { return .failed(ServerLevelGate.waitingText) }
+        let body = EntryUpdateDTO(timing: TimingEditDTO(edit, level4: level4), expectedRevision: expectedRevision)
         return await send(
             { try await client.updateEntry(id: entryId, body, options: options).outcome },
             apply: { db, entry in _ = try ServerLayer.upsert(db, entry: entry) })

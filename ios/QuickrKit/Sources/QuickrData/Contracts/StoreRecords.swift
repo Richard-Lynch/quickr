@@ -377,11 +377,16 @@ public struct RunEventPayload: Codable, Sendable, Hashable {
     public var runId: String
     /// The request body. `event.id` is the item id; `source` is set at send time (outbox.md §4).
     public var event: RunEventInDTO
+    /// The API level the event needs when the body alone doesn't say (run-epic.md §1.9): 4 for a
+    /// `move` of a stop or a mark, which reads like any other move. Never sent; nil on an item
+    /// queued before it existed and for every other event (`OutboxItem.needsLevel` derives those).
+    public var needsLevel: Int?
 
-    public init(topic: TopicRef, runId: String, event: RunEventInDTO) {
+    public init(topic: TopicRef, runId: String, event: RunEventInDTO, needsLevel: Int? = nil) {
         self.topic = topic
         self.runId = runId.lowercased()
         self.event = event
+        self.needsLevel = needsLevel
     }
 
     /// `event.type`, parsed; nil for a type this build doesn't know.
@@ -390,6 +395,7 @@ public struct RunEventPayload: Codable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case topic, event
         case runId = "run_id"
+        case needsLevel = "needs_level"
     }
 }
 

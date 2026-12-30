@@ -1,6 +1,8 @@
 /**
  * The run fold: a run's events in, its state and timing out (timers.md §4, §2.3, as changed
- * by timers2.md §3: fold v4, and lap-move.md §3.3: fold v5, `move`).
+ * by timers2.md §3: fold v4, lap-move.md §3.3: fold v5, `move`, and run-epic.md §1: fold v6,
+ * a lap that names its type, `mark`, `exclude`, moves of the start, the stop and a mark, the
+ * automatic stop and the `reopen` with `gap: "active"`).
  *
  * A port of backend/app/services/run_fold.py, the reference. `shared/fixtures/
  * run-fold-vectors.json` is the contract the server, the PWA and the iOS app all check.
@@ -54,6 +56,8 @@ import { MOVE_TARGET_TYPES, RUN_EVENT_TYPES } from './types';
 
 /** §5: a run lasts at most 7 days from its start. */
 export const MAX_RUN_MS = 7 * 24 * 60 * 60 * 1000;
+/** run-epic.md §1.5: a moved start, at most this before the original. */
+export const START_MOVE_BACK_MS = 24 * 60 * 60 * 1000;
 
 const APPLIED: Effect = Object.freeze({ effect: 'applied', reason: null });
 const effectOf = (reason: VoidReason | null): Effect =>
@@ -79,6 +83,81 @@ export function lapTyping(
 /** The label of the run's `n`-th lap segment (1-based). */
 export function lapLabel(n: number, laps: readonly LapType[] = []): string {
   return lapTyping(n, laps)[1];
+}
+
+/**
+ * The lap segments' types and labels, walked in time order (run-epic.md §1.2): a lap whose
+ * opener names one of the timer's lap types has it (an unknown key reads as none named); else
+ * it takes the type after the previous lap's, wrapping, and the first lap the first type. The
+ * label is the type's label and how many laps of that type there are so far. With no lap types
+ * every lap has no type and reads "Lap n".
+ */
+export class LapWalk {
+  private readonly laps: readonly LapType[];
+  private readonly index = new Map<string, number>();
+  private readonly counts: number[];
+  private previous: number | null = null;
+  private n = 0;
+
+  constructor(laps: readonly LapType[] = []) {
+    this.laps = laps;
+    laps.forEach((t, i) => {
+      if (!this.index.has(t.key)) this.index.set(t.key, i);
+    });
+    this.counts = laps.map(() => 0);
+  }
+
+  /** The index of the type the next lap takes; null with no lap types. */
+  private peek(named: string | null = null): number | null {
+    if (this.laps.length === 0) return null;
+    const i = named === null ? undefined : this.index.get(named);
+    if (i !== undefined) return i;
+    return this.previous === null ? 0 : (this.previous + 1) % this.laps.length;
+  }
+
+  take(named: string | null = null): [lapType: string | null, label: string] {
+    this.n += 1;
+    const i = this.peek(named);
+    const type = i === null ? undefined : this.laps[i];
+    if (i === null || type === undefined) return [null, `Lap ${this.n}`];
+    this.previous = i;
+    const count = (this.counts[i] ?? 0) + 1;
+    this.counts[i] = count;
+    return [type.key, `${type.label} ${count}`];
+  }
+
+  /** The type an unnamed lap would take now; null with no lap types. */
+  nextKey(): string | null {
+    const i = this.peek();
+    return i === null ? null : (this.laps[i]?.key ?? null);
+  }
+}
+
+/**
+ * A walk that has taken every lap of `segments` (closed, then the open one if given) at the
+ * type it has: where the fold's walk stands after them. For the projections that extend a
+ * folded state or timing without its events (`localView.ts`): the next `take()` is the lap an
+ * unnamed `lap` tap opens, `nextKey()` the type after it.
+ */
+export function lapWalkOver(
+  segments: readonly Pick<Segment, 'kind' | 'lap_type'>[],
+  laps: readonly LapType[] = [],
+): LapWalk {
+  const walk = new LapWalk(laps);
+  for (const s of segments) if (s.kind === 'lap') walk.take(s.lap_type);
+  return walk;
+}
+
+/**
+ * Whether every lap of `segments` has the type plain rotation gives it (no lap names a type
+ * out of turn): then the ordinal rule of fold v5 and the walk of fold v6 agree.
+ */
+export function lapsRotate(
+  segments: readonly Pick<Segment, 'kind' | 'lap_type'>[],
+  laps: readonly LapType[] = [],
+): boolean {
+  let n = 0;
+  return segments.every((s) => s.kind !== 'lap' || s.lap_type === lapTyping((n += 1), laps)[0]);
 }
 
 /**
@@ -109,8 +188,8 @@ function foldRun(
   const start = events.find((e) => lc(e.id) === id && e.type === 'start');
   if (!start) throw new Error("the run's start event is missing");
   const effects: Record<string, Effect> = {};
-  const arrival = new Arrival(start, effects);
-  arrival.pass(id, events, frozen);
+  const arrival = new Arrival(id, start, effects);
+  arrival.pass(events, frozen);
   const terminal = arrival.terminal;
 
   const clock = new Clock(timer, start.at, arrival.removed);
@@ -129,17 +208,19 @@ function foldRun(
     else reason = clock.apply(item);
     effects[lc(item.id)] = effectOf(reason);
   }
-  let stoppedAt: number | null = null;
-  if (terminal !== null && terminal.type === 'stop') {
-    stoppedAt = terminal.at;
-    clock.endPause(terminal.at); // stop while paused ends the pause (end_by stop: not movable)
-  }
+  const stop = terminal !== null && terminal.type === 'stop' ? terminal : null;
+  const stopEndedPause = stop !== null && clock.isPaused;
+  if (stop !== null) clock.endPause(stop.at); // stop while paused ends the pause (not movable)
   const walls = arrival
     .wallPairs()
     .filter(([s]) => s.at >= start.at && (end === null || s.at <= end))
     .map(([s, r]): Wall => [s.at, r.at]);
-  const retime = clock.retime(start.at, arrival, walls, stoppedAt, effects); // pass 3
-  const state = clock.state(start.at, terminal, effects);
+  // Pass 3 (lap-move.md §3.3, run-epic.md §1.5): the start and the stop may move too.
+  const retime = clock.retime(start.at, arrival, walls, stop, stopEndedPause, effects);
+  const startedAt = retime.b0;
+  const stoppedAt = stop === null ? null : retime.bEnd;
+  const marks = judgeMarks(arrival, retime.markAt, startedAt, stoppedAt, effects);
+  const state = clock.state(id, startedAt, stoppedAt, terminal, arrival, marks, effects);
   const reopenId = arrival.openReopenId;
   return {
     state:
@@ -148,6 +229,33 @@ function foldRun(
         : state,
     retime,
   };
+}
+
+/**
+ * After pass 3 (run-epic.md §1.3): each mark in arrival order against the run's final start and
+ * end and its own instant after any move. The applied ones, by instant then id. A `kind` this
+ * client doesn't know is kept as it is: every reader treats it as a plain mark.
+ */
+function judgeMarks(
+  arrival: Arrival,
+  markAt: ReadonlyMap<string, number>,
+  startedAt: number,
+  stoppedAt: number | null,
+  effects: Record<string, Effect>,
+): RunMark[] {
+  const out: RunMark[] = [];
+  for (const e of arrival.marks) {
+    const eid = lc(e.id);
+    const at = markAt.get(eid) ?? e.at;
+    let reason: VoidReason | null = null;
+    if (arrival.removed.has(eid)) reason = 'deleted';
+    else if (at < startedAt) reason = 'before_start';
+    else if (stoppedAt !== null && at > stoppedAt) reason = 'after_stop';
+    else if (at > startedAt + MAX_RUN_MS) reason = 'too_long';
+    else out.push({ id: eid, at, label: e.label ?? null, kind: e.kind || 'mark' });
+    effects[eid] = effectOf(reason);
+  }
+  return out.sort((a, b) => a.at - b.at || cmp(a.id, b.id));
 }
 
 /**
@@ -327,19 +435,28 @@ class Arrival {
   /** The pair whose reopen cleared the CURRENT terminal. */
   private openReopen: RolePair | null = null;
   private readonly roles: RolePair[] = [];
+  /** Reopened with gap "active" (run-epic.md §1.6): no gap pause, no wall. */
+  private readonly active: RolePair[] = [];
+  /** Marks in arrival order, judged after pass 3 (run-epic.md §1.3). */
+  readonly marks: RunEvent[] = [];
+  /** Excludes whose target was seen first, in arrival order (run-epic.md §1.4). */
+  readonly excludes: RunEvent[] = [];
   /** Target id (lowercase) → the remove that applied. */
   readonly removed = new Map<string, RunEvent>();
   /** Moves whose target was seen first, in arrival order (judged in pass 3). */
   readonly moves: RunEvent[] = [];
+  private readonly runId: string;
   private readonly start: RunEvent;
   private readonly effects: Record<string, Effect>;
 
-  constructor(start: RunEvent, effects: Record<string, Effect>) {
+  constructor(runId: string, start: RunEvent, effects: Record<string, Effect>) {
+    this.runId = runId;
     this.start = start;
     this.effects = effects;
   }
 
-  pass(runId: string, events: readonly RunEvent[], frozen: Frozen | null): void {
+  pass(events: readonly RunEvent[], frozen: Frozen | null): void {
+    const runId = this.runId;
     events.forEach((e, i) => {
       if (!RUN_EVENT_TYPES.includes(e.type))
         throw new Error(`unknown event type ${JSON.stringify(e.type)}`);
@@ -357,10 +474,12 @@ class Arrival {
       else if (e.type === 'move') {
         reason = this.move(e);
         if (reason === null) return; // its effect is pass 3's
-      } else if (e.type === 'mark' || e.type === 'exclude') {
-        // Accepted, with no effect on the state yet: fold v6 gives them theirs (run-epic.md
-        // §1.3, §1.4).
-        reason = null;
+      } else if (e.type === 'mark') {
+        this.marks.push(e);
+        return; // judged after pass 3 (run-epic.md §1.3)
+      } else if (e.type === 'exclude') {
+        reason = this.exclude(e);
+        if (reason === null) return; // judged after pass 3 (run-epic.md §1.4)
       } else {
         this.accepted.push(e); // next, lap, skip, pause, resume
         return;
@@ -416,6 +535,11 @@ class Arrival {
     this.openReopen = null;
     this.effects[lc(reopen.id)] = effectOf('reverted');
     this.terminal = stop;
+    const activeAt = this.active.indexOf(pair);
+    if (activeAt >= 0) {
+      this.active.splice(activeAt, 1);
+      return null; // no gap pause to restore
+    }
     this.roles.splice(this.roles.indexOf(pair), 1);
     const removal = this.removed.get(lc(stop.id));
     if (removal !== undefined) {
@@ -437,14 +561,25 @@ class Arrival {
     if (e.at > this.start.at + MAX_RUN_MS) return 'too_long';
     const pair: RolePair = [t, e];
     this.openReopen = pair;
-    this.roles.push(pair);
+    // run-epic.md §1.6: with gap "active" the pair is no gap pause and no wall, so the time
+    // between the stop and the reopen is the open segment's own.
+    (e.gap === 'active' ? this.active : this.roles).push(pair);
     this.terminal = null;
     return null;
   }
 
   /**
-   * Eligibility is by type and identity only: a pause, a lap, or a reopened stop, not yet
-   * removed, with `e.at` after it. There is no 7-day bound.
+   * The `at` of the last applied reopen, by arrival (run-epic.md §1.6, `last_activity_at`): the
+   * one the run is open by. A later stop ends it and a discard reverts it, so an earlier reopen
+   * never counts again, whatever its `at`.
+   */
+  lastReopenAt(): number | null {
+    return this.openReopen === null ? null : this.openReopen[1].at;
+  }
+
+  /**
+   * Eligibility is by type and identity only: a pause, a lap, a mark (run-epic.md §1.3) or a
+   * reopened stop, not yet removed, with `e.at` after it. There is no 7-day bound.
    */
   private remove(e: RunEvent): VoidReason | null {
     const target = lc(e.target ?? '');
@@ -453,20 +588,36 @@ class Arrival {
     if (t.type === 'stop') {
       if (!this.roles.some(([s]) => lc(s.id) === target)) return 'no_target';
       this.effects[target] = effectOf('deleted'); // the gap pause goes; its reopen stays applied
-    } else if (t.type !== 'pause' && t.type !== 'lap') return 'no_target';
+    } else if (t.type !== 'pause' && t.type !== 'lap' && t.type !== 'mark') return 'no_target';
     this.removed.set(target, e);
     return null;
   }
 
   /**
+   * run-epic.md §1.4, pass 1: the target must have arrived before it and be a start, a next or
+   * a lap; else `no_target`, for good. An eligible one is judged after pass 3. (The server
+   * refuses an exclude without `excluded`; one here is `no_target` rather than a throw.)
+   */
+  private exclude(e: RunEvent): VoidReason | null {
+    const t = this.seen.get(lc(e.target ?? ''));
+    if (t === undefined || e.excluded == null) return 'no_target';
+    if (t.type !== 'start' && t.type !== 'next' && t.type !== 'lap') return 'no_target';
+    this.excludes.push(e);
+    return null;
+  }
+
+  /**
    * lap-move.md §3.3, pass 1: the target must have arrived BEFORE the move and be a next,
-   * lap, pause or resume (never another move, a start, a stop, a skip or a gap edge); else
-   * `no_target`, for good. An eligible move is judged in pass 3. (The server refuses a move
-   * without `to`; one here, from a malformed queue, is `no_target` rather than a throw.)
+   * lap, pause or resume, or (run-epic.md §1.5) a mark, a stop or the run's own start (never
+   * another move, a merged start or a skip); else `no_target`, for good. An eligible move is
+   * judged in pass 3. (The server refuses a move without `to`; one here, from a malformed
+   * queue, is `no_target` rather than a throw.)
    */
   private move(e: RunEvent): VoidReason | null {
-    const t = this.seen.get(lc(e.target ?? ''));
+    const target = lc(e.target ?? '');
+    const t = this.seen.get(target);
     if (t === undefined || !MOVE_TARGET_TYPES.includes(t.type) || e.to == null) return 'no_target';
+    if (t.type === 'start' && target !== this.runId) return 'no_target';
     this.moves.push(e);
     return null;
   }
@@ -479,6 +630,8 @@ interface Closed {
   ended_at: number;
   event_id: string | null;
   opened_by: OpenedBy | null;
+  /** The lap type its opener named (run-epic.md §1.2). */
+  named: string | null;
 }
 
 type Opener = [eventId: string | null, openedBy: OpenedBy | null];
@@ -492,6 +645,8 @@ class Clock {
   private openStep: TimerStep | null; // null: a lap
   private openStart: number;
   private openEvent: Opener = [null, 'start'];
+  /** The lap type the open segment's opener named. */
+  private openNamed: string | null = null;
   private closed: Closed[] = [];
   private readonly skipped: string[] = [];
   private pauses: Pause[] = [];
@@ -528,7 +683,12 @@ class Clock {
     return n;
   }
 
-  private close(at: number, then: TimerStep | null, opener: Opener): void {
+  private close(
+    at: number,
+    then: TimerStep | null,
+    opener: Opener,
+    named: string | null = null,
+  ): void {
     const [eventId, openedBy] = this.openEvent;
     this.closed.push({
       step: this.openStep,
@@ -536,10 +696,17 @@ class Clock {
       ended_at: at,
       event_id: eventId,
       opened_by: openedBy,
+      named: this.openNamed,
     });
     this.openStep = then;
     this.openStart = at;
     this.openEvent = opener;
+    this.openNamed = named;
+  }
+
+  /** Whether a pause is open. */
+  get isPaused(): boolean {
+    return this.pausedSince !== null;
   }
 
   /**
@@ -594,7 +761,7 @@ class Clock {
         this.close(e.at, this.pop(), [eid, 'next']);
         return null;
       case 'lap':
-        this.close(e.at, null, [eid, 'lap']);
+        this.close(e.at, null, [eid, 'lap'], e.lap_type ?? null);
         return null;
       case 'skip':
         return this.skip(e.step);
@@ -612,7 +779,7 @@ class Clock {
         this.endPause(e.at, eid);
         return null;
       }
-      default: // start, stop, discard, finish, reopen, remove and move never reach pass 2
+      default: // start, stop, discard, finish, reopen, remove, move, mark and exclude never reach pass 2
         throw new Error(`unexpected ${e.type} in pass 2`);
     }
   }
@@ -633,16 +800,18 @@ class Clock {
   }
 
   /**
-   * Pass 3 (lap-move.md §3.3): judge each move in arrival order against the current instants
-   * and retime the boundary or pause edge it names, then rebuild the segments and pauses from
-   * the final instants. Runs after pass 2 (and the stop's end of an open pause) and before
-   * the terminal closes the open segment. Returns the final instants (for the windows).
+   * Pass 3 (lap-move.md §3.3, run-epic.md §1.5): judge each move in arrival order against the
+   * current instants and retime the boundary, pause edge, start, stop or mark it names, then
+   * rebuild the segments and pauses from the final instants. Runs after pass 2 (and the stop's
+   * end of an open pause) and before the terminal closes the open segment. Returns the final
+   * instants (for the windows): `b0` and `bEnd` are the run's start and end after any move.
    */
   retime(
     startedAt: number,
     arrival: Arrival,
     walls: readonly Wall[],
-    stoppedAt: number | null,
+    stop: RunEvent | null,
+    stopEndedPause: boolean,
     effects: Record<string, Effect>,
   ): Retime {
     const r = new Retime(
@@ -656,7 +825,9 @@ class Clock {
       },
       startedAt,
       walls,
-      stoppedAt,
+      stop,
+      stopEndedPause,
+      arrival.marks,
     );
     if (arrival.moves.length === 0) return r;
     for (const m of arrival.moves) effects[lc(m.id)] = r.move(m, arrival, this.removed);
@@ -664,11 +835,10 @@ class Clock {
     const b = r.b;
     this.closed = this.closed.map((c, k) => ({
       ...c,
-      started_at: k === 0 ? startedAt : (b[k - 1] ?? c.started_at),
+      started_at: k === 0 ? r.b0 : (b[k - 1] ?? c.started_at),
       ended_at: b[k] ?? c.ended_at,
     }));
-    const last = b.at(-1);
-    if (last !== undefined) this.openStart = last;
+    this.openStart = b.at(-1) ?? r.b0;
     this.pauses = this.pauses.map((p, j) => {
       const [start, end] = r.edges[j] ?? [p.start, p.end];
       return { ...p, start, end: end ?? p.end };
@@ -678,16 +848,29 @@ class Clock {
     return r;
   }
 
-  state(startedAt: number, terminal: RunEvent | null, effects: Record<string, Effect>): RunState {
+  /**
+   * `startedAt` and `stoppedAt` are the run's start and its terminal stop's instant after any
+   * move (pass 3).
+   */
+  state(
+    runId: string,
+    startedAt: number,
+    stoppedAt: number | null,
+    terminal: RunEvent | null,
+    arrival: Arrival,
+    marks: readonly RunMark[],
+    effects: Record<string, Effect>,
+  ): RunState {
     let status: FoldStatus;
     let endedAt: number | null = null;
     let terminalId: string | null = null;
-    if (terminal !== null && terminal.type === 'stop') {
-      this.endPause(terminal.at); // stop while paused ends the pause
-      this.close(terminal.at, null, [null, null]);
+    let autoEnded = false;
+    if (terminal !== null && terminal.type === 'stop' && stoppedAt !== null) {
+      this.close(stoppedAt, null, [null, null]);
       status = 'stopped';
-      endedAt = terminal.at;
+      endedAt = stoppedAt;
       terminalId = lc(terminal.id);
+      autoEnded = terminal.auto === true;
     } else if (terminal !== null) {
       status = 'discarded';
       this.pausedSince = null;
@@ -697,14 +880,45 @@ class Clock {
       status = this.pausedSince !== null ? 'paused' : 'running';
     }
 
-    const segments = toSegments(this.closed, this.pauses, this.laps, this.pausedSince);
+    const isOpen = status === 'running' || status === 'paused';
+
+    // run-epic.md §1.4: each exclude in arrival order; the last applied one of a target wins.
+    // A segment is known by its opener: the run id for the start's.
+    const openers = new Set(this.closed.map((c) => c.event_id ?? runId));
+    if (isOpen) openers.add(this.openEvent[0] ?? runId);
+    const flags = new Map<string, boolean>();
+    for (const x of arrival.excludes) {
+      const target = lc(x.target ?? '');
+      if (this.removed.has(target)) effects[lc(x.id)] = effectOf('deleted');
+      else if (!openers.has(target))
+        effects[lc(x.id)] = effectOf('no_target'); // a stale tap opened nothing
+      else {
+        flags.set(target, x.excluded === true);
+        effects[lc(x.id)] = APPLIED;
+      }
+    }
+    // The segment an automatic stop closed is excluded unless a flag says otherwise (§1.6).
+    const stuck = autoEnded ? this.closed.at(-1) : undefined;
+    if (stuck !== undefined) {
+      const opener = stuck.event_id ?? runId;
+      if (!flags.has(opener)) flags.set(opener, true);
+    }
+
+    const walk = new LapWalk(this.laps);
+    const segments = toSegments(
+      this.closed,
+      this.pauses,
+      walk,
+      this.pausedSince,
+      this.closed.map((c) => flags.get(c.event_id ?? runId) ?? false),
+    );
     const lapCount = segments.filter((s) => s.kind === 'lap').length;
     let open: OpenSegment | null = null;
     let nextLapType: string | null = null;
-    if (status === 'running' || status === 'paused') {
+    let lastActivityAt: number | null = null;
+    if (isOpen) {
       const step = this.openStep;
-      const [lapType, label] =
-        step === null ? lapTyping(lapCount + 1, this.laps) : [null, step.label];
+      const [lapType, label] = step === null ? walk.take(this.openNamed) : [null, step.label];
       open = {
         index: this.closed.length,
         kind: step === null ? 'lap' : 'step',
@@ -712,13 +926,19 @@ class Clock {
         label,
         started_at: this.openStart,
         lap_type: lapType,
-        excluded: false,
+        excluded: flags.get(this.openEvent[0] ?? runId) ?? false,
         event_id: this.openEvent[0],
         opened_by: this.openEvent[1],
       };
-      // The lap a `lap` tap would open now.
-      if (this.laps.length)
-        nextLapType = lapTyping(lapCount + (step === null ? 1 : 0) + 1, this.laps)[0];
+      nextLapType = walk.nextKey(); // the lap an unnamed `lap` tap would open now
+      // run-epic.md §1.6: the open segment's start, the last closed pause's end, the last
+      // applied reopen.
+      const reopened = arrival.lastReopenAt();
+      lastActivityAt = Math.max(
+        this.openStart,
+        ...this.pauses.map((p) => p.end),
+        ...(reopened === null ? [] : [reopened]),
+      );
     }
     return {
       status,
@@ -735,10 +955,9 @@ class Clock {
       terminal_id: terminalId,
       next_lap_type: nextLapType,
       lap_count: lapCount,
-      marks: [],
-      // run-epic.md §1.6: the open segment's start or the last closed pause's end.
-      last_activity_at:
-        open === null ? null : Math.max(this.openStart, ...this.pauses.map((p) => p.end)),
+      marks: [...marks],
+      last_activity_at: lastActivityAt,
+      ...(autoEnded ? { auto_ended: true } : {}),
     };
   }
 }
@@ -764,20 +983,38 @@ interface Folded {
  * `i + 1` (the closed segments', then the open one's); `edges[j]` is folded pause `P_j`'s
  * `[start, end]` in time order, gap pauses included, the open one last with end null.
  * `walls` are the in-range gaps `[S.at, R.at]` whose gap pause isn't removed; `bEnd` is the
- * terminal stop's instant (unbounded otherwise).
+ * terminal stop's instant (unbounded otherwise). Fold v6 (run-epic.md §1.5): `b0` and `bEnd`
+ * move too, and so does each mark's instant (`markAt`).
  */
 class Retime {
-  readonly b0: number;
-  readonly bEnd: number;
+  private readonly originalStart: number;
+  b0: number;
+  bEnd: number;
+  private readonly terminalId: string | null;
+  /** The pause the terminal stop ended (a run stopped while paused): its end IS the stop. */
+  private readonly stopPause: number | null;
+  /** Each mark's instant (lowercase id), after any move. */
+  readonly markAt = new Map<string, number>();
   readonly walls: readonly Wall[];
   readonly b: number[];
   readonly edges: [number, number | null][];
   /** Target id (lowercase) → what a move of it retimes. By provenance only, never by owner. */
   readonly movable = new Map<string, Mark>();
 
-  constructor(clock: Folded, startedAt: number, walls: readonly Wall[], stoppedAt: number | null) {
+  constructor(
+    clock: Folded,
+    startedAt: number,
+    walls: readonly Wall[],
+    stop: RunEvent | null,
+    stopEndedPause: boolean,
+    marks: readonly RunEvent[],
+  ) {
+    this.originalStart = startedAt;
     this.b0 = startedAt;
-    this.bEnd = stoppedAt ?? Infinity;
+    this.bEnd = stop === null ? Infinity : stop.at;
+    this.terminalId = stop === null ? null : lc(stop.id);
+    this.stopPause = stopEndedPause ? clock.pauses.length - 1 : null;
+    for (const e of marks) if (!this.markAt.has(lc(e.id))) this.markAt.set(lc(e.id), e.at);
     this.walls = walls;
     // With no closed segment, the open one is segment 0 (the start's): no boundary.
     const hasOpen = clock.closed.length > 0;
@@ -846,12 +1083,20 @@ class Retime {
     const t = arrival.seenEvent(target);
     if (removed.has(target) || (t?.type === 'resume' && removed.has(lc(t.pause_id ?? ''))))
       return effectOf('deleted');
+    const to = m.to ?? NaN; // pass 1 refuses a move without one
+    // run-epic.md §1.5, §1.3: the start, the stop and a mark.
+    if (t?.type === 'start') return effectOf(this.moveStart(to, m.at));
+    if (t?.type === 'stop') return effectOf(this.moveStop(target, to, m.at));
+    if (t?.type === 'mark') return effectOf(this.moveMark(target, to, m.at));
     const mark = this.movable.get(target);
     // A stale or void tap, a resume that ended nothing, a gap's edge.
     if (mark === undefined) return effectOf('no_target');
     const [lo, hi] = this.window(mark);
-    const to = m.to ?? NaN; // pass 1 refuses a move without one
-    if (!(lo < to && to < hi) || to > m.at) return effectOf('out_of_range');
+    // Nothing happens later than 7 days after the start event, moved or tapped (§5 `too_long`,
+    // run-epic.md §1.6): the automatic stop, like any stop, must fit after every boundary.
+    if (!(lo < to && to < hi) || to > m.at || to > this.originalStart + MAX_RUN_MS) {
+      return effectOf('out_of_range');
+    }
     const [kind, k] = mark;
     if (kind === 'b') this.b[k] = to;
     else {
@@ -862,6 +1107,58 @@ class Retime {
       }
     }
     return APPLIED;
+  }
+
+  /**
+   * run-epic.md §1.5: the start, to after the original start less 24 hours and before the
+   * first boundary, the first pause, the first gap, the end and the move's own stamp; the run
+   * stays within 7 days.
+   */
+  private moveStart(to: number, movedAt: number): VoidReason | null {
+    const hi = Math.min(
+      this.b[0] ?? Infinity,
+      this.edges[0]?.[0] ?? Infinity,
+      ...this.walls.map(([s]) => s),
+      this.bEnd,
+      movedAt,
+    );
+    if (!(this.originalStart - START_MOVE_BACK_MS < to && to < hi)) return 'out_of_range';
+    if (this.bEnd !== Infinity && this.bEnd - to > MAX_RUN_MS) return 'out_of_range';
+    this.b0 = to;
+    return null;
+  }
+
+  /**
+   * run-epic.md §1.5: the current terminal stop only (a reopened stop is a gap edge), to after
+   * the last boundary, the last pause and the last gap and before the move's own stamp; the
+   * run stays within 7 days. The pause that stop ended ends with it: its start is the bound,
+   * and its end follows.
+   */
+  private moveStop(target: string, to: number, movedAt: number): VoidReason | null {
+    if (target !== this.terminalId) return 'no_target';
+    let lo = this.b.at(-1) ?? this.b0;
+    const lastEdge = this.edges.at(-1);
+    if (lastEdge !== undefined) {
+      const [start, end] = lastEdge;
+      const last = this.edges.length - 1 === this.stopPause;
+      lo = Math.max(lo, last || end === null ? start : end);
+    }
+    lo = Math.max(lo, ...this.walls.map(([, r]) => r));
+    if (!(lo < to && to < movedAt) || to - this.b0 > MAX_RUN_MS) return 'out_of_range';
+    this.bEnd = to;
+    const edge = this.stopPause === null ? undefined : this.edges[this.stopPause];
+    if (edge !== undefined) edge[1] = to;
+    return null;
+  }
+
+  /**
+   * run-epic.md §1.3: a mark, to inside the run and before the move's own stamp. Gaps are no
+   * walls for a mark.
+   */
+  private moveMark(target: string, to: number, movedAt: number): VoidReason | null {
+    if (!(this.b0 < to && to < Math.min(this.bEnd, movedAt))) return 'out_of_range';
+    this.markAt.set(target, to);
+    return null;
   }
 }
 
@@ -881,22 +1178,22 @@ export function overlap(
 }
 
 /**
- * Closed segments with their labels and lap types (timers2.md §3.2). Pauses stay whole;
- * each segment's paused_ms is its overlap with them (T5).
+ * Closed segments with their labels and lap types (`walk`, run-epic.md §1.2) and their
+ * `excluded` flags (one per segment; none given: all false). Pauses stay whole; each segment's
+ * paused_ms is its overlap with them (T5).
  */
 function toSegments(
   closed: readonly Closed[],
   pauses: readonly Pause[],
-  laps: readonly LapType[],
+  walk: LapWalk,
   openPause: number | null,
+  excluded: readonly boolean[] = [],
 ): Segment[] {
-  let lapN = 0;
-  return closed.map((c) => {
+  return closed.map((c, i) => {
     let lapType: string | null = null;
     let label: string;
     if (c.step === null) {
-      lapN += 1;
-      [lapType, label] = lapTyping(lapN, laps);
+      [lapType, label] = walk.take(c.named);
     } else {
       label = c.step.label;
     }
@@ -912,7 +1209,7 @@ function toSegments(
       lap_type: lapType,
       event_id: c.event_id,
       opened_by: c.opened_by,
-      excluded: false,
+      excluded: excluded[i] ?? false,
     };
   });
 }
@@ -952,7 +1249,7 @@ export function projectTiming(state: RunState, timer: FoldTimer): Timing {
     pauses: state.pauses,
     terminal_id: state.terminal_id,
     marks: state.marks,
-    auto_ended: false,
+    auto_ended: state.auto_ended === true,
   };
 }
 
@@ -1011,7 +1308,7 @@ const pauseFromWire = (p: StoredPauseWire): Pause => ({
 
 /** `RunState` as the API carries it (§4.3, timers2.md §3.3). */
 export function stateToWire(state: RunState): RunStateWire {
-  const wire: RunStateWire & Pick<RunState, 'reopen_id' | 'open_event_id'> = {
+  const wire: RunStateWire & Pick<RunState, 'reopen_id' | 'open_event_id' | 'auto_ended'> = {
     ...state,
     started_at: formatInstant(state.started_at),
     ended_at: state.ended_at === null ? null : formatInstant(state.ended_at),
@@ -1030,6 +1327,7 @@ export function stateToWire(state: RunState): RunStateWire {
   };
   delete wire.reopen_id; // not on the wire
   delete wire.open_event_id;
+  delete wire.auto_ended;
   return wire;
 }
 

@@ -1,7 +1,7 @@
 /**
  * TS/Python parity for the run fold: every case in shared/fixtures/run-fold-vectors.json
- * (generated from backend/app/services/run_fold.py by `make vectors`; fold v5,
- * timers2.md §3, lap-move.md §3.3) must give the same state, effects and timing here, and every stored
+ * (generated from backend/app/services/run_fold.py by `make vectors`; fold v6,
+ * timers2.md §3, lap-move.md §3.3, run-epic.md §1: `cases` and `cases_v6`) must give the same state, effects and timing here, and every stored
  * timing in its `timings` section must decode to the served one. Instants are parsed to
  * integer milliseconds.
  */
@@ -42,15 +42,17 @@ interface Vectors {
   meta: { run_id: string; max_run_ms: number; generator_version: number };
   timer_sets: Record<string, FoldTimer>;
   cases: Case[];
+  cases_v6: Case[];
   timings: StoredTiming[];
 }
 
 const vectors = JSON.parse(raw) as Vectors;
+const cases = [...vectors.cases, ...vectors.cases_v6];
 const ran = new Set<string>();
 
 // A case that is skipped, filtered out or lost from the table fails the file.
 afterAll(() => {
-  const names = [...vectors.cases, ...vectors.timings].map((c) => c.name);
+  const names = [...cases, ...vectors.timings].map((c) => c.name);
   const missing = names.filter((n) => !ran.has(n));
   if (missing.length) throw new Error(`run-fold vector cases not run: ${missing.join(', ')}`);
 });
@@ -62,17 +64,16 @@ function timer(c: Case): FoldTimer {
 }
 
 describe('run fold vectors (shared with the backend and iOS)', () => {
-  it('is fold v5, with cases with unique names, and the same limit', () => {
-    // Generator 6 (docs/specs/run-epic.md §1.10) adds `cases_v6`, which this port runs once it
-    // is fold v6 (stream 2b); `cases` reads the same under v5 and v6.
+  it('is fold v6, with cases with unique names, and the same limit', () => {
     expect(vectors.meta.generator_version).toBe(6);
     expect(vectors.cases.length).toBeGreaterThanOrEqual(90);
-    const names = [...vectors.cases, ...vectors.timings].map((c) => c.name);
+    expect(vectors.cases_v6.length).toBeGreaterThanOrEqual(43);
+    const names = [...cases, ...vectors.timings].map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);
     expect(vectors.meta.max_run_ms).toBe(MAX_RUN_MS);
   });
 
-  it.each(vectors.cases.map((c) => [c.name, c] as const))('%s', (name, c) => {
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (name, c) => {
     const state = fold(vectors.meta.run_id, timer(c), c.events.map(eventFromWire), c.frozen);
     expect(stateToWire(state)).toEqual(c.expected.state);
     if (c.expected.timing === null) {

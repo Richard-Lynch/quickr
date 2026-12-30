@@ -47,9 +47,24 @@ public final class EntryActionsModel {
     public private(set) var moveQueued = false
     /// A Move confirmed here is being enqueued.
     public private(set) var moving = false
-    /// Edit times waits: a remove or move is being enqueued or is queued (an edit would void it,
-    /// `run_edited`).
-    public var holdsEditTimes: Bool { removing || removeQueued || moving || moveQueued }
+    /// An exclude of the entry's run is queued (run-epic.md §1.4): Edit times waits for it too. On
+    /// a server below level 4 it stays queued until the server's update (§1.9).
+    public private(set) var excludeQueued = false
+    /// Edit times waits: a remove or move is being enqueued, or a remove, move or exclude is
+    /// queued (an edit would void it, `run_edited`).
+    public var holdsEditTimes: Bool { removing || removeQueued || moving || moveQueued || excludeQueued }
+    /// A queued change of the run waits for the server's update (run-epic.md §1.9).
+    public private(set) var waitingForServer = false
+    /// What the screen says while Edit times waits (`QueuedRunChanges.editTimesMessage`): the
+    /// change it waits for by name, or the server's update. Nil exactly when `holdsEditTimes` is
+    /// false.
+    public var editTimesHoldMessage: String? {
+        var changes = QueuedRunChanges(waitingForServer: waitingForServer)
+        if removing || removeQueued { changes.types.insert(.remove) }
+        if moving || moveQueued { changes.types.insert(.move) }
+        if excludeQueued { changes.types.insert(.exclude) }
+        return changes.types.isEmpty ? nil : changes.editTimesMessage
+    }
     /// What Move can do now (lap-move.md §3.5): read with the outbox, and after
     /// `loadRunEvents()`. `.needsEvents` until read.
     public private(set) var moveAvailability: EntryMoveAvailability = .needsEvents
@@ -115,7 +130,8 @@ public final class EntryActionsModel {
         switch moveAvailability {
         case .unavailable: return nil
         case .needsEvents: return EntryTimingModel.move(row, in: timing, targets: nil)
-        case .available(let targets): return EntryTimingModel.move(row, in: timing, targets: targets, busy: moving || isPending)
+        case .available(let targets):
+            return EntryTimingModel.move(row, in: timing, targets: targets, busy: moving || isPending)
         }
     }
 
@@ -150,29 +166,25 @@ public final class EntryActionsModel {
     /// is never offered over a remove or move queued earlier while `observe()` hasn't read the
     /// outbox yet. Reads `moveAvailability` too.
     public func readQueuedRemove() async throws {
-        let items = try await store.outbox.items(topicId: topicId.wireString)
-        removeQueued = queues(.remove, items)
-        moveQueued = queues(.move, items)
+        read(try await store.queuedRunChanges(runId: entry.entry.id.wireString))
         await readMoveAvailability()
+    }
+
+    private func read(_ changes: QueuedRunChanges) {
+        removeQueued = changes.types.contains(.remove)
+        moveQueued = changes.types.contains(.move)
+        excludeQueued = changes.types.contains(.exclude)
+        waitingForServer = changes.waitingForServer
     }
 
     private func observeRemoves() async {
         do {
-            for try await snapshot in store.observeOutbox(refresh: refresh?.stream()) {
-                removeQueued = queues(.remove, snapshot.items)
-                moveQueued = queues(.move, snapshot.items)
+            // The outbox changed: read the run's queued events again, under any of its ids.
+            for try await _ in store.observeOutbox(refresh: refresh?.stream()) {
+                read(try await store.queuedRunChanges(runId: entry.entry.id.wireString))
                 await readMoveAvailability()
             }
         } catch {}
-    }
-
-    /// `items` hold an active `type` event of the entry's run.
-    private func queues(_ type: RunEventType, _ items: [OutboxItem]) -> Bool {
-        let runId = entry.entry.id.wireString
-        return items.contains { item in
-            item.kind == .runEvent && item.state.isActive && item.entityId.lowercased() == runId
-                && (try? item.runEventPayload())??.type == type
-        }
     }
 
     // MARK: - Move (lap-move.md §3.5, §4.3)

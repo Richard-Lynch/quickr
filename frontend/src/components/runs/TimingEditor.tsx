@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { StepInput as Step, Timing, TimingEdit } from '../../client';
-import { lapLabel } from '../../lib/runs/fold';
+import { isServerBehind } from '../../api/clientVersion';
+import { LapWalk } from '../../lib/runs/fold';
 import { fmtDuration } from '../../lib/runs/format';
 import type { LapType } from '../../lib/runs/types';
 import { Button, IconButton } from '../ui/Button';
@@ -93,7 +94,9 @@ export function TimingEditor({
     setErrorsSeen(serverErrors);
     setStale(new Set());
   }
-  const checked = checkTimingDraft(draft, steps);
+  // A level-3 server refuses the level-4 keys (run-epic.md §1.9): none is sent to one, and a
+  // save that would need one is refused on the form.
+  const checked = checkTimingDraft(draft, steps, undefined, !isServerBehind(), laps);
 
   const errorAt = (path: string): string | undefined =>
     (submitted ? checked.errors[path] : undefined) ??
@@ -128,11 +131,11 @@ export function TimingEditor({
     />
   );
 
-  // Each lap row's label after the save: laps numbered in order through the lap types.
+  // Each lap row's label after the save (run-epic.md §1.2): a lap that names its type keeps
+  // it, any other takes the type after the previous lap's.
+  const walk = new LapWalk(laps);
   const rowLabels = draft.segments.map((seg, i) =>
-    seg.kind === 'lap'
-      ? lapLabel(draft.segments.slice(0, i + 1).filter((x) => x.kind === 'lap').length, laps)
-      : (checked.segments[i]?.label ?? ''),
+    seg.kind === 'lap' ? walk.take(seg.lap_type)[1] : (checked.segments[i]?.label ?? ''),
   );
 
   const used = new Set(draft.segments.map((s) => s.step).filter((k) => k !== null));

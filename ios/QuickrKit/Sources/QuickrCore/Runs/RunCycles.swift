@@ -44,3 +44,14 @@ public enum RunCycles {
         return closed == 0 || open.lapType == timer.laps.first?.key ? closed + 1 : closed
     }
 }
+
+extension RunFold {
+    /// The instant a running run becomes due for its automatic end (run-epic.md §1.6):
+    /// `lastActivityAt` plus the timer's `autoEndMs`. Nil when the timer has none, and when the run
+    /// is paused or closed (a paused run is never due). Only the server ends a run; a client shows
+    /// this instant, and never sends the stop.
+    public static func autoEndAt(_ state: RunState, timer: TopicTimer?) -> Int? {
+        guard let ms = timer?.autoEndMs, state.status == .running, let last = state.lastActivityAt else { return nil }
+        return last + ms
+    }
+}

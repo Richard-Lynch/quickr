@@ -186,16 +186,22 @@ public struct RunWrites: Sendable {
     /// server's and the queued ones), with `now` the stamp a plain tap would get. Its `seg` is the
     /// open segment's index. Throws `RunBackdate.Refused` when the check fails, the kind can't be
     /// backdated, or the run has no target for it, and enqueues nothing then.
+    ///
+    /// `lapType` (run-epic.md §1.2): the type a `lap` opens, sent as `lap_type`; nil rotates.
+    /// `gap` (§1.6): `.active` makes a `reopen` Carry on (`gap: "active"`); nil or `.pause` sends
+    /// none, today's resume. Any other tap ignores both.
     @discardableResult
     public func tap(
         _ type: RunTapType, runId: String, target: RunTapTarget = .current, answers: [String: AnswerValue]? = nil,
         notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil, id: String? = nil,
-        stamp: Int? = nil
+        stamp: Int? = nil, lapType: String? = nil, gap: RunReopenGap? = nil
     ) async throws -> OutboxEnqueueResult? {
         let tapAt = now()
         let device = await device()
         let origin = origin
-        let body = Body(answers: answers, notes: notes, meta: meta)
+        let body = Body(
+            answers: answers, notes: notes, meta: meta, lapType: type == .lap ? lapType : nil,
+            gap: type == .reopen && gap == .active ? gap : nil)
         return try await write { db, now, wall in
             let runs = try RunOverlay.localRuns(db)
             guard let run = runs.first(where: { $0.answers(to: runId) }) else {
@@ -207,8 +213,8 @@ public struct RunWrites: Sendable {
                         now: now, wall: wall)
                 case .reopen, .remove:
                     return try Self.fromEntry(
-                        db, type, runId: runId.lowercased(), target: target, runs: runs, tapAt: tapAt, device: device,
-                        origin: origin, now: now, wall: wall)
+                        db, type, runId: runId.lowercased(), target: target, runs: runs, gap: body.gap, tapAt: tapAt,
+                        device: device, origin: origin, now: now, wall: wall)
                 default:
                     return nil
                 }
@@ -274,15 +280,113 @@ public struct RunWrites: Sendable {
             let event = RunEventInDTO(
                 id: UUID().wireString, type: RunEventType.move.rawValue, at: RunInstant.format(at), target: targetId,
                 to: RunInstant.format(to), device: device)
-            return try Self.enqueue(db, event, topic: topic, runId: routed, origin: origin, now: now, wall: wall)
+            // run-epic.md §1.9: a move of the start, the stop or a mark needs level 4; the body
+            // alone doesn't say which edge its target is.
+            let level: Int?
+            switch moving.edge {
+            case .runStart, .runEnd, .mark: level = 4
+            default: level = nil
+            }
+            return try Self.enqueue(
+                db, event, topic: topic, runId: routed, origin: origin, now: now, wall: wall, needsLevel: level)
         }
     }
 
     /// Reopens the run `runId` routes to (timers2.md §3.4): its terminal stop is the target. From
-    /// its entry when the run isn't in the view (§5.3).
+    /// its entry when the run isn't in the view (§5.3). `gap: .active` is Carry on (run-epic.md
+    /// §1.6): the time since the stop is the lap's own, no pause.
     @discardableResult
-    public func reopen(runId: String) async throws -> OutboxEnqueueResult? {
-        try await tap(.reopen, runId: runId)
+    public func reopen(runId: String, gap: RunReopenGap? = nil) async throws -> OutboxEnqueueResult? {
+        try await tap(.reopen, runId: runId, gap: gap)
+    }
+
+    /// A time marker on the run `runId` routes to (run-epic.md §1.3): one `mark` item. `at` nil
+    /// marks the tap's own stamp; otherwise the marked (backdated) instant, server clock, which
+    /// must be after the run's start and no later than that stamp. `kind` isn't sent (the server
+    /// reads none as a plain mark). Nil when nothing was enqueued: the run isn't in the local view
+    /// (a mark on a closed run known only by its entry isn't written here), it is "resuming" or
+    /// discarded, or `at` is out of range.
+    @discardableResult
+    public func mark(runId: String, at marked: Int? = nil, label: String? = nil) async throws -> OutboxEnqueueResult? {
+        let tapAt = now()
+        let device = await device()
+        let origin = origin
+        return try await write { db, now, wall in
+            if try StoreFence.isRetired(db) { throw StoreError.retired }
+            guard let run = try RunOverlay.localRuns(db).first(where: { $0.answers(to: runId) }), !run.resuming,
+                run.status != .discarded, let topic = try run.topic ?? Self.topicRef(db, run.topicId.wireString)
+            else { return nil }
+            let stamp = try Self.stamp(db, tapAt, ats: try Self.ats(db, run))
+            if let marked, marked <= run.state.startedAt || marked > stamp { return nil }
+            let event = RunEventInDTO(
+                id: UUID().wireString, type: RunEventType.mark.rawValue, at: RunInstant.format(marked ?? stamp),
+                label: label, device: device)
+            return try Self.enqueue(db, event, topic: topic, runId: run.id, origin: origin, now: now, wall: wall)
+        }
+    }
+
+    /// Flags the segment `target` opened as bad data, or clears the flag (run-epic.md §1.4): one
+    /// `exclude` item. `target` is the `lap` or `next` event that opened the segment, or the run
+    /// id for the first one. A run in the view is judged by its events; one that isn't (it
+    /// stopped), by its entry's timing: the target must be one of the segments' `event_id`s or the
+    /// run id. The item waits for the queued item its target names (`OutboxScope`). Nil when
+    /// nothing was enqueued: no such target, a "resuming" or discarded run, or an **edited**
+    /// timing (the server would void it `run_edited`; the flag is then toggled with Edit times).
+    @discardableResult
+    public func exclude(runId: String, target: String, excluded: Bool) async throws -> OutboxEnqueueResult? {
+        let tapAt = now()
+        let device = await device()
+        let origin = origin
+        return try await write { db, now, wall in
+            if try StoreFence.isRetired(db) { throw StoreError.retired }
+            let targetId = target.lowercased()
+            let ats: [Int]
+            let topic: TopicRef?
+            let routed: String
+            if let run = try RunOverlay.localRuns(db).first(where: { $0.answers(to: runId) }) {
+                let openers: Set<RunEventType> = [.start, .next, .lap]
+                guard !run.resuming, run.status != .discarded, run.server?.edited != true,
+                    targetId == run.id
+                        || run.events.contains(where: { $0.id.lowercased() == targetId && openers.contains($0.type) })
+                else { return nil }
+                ats = try Self.ats(db, run)
+                topic = try run.topic ?? Self.topicRef(db, run.topicId.wireString)
+                routed = run.id
+            } else {
+                routed = runId.lowercased()
+                guard let stored = try RunOverlay.storedEntry(db, id: routed), let timing = stored.timing,
+                    !timing.edited,
+                    targetId == routed
+                        || timing.segments.contains(where: { $0.eventId?.lowercased() == targetId })
+                else { return nil }
+                ats = [timing.endedAt]
+                topic = try Self.topicRef(db, stored.topicId)
+            }
+            guard let topic else { return nil }
+            let event = RunEventInDTO(
+                id: UUID().wireString, type: RunEventType.exclude.rawValue,
+                at: RunInstant.format(try Self.stamp(db, tapAt, ats: ats)), target: targetId, excluded: excluded,
+                device: device)
+            return try Self.enqueue(db, event, topic: topic, runId: routed, origin: origin, now: now, wall: wall)
+        }
+    }
+
+    /// Starts a run of `topic` pinned to its current version as stored here (the hold pad's press
+    /// on an idle topic, run-epic.md §2.9). Nil when the topic isn't here.
+    @discardableResult
+    public func startCurrent(topic: TopicRef) async throws -> RunStartResult? {
+        let tapAt = now()
+        let device = await device()
+        let origin = origin
+        return try await write { db, now, wall in
+            guard
+                let version = try Int.fetchOne(
+                    db, sql: "SELECT current_version FROM topic WHERE id = ?", arguments: [topic.id.lowercased()])
+            else { return nil }
+            return try Self.start(
+                db, topic: topic, version: version, id: nil, meta: nil, tapAt: tapAt, device: device, origin: origin,
+                now: now, wall: wall)
+        }
     }
 
     /// Removes a pause, a lap boundary or a reopened stop (`target`, an event id) of the run
@@ -298,8 +402,10 @@ public struct RunWrites: Sendable {
     }
 
     @discardableResult
-    public func lap(runId: String, target: RunTapTarget = .current) async throws -> OutboxEnqueueResult? {
-        try await tap(.lap, runId: runId, target: target)
+    public func lap(runId: String, target: RunTapTarget = .current, lapType: String? = nil) async throws
+        -> OutboxEnqueueResult?
+    {
+        try await tap(.lap, runId: runId, target: target, lapType: lapType)
     }
 
     @discardableResult
@@ -382,6 +488,9 @@ public struct RunWrites: Sendable {
         var answers: [String: AnswerValue]?
         var notes: String?
         var meta: [String: String]?
+        /// A lap's named type and a reopen's gap (run-epic.md §1.2, §1.6); nil sends none.
+        var lapType: String?
+        var gap: RunReopenGap?
     }
 
     func write<T: Sendable>(
@@ -474,7 +583,8 @@ public struct RunWrites: Sendable {
         let event = RunEventInDTO(
             id: id, type: type.rawValue,
             at: RunInstant.format(at), seg: fields.seg, step: fields.step,
-            pauseId: fields.pauseId, target: fields.target,
+            pauseId: fields.pauseId, target: fields.target, lapType: type == .lap ? body.lapType : nil,
+            gap: type == .reopen ? body.gap?.rawValue : nil,
             answers: carries ? body.answers?.mapValues { WireAnswer($0) } : nil,
             notes: carries ? body.notes : nil, meta: body.meta, device: device)
         return try enqueue(db, event, topic: topic, runId: run.id, origin: origin, now: now, wall: wall)
@@ -505,8 +615,9 @@ public struct RunWrites: Sendable {
     /// clamped after the entry's end. Nil when the entry (or its topic) isn't here, it isn't timed,
     /// the topic has an open run (a reopen, A15), or a remove names nothing of the timing.
     private static func fromEntry(
-        _ db: Database, _ type: RunTapType, runId: String, target: RunTapTarget, runs: [LocalRun], tapAt: Int,
-        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date
+        _ db: Database, _ type: RunTapType, runId: String, target: RunTapTarget, runs: [LocalRun],
+        gap: RunReopenGap? = nil, tapAt: Int, device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant,
+        wall: Date
     ) throws -> OutboxEnqueueResult? {
         if try StoreFence.isRetired(db) { throw StoreError.retired }
         guard let stored = try RunOverlay.storedEntry(db, id: runId), let timing = stored.timing,
@@ -527,24 +638,27 @@ public struct RunWrites: Sendable {
         }
         let event = RunEventInDTO(
             id: UUID().wireString, type: type.rawValue,
-            at: RunInstant.format(try stamp(db, tapAt, ats: [timing.endedAt])), target: named, device: device)
+            at: RunInstant.format(try stamp(db, tapAt, ats: [timing.endedAt])), target: named,
+            gap: type == .reopen ? gap?.rawValue : nil, device: device)
         return try enqueue(db, event, topic: topic, runId: runId, origin: origin, now: now, wall: wall)
     }
 
-    /// The ids a remove can name in an entry's timing (timers2.md §3.3): the laps' `event_id`s and
-    /// the pauses' `id`s (a reopened stop's gap pause carries the stop's).
+    /// The ids a remove can name in an entry's timing (timers2.md §3.3, run-epic.md §1.3): the
+    /// laps' `event_id`s, the pauses' `id`s (a reopened stop's gap pause carries the stop's) and
+    /// the marks' ids.
     static func entryTargets(_ timing: Timing) -> Set<String> {
         let laps = timing.segments.filter { $0.openedBy == .lap }.compactMap(\.eventId)
-        return Set((laps + timing.pauses.compactMap(\.id)).map { $0.lowercased() })
+        return Set((laps + timing.pauses.compactMap(\.id) + timing.marks.map(\.id)).map { $0.lowercased() })
     }
 
     private static func enqueue(
         _ db: Database, _ event: RunEventInDTO, topic: TopicRef, runId: String, origin: OutboxOrigin,
-        now: LeaseInstant, wall: Date
+        now: LeaseInstant, wall: Date, needsLevel: Int? = nil
     ) throws -> OutboxEnqueueResult {
         let item = NewOutboxItem(
             id: try .wire(event.id, "event id"),
-            payload: .runEvent(RunEventPayload(topic: topic, runId: runId, event: event)), origin: origin)
+            payload: .runEvent(RunEventPayload(topic: topic, runId: runId, event: event, needsLevel: needsLevel)),
+            origin: origin)
         return try OutboxQueue.enqueue(db, item, holdFor: nil, now: now, wall: wall)
     }
 
@@ -615,7 +729,8 @@ public struct RunWrites: Sendable {
         case .remove:
             guard case .event(let event) = target else { return nil }
             let id = event.lowercased()
-            let named = run.events.contains { $0.id.lowercased() == id && ($0.type == .pause || $0.type == .lap) }
+            let removable: Set<RunEventType> = [.pause, .lap, .mark]  // a mark: run-epic.md §1.3
+            let named = run.events.contains { $0.id.lowercased() == id && removable.contains($0.type) }
             let gap = run.state.pauses.contains { $0.id?.lowercased() == id }
             return named || gap ? Fields(target: id) : nil
         }

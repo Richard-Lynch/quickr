@@ -515,4 +515,31 @@ import Testing
         let edited = Self.timedEntry(endedAt: start + 60_000, startedAt: start, edited: true)
         #expect(!RunPresentation.resumableFromDetail(edited, now: RunInstant.date(start + 1)))
     }
+
+    /// run-epic.md §1.6 (R8, D27): Carry on after an automatic end is offered for seven days from
+    /// the run's start, on the tile and the run screen too.
+    @Test func testAutoEndedRunIsResumableForSevenDays() throws {
+        let start = 1_800_000_000_000
+        var entry = Self.timedEntry(endedAt: start + 360_000, startedAt: start)
+        entry.timing?.autoEnded = true
+        let timing = try #require(entry.timing)
+        let week = RunPresentation.entryReopenWindowMs
+        #expect(RunPresentation.resumable(entry, now: RunInstant.date(start + 360_000 + 16 * 60_000)), "past 15 min")
+        #expect(RunPresentation.resumable(entry, now: RunInstant.date(start + week)))
+        #expect(!RunPresentation.resumable(entry, now: RunInstant.date(start + week + 1)))
+        #expect(RunPresentation.reopenWindowEnd(timing) == start + week)
+        #expect(RunPresentation.reopenGap(timing) == .active, "Carry on: the time since the stop is the lap's")
+        entry.timing?.edited = true
+        #expect(!RunPresentation.resumable(entry, now: RunInstant.date(start + 400_000)), "an edit owns the times")
+    }
+
+    @Test func testManualStopKeepsFifteenMinuteRule() throws {
+        let stop = 1_800_000_000_000
+        let entry = Self.timedEntry(endedAt: stop, startedAt: stop - 3_600_000)
+        let timing = try #require(entry.timing)
+        #expect(RunPresentation.reopenWindowEnd(timing) == stop + RunPresentation.reopenWindowMs)
+        #expect(RunPresentation.resumable(entry, now: RunInstant.date(stop + RunPresentation.reopenWindowMs)))
+        #expect(!RunPresentation.resumable(entry, now: RunInstant.date(stop + RunPresentation.reopenWindowMs + 1)))
+        #expect(RunPresentation.reopenGap(timing) == nil, "today's resume: the gap is a pause")
+    }
 }

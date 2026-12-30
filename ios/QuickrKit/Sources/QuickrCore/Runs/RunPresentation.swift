@@ -198,10 +198,25 @@ public enum RunPresentation {
     /// `reopenWindowMs` of its stop. The store's half (the entry is the topic's latest stop, the
     /// topic has no locally open run: A15, and the run isn't open here already) is
     /// `RunOverlay.resumable(_:entryId:now:)`, which surfaces call; `Entry` alone can't tell.
+    ///
+    /// An automatic end (`timing.autoEnded`, run-epic.md §1.6, D27) is offered "Carry on" for
+    /// seven days from the run's start instead: the 15 minutes are for stops the owner made.
     public static func resumable(_ entry: Entry, now: Date) -> Bool {
         guard let timing = entry.timing, !timing.edited else { return false }
-        return RunInstant.milliseconds(now) - timing.endedAt <= reopenWindowMs
+        return RunInstant.milliseconds(now) <= reopenWindowEnd(timing)
     }
+
+    /// The last instant (epoch ms, inclusive) a stopped run is offered Resume on tiles, toasts and
+    /// the run screen: `reopenWindowMs` after its stop, or, after an automatic end, seven days
+    /// (`entryReopenWindowMs`) after its start (run-epic.md §1.6, R8).
+    public static func reopenWindowEnd(_ timing: Timing) -> Int {
+        timing.autoEnded ? timing.startedAt + entryReopenWindowMs : timing.endedAt + reopenWindowMs
+    }
+
+    /// The `gap` a reopen of this timing's run sends (run-epic.md §1.6): `.active` (Carry on, the
+    /// time since the stop is the lap's own) after an automatic end, nil (today's resume: the gap
+    /// is a pause) after a stop the owner made.
+    public static func reopenGap(_ timing: Timing) -> RunReopenGap? { timing.autoEnded ? .active : nil }
 
     /// `resumable` from the entry detail (OQ-1): unedited, within `entryReopenWindowMs` of the
     /// run's start.

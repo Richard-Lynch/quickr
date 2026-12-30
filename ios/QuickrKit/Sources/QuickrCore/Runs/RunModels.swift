@@ -268,13 +268,18 @@ public struct RunState: Sendable, Hashable {
     /// segment's start, the last resume, the last applied reopen. Nil when the run isn't open or
     /// the state came from a server that doesn't send it.
     public var lastActivityAt: Int?
+    /// The terminal is an automatic stop (run-epic.md §1.6): what `Timing.autoEnded` projects. Not
+    /// a wire field of the state: the fold sets it, and the DTO mapping derives it from the run's
+    /// events (`RunFold.autoEnded`).
+    public var autoEnded: Bool
 
     public init(
         status: RunStatus, startedAt: Int, endedAt: Int?, open: RunOpenSegment?, nextStep: String?,
         pausedSince: Int?, segments: [RunSegment], skipped: [String], pauses: [RunPause],
         effects: [String: RunEffect], terminalId: String? = nil, nextLapType: String? = nil, lapCount: Int? = nil,
-        reopenId: String? = nil, marks: [RunMark] = [], lastActivityAt: Int? = nil
+        reopenId: String? = nil, marks: [RunMark] = [], lastActivityAt: Int? = nil, autoEnded: Bool = false
     ) {
+        self.autoEnded = autoEnded
         self.marks = marks
         self.lastActivityAt = lastActivityAt
         self.terminalId = terminalId

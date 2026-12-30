@@ -100,7 +100,8 @@ extension FakeServer {
         let target = state.runAliases[path] ?? path
         let event = RunEvent(
             id: eventId, type: type, at: at, seg: body.seg, step: body.step, pauseId: body.pauseId?.lowercased(),
-            target: body.target?.lowercased(), to: to)
+            target: body.target?.lowercased(), to: to, lapType: body.lapType, label: body.label, kind: body.kind,
+            excluded: body.excluded, gap: body.gap.flatMap(RunReopenGap.init(rawValue:)))
 
         if var run = state.runs[target] {
             if let stored = run.bodies[eventId] {
