@@ -119,7 +119,7 @@ struct RunPanel: View {
                     idleHeader
                 }
                 if padOffered {
-                    HoldPad(topic: topic, run: run.flatMap { $0.isOpen ? $0 : nil }, pressed: $padPressed)
+                    RunInputArea(topic: topic, run: run.flatMap { $0.isOpen ? $0 : nil }, padPressed: $padPressed)
                 }
                 if let run, run.isOpen {
                     OpenRunBody(run: run, onBoundary: openBoundary) { controls }

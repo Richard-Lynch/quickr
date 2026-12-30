@@ -31,7 +31,8 @@ import Synchronization
 ///   later one is held for the rest of the launch, so the launch's next pull is still in flight
 ///   whenever a test taps (#239);
 /// - `-QuickrSeedTikTok` (T2-M1): the fake server also has TikTok, timed with no steps and the lap
-///   types Run and Rest (timers2.md §3.1's `tiktok`), and no questions; with
+///   types Run and Rest (timers2.md §3.1's `tiktok`; Inhale, Hold, Exhale and Rest with
+///   `-QuickrSmokeLaps`), and no questions; with
 ///   `-QuickrTikTokAlert`, Run has an alert 5 s in. `-QuickrRunControls` shows
 ///   `UITestRunControls` (another device's reopen or remove of the latest run);
 /// - `-QuickrSeedAppearance` (T2-WIRE): the fake server's Mood is teal with 🙂 and the tags
@@ -1020,6 +1021,13 @@ extension FakeServer {
         let alerts =
             ProcessInfo.processInfo.arguments.contains("-QuickrTikTokAlert")
             ? #"[{"key": "cue", "label": "Cue", "at": "5s", "at_ms": 5000}]"# : "[]"
+        // `-QuickrSmokeLaps` (run-epic.md §2.9): Inhale, Hold, Exhale and Rest, for the hold pad's slides.
+        if ProcessInfo.processInfo.arguments.contains("-QuickrSmokeLaps") {
+            let laps = ["Inhale", "Hold", "Exhale", "Rest"].map {
+                #"{"key": "\#($0.lowercased())", "label": "\#($0)", "alerts": [], "target_ms": null}"#
+            }
+            return #"{"steps": [], "laps": [\#(laps.joined(separator: ", "))], "variables": [], "auto_end_ms": null, "run_noun": null}"#
+        }
         return #"""
             {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": \#(alerts), "target_ms": null},
                                    {"key": "rest", "label": "Rest", "alerts": [], "target_ms": null}],
