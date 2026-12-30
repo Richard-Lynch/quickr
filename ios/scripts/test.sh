@@ -28,10 +28,10 @@ fi
 # CI's ~3-core runner starves a hosted run that executes every Swift Testing test of every target
 # at once (main-actor suites stalled for minutes). There, cap how many run concurrently in the
 # test process (IOS_TEST_PARALLEL_WIDTH, default 4; forwarded through TEST_RUNNER_). Local runs
-# keep the default, fully parallel.
-if [[ -n "${CI:-}" ]]; then
+# keep the default, fully parallel, except ios-check-ci which mirrors CI locally.
+if [[ -n "${CI:-}" || -n "${IOS_TEST_PARALLEL_WIDTH:-}" ]]; then
   export TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="${IOS_TEST_PARALLEL_WIDTH:-4}"
-  echo "ios: CI: at most $TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH tests at a time in the test process"
+  echo "ios: at most $TEST_RUNNER_SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH tests at a time in the test process"
 fi
 # A hung test fails after IOS_TEST_ALLOWANCE seconds (default 300; a test may raise its own
 # executionTimeAllowance up to IOS_TEST_MAX_ALLOWANCE, default 600) instead of stalling the run.

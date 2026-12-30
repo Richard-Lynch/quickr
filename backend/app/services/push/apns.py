@@ -65,7 +65,7 @@ MAX_PAYLOAD_BYTES = 4096
 MAX_TITLE_LENGTH = 120
 RELEVANCE_SCORE = 0.8
 # The body of a reminder to a device below the iOS minimum ends with this.
-OUTDATED_SUFFIX = " · update quickR to log from here"
+OUTDATED_SUFFIX = " · update trackR to log from here"
 TIMEOUT = httpx.Timeout(10, connect=5)
 
 _DEVICE_PATH = re.compile(r"/3/device/[0-9A-Fa-f]+")

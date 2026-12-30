@@ -45,8 +45,8 @@ public enum TopicWriteMessage {
     /// sync-protocol.md §11: "Needs a connection" when used offline.
     public static let offline = "Needs a connection. Connect to the internet, then try again."
     public static let notReady = "This server hasn’t finished syncing yet. Try again in a moment."
-    public static let switched = "quickR switched to another server. Open this topic again."
-    public static let resyncing = "quickR is resyncing, try again in a moment."
+    public static let switched = "trackR switched to another server. Open this topic again."
+    public static let resyncing = "trackR is resyncing, try again in a moment."
     /// The latest copy couldn't be read, so nothing on screen moved.
     public static let staleRevision = "This topic was changed elsewhere. Try again."
     /// A Details save still answered `staleRevision` after its last attempt (``TopicSettingsModel``).

@@ -40,7 +40,12 @@ import Testing
         let appearance = try Self.decode(
             #"{"color": "teal", "icon": {"kind": "emoji", "value": "🧪"}, "tags": ["Health"]}"#)
         let header = try #require(TopicHeaderContent.make(for: Self.topic(appearance)))
-        #expect(header == TopicHeaderContent.make(appearance: appearance, name: "Water"))
+        // Field by field: each value captures the shared runtime's app theme, which
+        // `ThemeRuntimeTests` may switch between the two builds; a palette colour doesn't depend on it.
+        let made = try #require(TopicHeaderContent.make(appearance: appearance, name: "Water"))
+        #expect(header.name == made.name && header.glyph == made.glyph && header.tags == made.tags)
+        #expect(header.showsRule == made.showsRule)
+        #expect(header.theme.tint == made.theme.tint && header.theme.tintSoft == made.theme.tintSoft)
         #expect(header.name == "Water")
         #expect(header.glyph == .emoji("🧪"))
         #expect(header.tags == ["Health"])
@@ -56,7 +61,7 @@ import Testing
         #expect(header.glyph == .emoji("💧"))
         #expect(header.tags == ["Health", "daily", "Gym"])
         #expect(header.showsRule)
-        #expect(header.theme == TopicTheme(appearance: appearance, name: "Water"))
+        #expect(header.theme == TopicTheme(appearance: appearance, name: "Water", appTheme: header.theme.appTheme))
         #expect(header.theme.tint != TopicTheme.default.tint)
     }
 
@@ -74,9 +79,11 @@ import Testing
         let emoji = try #require(TopicHeaderContent.make(appearance: .init(icon: .emoji("🚬")), name: "Smoking"))
         #expect(emoji.glyph == .emoji("🚬"))
         #expect(!emoji.showsRule)
-        #expect(emoji.theme.tint == TopicTheme.default.tint)
-        #expect(emoji.theme.tintSoft == TopicTheme.default.tintSoft)
-        #expect(emoji.theme.onTint == TopicTheme.default.onTint)
+        // The accent tokens of the app theme it was built with (a host test may switch the runtime's).
+        let accent = TopicTheme(appearance: nil, name: "", appTheme: emoji.theme.appTheme)
+        #expect(emoji.theme.tint == accent.tint)
+        #expect(emoji.theme.tintSoft == accent.tintSoft)
+        #expect(emoji.theme.onTint == accent.onTint)
 
         let tags = try #require(TopicHeaderContent.make(appearance: .init(tags: ["Gym"]), name: "Lifting"))
         #expect(tags.glyph == nil)

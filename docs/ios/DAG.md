@@ -1,4 +1,4 @@
-# quickR iOS: execution DAG (M0 PR → M7)
+# trackR iOS: execution DAG (M0 PR → M7)
 
 Author: Fable (planning sub-agent), 2026-10-17. Adopted by the orchestrator with one
 change: stacked branches via `rebase --onto` instead of merge-commit PRs (see move 3).

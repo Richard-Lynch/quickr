@@ -82,7 +82,7 @@ public struct SyncStatus: Sendable, Hashable {
     /// A rebuild is staging (also while idle between runs).
     public var rebuilding = false
     public var epochSuspect = false
-    /// "This address now points to a different quickR server" (§8.3).
+    /// "This address now points to a different trackR server" (§8.3).
     public var identityMismatch = false
     /// `server_time − device_time` (§10).
     public var skewMilliseconds: Double = 0

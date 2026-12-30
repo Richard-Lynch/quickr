@@ -64,8 +64,9 @@ public struct AnyEndpoint: Sendable {
     /// Decodes a success body and maps it to its domain model.
     public let decodeResponse: @Sendable (Data) throws -> any Sendable
 
-    /// Whether the success response is JSON (or empty). Only `exportEntriesCsv` isn't.
-    public var hasJSONResponse: Bool { responseType != CSVBody.self }
+    /// Whether the success response is JSON (or empty). Only `exportEntriesCsv` and
+    /// `getFeedbackScreenshot` aren't.
+    public var hasJSONResponse: Bool { responseType != CSVBody.self && responseType != ImageBody.self }
 }
 
 /// Every operation the iOS client knows, by `operationId` (sync-protocol.md §13.2 G1).
@@ -150,6 +151,18 @@ public enum Endpoints {
     public static let sendApnsTestPush = Endpoint<ApnsDeviceRefDTO, PushTestResultDTO>(
         "sendApnsTestPush", .post, "/api/v1/push/apns/devices/test")
 
+    /// Feedback (feedback.md §9). Online only. Query `include` (repeated) on list and get; list
+    /// also `status` (repeated), `source`, `kind`, `cursor`, `limit`.
+    public static let listFeedback = Endpoint<EmptyBody, FeedbackPageDTO>("listFeedback", .get, "/api/v1/feedback")
+    public static let getFeedback = Endpoint<EmptyBody, FeedbackDTO>(
+        "getFeedback", .get, "/api/v1/feedback/{feedback_id}")
+    /// Triage; iOS sends only `status` (§12.3).
+    public static let updateFeedback = Endpoint<FeedbackUpdateDTO, FeedbackDTO>(
+        "updateFeedback", .patch, "/api/v1/feedback/{feedback_id}")
+    /// The image bytes (not JSON).
+    public static let getFeedbackScreenshot = Endpoint<EmptyBody, ImageBody>(
+        "getFeedbackScreenshot", .get, "/api/v1/feedback/{feedback_id}/screenshots/{index}")
+
     public static let all: [AnyEndpoint] = [
         health.erased, listQuestionTypes.erased, getLimits.erased, getClientVersions.erased, listTopics.erased,
         createTopic.erased,
@@ -160,7 +173,8 @@ public enum Endpoints {
         getTopicTiming.erased, getQuestionSeries.erased, getPushConfig.erased,
         createPushSubscription.erased, deletePushSubscription.erased, sendTestPush.erased,
         registerApnsDevice.erased, deleteApnsDevice.erased, sendApnsTestPush.erased,
-        registerLiveActivity.erased, deleteLiveActivity.erased,
+        registerLiveActivity.erased, deleteLiveActivity.erased, listFeedback.erased, getFeedback.erased,
+        updateFeedback.erased, getFeedbackScreenshot.erased,
     ]
 
     public static func named(_ operationId: String) -> AnyEndpoint? {

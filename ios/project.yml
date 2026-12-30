@@ -6,7 +6,7 @@ name: quickR
 options:
   bundleIdPrefix: com.bahumia
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "27.0"
   createIntermediateGroups: true
   developmentLanguage: en
 
@@ -18,11 +18,11 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     TARGETED_DEVICE_FAMILY: "1"
-    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "27.0"
     SUPPORTS_MACCATALYST: NO
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
     SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-    MARKETING_VERSION: "0.4.3"
+    MARKETING_VERSION: "0.4.9"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -60,10 +60,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.bahumia.quickr
         PRODUCT_NAME: QuickR
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # The alternate icons (themes.md §4.3): every AppIcon-<id>.appiconset that ios/scripts/icons.sh
+        # renders from shared/icons.json, so the icon list changes without a project.yml edit.
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: quickR
+        CFBundleDisplayName: trackR
+        # Siri synonyms for the old name (#339), so "Log Sleep in quickR" can keep working for people
+        # used to it; the App Shortcut phrases say `.applicationName`, the display name. Apple documents
+        # synonyms for Intents-extension apps, so check on a device that App Shortcuts honour them.
+        INAlternativeAppNames:
+          - INAlternativeAppName: quickR
+            INAlternativeAppNamePronunciationHint: quicker
         # Export compliance, answered once for every TestFlight/App Store build: the app's only
         # encryption is the OS's own (TLS through URLSession, the Keychain), which is exempt.
         # Set it to true if the app ever ships its own cryptography (ios/README.md, TestFlight).
@@ -89,7 +98,7 @@ targets:
           - com.bahumia.quickr.refresh
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: quickR connects to your quickR server on the local network.
+        NSLocalNetworkUsageDescription: trackR connects to your trackR server on the local network.
         CFBundleURLTypes:
           - CFBundleURLName: com.bahumia.quickr
             CFBundleURLSchemes:
@@ -133,7 +142,7 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
-        CFBundleDisplayName: quickR
+        CFBundleDisplayName: trackR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -156,7 +165,7 @@ targets:
     info:
       path: NotificationService/Info.plist
       properties:
-        CFBundleDisplayName: quickR Notification Service
+        CFBundleDisplayName: trackR Notification Service
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -205,9 +214,7 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
 
-  # AppIntentsTesting UI tests, apart from QuickRUITests: AppIntentsTesting.framework needs the
-  # iOS 27 runtime's AppIntentsTypeSupport, so on iOS 26 the bundle fails to load and takes the
-  # runner down. check-ios runs this plan only on iOS 27+ simulators.
+  # AppIntentsTesting runs as a separate plan on every supported simulator.
   QuickRIntentsTests:
     type: bundle.ui-testing
     platform: iOS

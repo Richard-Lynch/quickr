@@ -113,7 +113,8 @@ public enum DeepLink {
         case .runDetails(let ref, let runId, let fix):
             let fixQuery = fix.map { "&fix=\($0.addingPercentEncoding(withAllowedCharacters: fixAllowed) ?? $0)" }
             return "/t/\(ref)/record?finish=\(runId.uuidString.lowercased())" + (fixQuery ?? "")
-        case .entry(let ref, let entryId): return "/t/\(ref)/entries/\(entryId.uuidString.lowercased())"
+        case .entry(let ref, let entryId, let editTimes):
+            return "/t/\(ref)/entries/\(entryId.uuidString.lowercased())" + (editTimes ? "?times=1" : "")
         case .editQuestions(let ref): return "/t/\(ref)/edit"
         case .topicSettings(let ref): return "/t/\(ref)/settings"
         }
@@ -177,7 +178,7 @@ public enum DeepLink {
             }
         case 2:
             guard rest[0] == "entries" || rest[0] == "sessions", let id = UUID(uuidString: rest[1]) else { return nil }
-            return .entry(ref, entryId: id)
+            return .entry(ref, entryId: id, editTimes: query.contains { $0.name == "times" && $0.value == "1" })
         default: return nil
         }
     }

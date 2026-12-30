@@ -67,12 +67,12 @@ public enum IntentLogging {
 
         public var description: String {
             switch self {
-            case .noStore: "quickR isn't set up yet: open it to connect to your server."
-            case .topicNotFound: "That topic isn't on your current quickR server."
+            case .noStore: "trackR isn't set up yet: open it to connect to your server."
+            case .topicNotFound: "That topic isn't on your current trackR server."
             case .topicArchived: "That topic is archived."
-            case .otherServer: "That reminder is from another quickR server."
+            case .otherServer: "That reminder is from another trackR server."
             case .invalid(let message): message
-            case .storeUnavailable: "quickR couldn't save the entry. Open quickR to log it."
+            case .storeUnavailable: "trackR couldn't save the entry. Open trackR to log it."
             }
         }
     }
@@ -91,7 +91,7 @@ public enum IntentLogging {
         /// for the updated build, and no flush sends it; the result says so (`saying`).
         public var clientOutdated = false
 
-        /// `text`, with "Saved on this iPhone. Update quickR to sync." while outdated.
+        /// `text`, with "Saved on this iPhone. Update trackR to sync." while outdated.
         public func saying(_ text: String) -> String { ClientOutdated.saying(text, outdated: clientOutdated) }
 
         /// Which server and generation it went to.

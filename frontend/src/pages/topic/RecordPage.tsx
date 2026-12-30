@@ -175,6 +175,7 @@ function TimedRecord({
   const actions = useRunActions();
   const { toast } = useToast();
   const leave = useLeave();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const ref = { id: topic.id, slug: topic.slug, name: topic.name };
   const finishId = params.get('finish');
@@ -290,6 +291,7 @@ function TimedRecord({
           }
           // Resume from the toast for its usual lifetime (as iOS); the lasting offer is the Resume
           // under Start and on the idle tile, for OQ-1's window. The tap re-checks the stop.
+          // "Adjust times": the entry just recorded (its id is the run's) with its times open.
           toast({
             title: `Saved ${topic.name}: ${fmtDuration(totalMs)}`,
             ...(runCtx
@@ -300,6 +302,10 @@ function TimedRecord({
                   },
                 }
               : {}),
+            secondary: {
+              label: 'Adjust times',
+              onClick: () => void navigate(`/t/${topic.slug}/entries/${run.id}?times=1`),
+            },
           });
           leave();
         }}

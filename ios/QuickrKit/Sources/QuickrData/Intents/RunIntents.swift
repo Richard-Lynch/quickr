@@ -17,7 +17,7 @@ public enum RunIntents {
 
         public var description: String {
             switch self {
-            case .stale: "This widget was for another quickR server. It's refreshing: try again in a moment."
+            case .stale: "This widget was for another trackR server. It's refreshing: try again in a moment."
             }
         }
 
@@ -90,7 +90,7 @@ enum RunIntentDialog {
 /// that moved on does nothing. Not offered in Shortcuts.
 public struct RunWidgetIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Timer Button"
-    public static let description = IntentDescription("A button on a quickR timer widget or Control.")
+    public static let description = IntentDescription("A button on a trackR timer widget or Control.")
     public static let isDiscoverable = false
     public static let supportedModes: IntentModes = .background
 
@@ -183,7 +183,7 @@ public struct AdvanceRunIntent: LiveActivityIntent {
 /// one, on the only open run (several are asked; a start without one asks for the topic).
 public struct RunActionIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Timer"
-    public static let description = IntentDescription("Starts, advances, pauses, resumes or stops a quickR timer.")
+    public static let description = IntentDescription("Starts, advances, pauses, resumes or stops a trackR timer.")
     public static let supportedModes: IntentModes = .background
 
     @Parameter(title: "Action", default: .next) public var action: RunActionKind

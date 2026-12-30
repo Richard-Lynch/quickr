@@ -94,17 +94,17 @@ public enum RunIntentOutcome: Sendable, Hashable {
         case .paused(let topic): return "Paused \(topic)."
         case .resumed(let topic): return "Resumed \(topic)."
         case .saved(let topic, let ms): return "Saved \(topic): \(duration(ms))."
-        case .savedNeedsDetails(_, let ms): return "Saved \(duration(ms)). Open quickR to add details."
+        case .savedNeedsDetails(_, let ms): return "Saved \(duration(ms)). Open trackR to add details."
         case .alreadyRunning(let topic): return "\(topic) is already running."
         case .notRunning(let topic, let finishing):
-            return finishing ? "\(topic) is already stopped. Open quickR to add details." : "\(topic) isn't running."
+            return finishing ? "\(topic) is already stopped. Open trackR to add details." : "\(topic) isn't running."
         case .alreadyPaused(let topic): return "\(topic) is already paused."
         case .notPaused(let topic): return "\(topic) isn't paused."
         case .moved(let topic): return "\(topic) has moved on since: nothing was changed."
-        case .notTimed(let topic): return "\(topic) isn't timed: log it in quickR."
+        case .notTimed(let topic): return "\(topic) isn't timed: log it in trackR."
         case .archived(let topic): return "\(topic) is archived."
         case .topicNotFound: return IntentLogging.Failure.topicNotFound.description
-        case .nothingRunning: return "Nothing is running in quickR."
+        case .nothingRunning: return "Nothing is running in trackR."
         case .chooseTopic: return "Which topic?"
         case .ignored(let topic): return topic.map { "\($0): already on it." } ?? "Already on it."
         }
@@ -133,7 +133,7 @@ public struct RunIntentResult: Sendable, Hashable {
         self.wrote = wrote
     }
 
-    /// On screen, with "Saved on this iPhone. Update quickR to sync." while outdated.
+    /// On screen, with "Saved on this iPhone. Update trackR to sync." while outdated.
     public var shownText: String { ClientOutdated.saying(outcome.shownText, outdated: clientOutdated) }
 
     /// Spoken, likewise.

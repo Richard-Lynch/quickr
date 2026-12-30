@@ -13,7 +13,7 @@ import Testing
 
     /// The server's 426 body: the repo's Problem envelope plus the two levels.
     static func outdatedBody(minimum: Int = above) -> String {
-        #"{"code":"client_outdated","detail":"This version of quickR is too old for the server.","errors":[],"#
+        #"{"code":"client_outdated","detail":"This version of trackR is too old for the server.","errors":[],"#
             + #""min_client_level":\#(minimum),"client_level":\#(APILevel.current)}"#
     }
 

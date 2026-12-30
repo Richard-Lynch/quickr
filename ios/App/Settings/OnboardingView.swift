@@ -45,11 +45,11 @@ struct OnboardingView: View {
     private var serverStep: some View {
         VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("quickR")
+                Text("trackR")
                     .font(.qr(.largeTitle))
                     .foregroundStyle(.qr.accent)
                     .accessibilityAddTraits(.isHeader)
-                Text("Log the things you track in a tap or two. Connect to your quickR server to start.")
+                Text("Log the things you track in a tap or two. Connect to your trackR server to start.")
                     .font(.qr(.body))
                     .foregroundStyle(.qr.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)

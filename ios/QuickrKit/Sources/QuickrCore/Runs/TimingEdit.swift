@@ -450,4 +450,21 @@ public struct TimingEditClock: Sendable, Hashable {
         else { return nil }
         return Int(date.timeIntervalSince1970.rounded(.down)) * 1000
     }
+
+    /// A field's text as its date and its time of day (split at the first space or `T`), for the
+    /// fields at accessibility sizes, where the whole text doesn't fit on a line; the time is
+    /// empty when there's no separator. `joined` puts them back.
+    public static func split(_ text: String) -> (date: String, time: String) {
+        guard let at = text.firstIndex(where: isSeparator) else { return (text, "") }
+        return (String(text[..<at]), String(text[text.index(after: at)...]))
+    }
+
+    /// The date and time fields as one text (`split`'s inverse). A separator typed into the date
+    /// is dropped, so it can't move the rest of the date into the time.
+    public static func joined(date: String, time: String) -> String {
+        let date = date.filter { !isSeparator($0) }
+        return time.isEmpty ? date : "\(date) \(time)"
+    }
+
+    private static func isSeparator(_ c: Character) -> Bool { c == " " || c == "T" }
 }

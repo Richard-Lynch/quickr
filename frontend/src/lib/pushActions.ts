@@ -308,7 +308,7 @@ export async function handleReminderAction(opts: ReminderActionOptions): Promise
     return {
       kind: 'notify',
       title: `Couldn’t log ${topic}`,
-      body: 'The topic is archived. Open quickR to log.',
+      body: 'The topic is archived. Open trackR to log.',
     };
   }
 
@@ -346,7 +346,7 @@ export async function handleReminderAction(opts: ReminderActionOptions): Promise
       return {
         kind: 'notify',
         title: `Couldn’t log ${topic}`,
-        body: 'This reminder’s entry was deleted. Open quickR to log again.',
+        body: 'This reminder’s entry was deleted. Open trackR to log again.',
       };
     case 'failed':
       return refused(sent.item, topic, opts.outbox);
@@ -381,7 +381,7 @@ async function handleStartAction(
     return {
       kind: 'notify',
       title: `Couldn’t start ${topic}`,
-      body: 'The topic is archived. Open quickR to log.',
+      body: 'The topic is archived. Open trackR to log.',
     };
   }
 
@@ -439,7 +439,7 @@ async function handleStartAction(
         return {
           kind: 'notify',
           title: `Couldn’t start ${topic}`,
-          body: 'This version of the topic isn’t timed. Open quickR to log it.',
+          body: 'This version of the topic isn’t timed. Open trackR to log it.',
         };
       }
       return refused(sent.item, topic, opts.outbox, 'start');
@@ -461,24 +461,24 @@ async function refused(
     return {
       kind: 'notify',
       title,
-      body: `This reminder came from another quickR server, so nothing was ${verb === 'log' ? 'logged' : 'started'}.`,
+      body: `This reminder came from another trackR server, so nothing was ${verb === 'log' ? 'logged' : 'started'}.`,
     };
   }
   if (code === 'topic_archived') {
-    return { kind: 'notify', title, body: 'The topic is archived. Open quickR to log.' };
+    return { kind: 'notify', title, body: 'The topic is archived. Open trackR to log.' };
   }
   if (item.last_error?.status === 404) {
     return { kind: 'notify', title, body: 'The topic was deleted.' };
   }
   const reason = item.last_error?.message ?? 'The server refused it';
-  return { kind: 'notify', title, body: `${reason}. Open quickR to fix it.` };
+  return { kind: 'notify', title, body: `${reason}. Open trackR to fix it.` };
 }
 
 function alreadyLogged(q: PushQuickr, value: unknown): ActionFeedback {
   return {
     kind: 'notify',
     title: 'Already logged',
-    body: `This reminder was already logged as ${answerLabel(q, value)}. Open quickR to change it.`,
+    body: `This reminder was already logged as ${answerLabel(q, value)}. Open trackR to change it.`,
   };
 }
 

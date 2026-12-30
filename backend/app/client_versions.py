@@ -48,7 +48,7 @@ _CHANNEL_PLATFORMS: dict[str, Platform] = {"ios": "ios", "ui": "web"}
 
 OUTDATED_STATUS = 426
 OUTDATED_DETAIL = (
-    "This version of quickR is too old for the server. Update it from TestFlight (or reload the "
+    "This version of trackR is too old for the server. Update it from TestFlight (or reload the "
     "web app) to keep syncing. Nothing on this device has been lost."
 )
 
@@ -194,7 +194,10 @@ class ClientVersionMiddleware:
     def __init__(self, app: ASGIApp, prefix: str = "/api/v1") -> None:
         self.app = app
         self.prefix = prefix
-        self.exempt = frozenset({f"{prefix}/health", f"{prefix}/client-versions"})
+        # The App Store Connect webhook is Apple, not a client (docs/specs/feedback.md §5).
+        self.exempt = frozenset(
+            {f"{prefix}/health", f"{prefix}/client-versions", f"{prefix}/webhooks/app-store-connect"}
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if (

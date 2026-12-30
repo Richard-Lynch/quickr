@@ -147,7 +147,7 @@ async function notify(alert: PlannedAlert, src: AlertSource): Promise<void> {
       ? await navigator.serviceWorker.getRegistration().catch(() => undefined)
       : undefined);
   if (!reg) return;
-  await reg.showNotification(src.topic?.name ?? 'quickR', {
+  await reg.showNotification(src.topic?.name ?? 'trackR', {
     body: `${alert.label} · ${alert.segment}`,
     tag: `quickr.alert.${alert.id}`,
     data: { url: src.topic ? `/t/${src.topic.slug}/record` : '/' },

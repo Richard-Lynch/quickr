@@ -92,7 +92,8 @@ describe('"Active now" on the topics page', () => {
   it('counts a paused run as active', async () => {
     h = renderRunApp('/', dueMorning(), (s) => seedRun(s, [{ type: 'pause', s: 30 }]), [vitamins]);
     const active = await screen.findByRole('region', { name: /Active now/ });
-    expect(within(active).getByTestId('card-status')).toHaveTextContent('Paused · Shower');
+    expect(within(active).getByTestId('card-state')).toHaveTextContent('Paused');
+    expect(within(active).getByTestId('card-lap')).toHaveTextContent('Shower');
     expect(morning()).toHaveLength(1);
   });
 
@@ -183,7 +184,7 @@ describe('"Active now" on the topics page', () => {
     );
   });
 
-  it('pauses and resumes from the title row', async () => {
+  it('pauses and resumes from the card’s button row', async () => {
     h = renderRunApp('/', dueMorning(), (s) => seedRun(s), [vitamins]);
     const active = await screen.findByRole('region', { name: /Active now/ });
     const pause = within(active).getByTestId('card-pause');
@@ -192,7 +193,7 @@ describe('"Active now" on the topics page', () => {
     await waitFor(() => expect(h?.server.events()).toHaveLength(1), { timeout: 4000 });
     expect(h.server.events()[0]).toMatchObject({ type: 'pause' });
     const resume = await within(section('Active now')).findByTestId('card-resume');
-    expect(within(section('Active now')).getByTestId('card-status')).toHaveTextContent('Paused');
+    expect(within(section('Active now')).getByTestId('card-state')).toHaveTextContent('Paused');
     await waitFor(() => expect(resume).toBeEnabled());
     await userEvent.click(resume);
     await waitFor(() => expect(h?.server.events()).toHaveLength(2), { timeout: 4000 });

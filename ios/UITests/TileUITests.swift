@@ -102,7 +102,7 @@ final class TileUITests: XCTestCase {
 
     /// The active card's inline controls (active-surfaces.md §3.2), on a stopwatch against the
     /// UI-test fake server (`launchWithStopwatch`; the demo store has no timed topic): started,
-    /// the card offers Lap with Stop beside it and Pause; Lap records a lap right there, on home;
+    /// the card offers Lap, Stop and Pause in one row; Lap records a lap right there, on home;
     /// Stop stops the run from home (Workout's required questions open its answers form).
     @MainActor
     func testActiveCardInlineLapAndStop() {
@@ -117,15 +117,18 @@ final class TileUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(lap, prefix: "Lap"), lap.label)
         XCTAssertTrue(stop.exists)
         XCTAssertTrue(stop.label.hasPrefix("Stop"), stop.label)
-        XCTAssertTrue(card.descendants(matching: .any)["tile.workout.pause"].firstMatch.exists)
-        // Inline: the primary fills the row, Stop sits beside it.
+        let pause = card.descendants(matching: .any)["tile.workout.pause"].firstMatch
+        XCTAssertTrue(pause.exists)
+        // One row, Lap, Stop, Pause, at 3 : 1 : 1 (§3.2).
         XCTAssertEqual(lap.frame.midY, stop.frame.midY, accuracy: 2, "one row")
+        XCTAssertEqual(stop.frame.midY, pause.frame.midY, accuracy: 2, "one row")
         XCTAssertLessThan(lap.frame.maxX, stop.frame.minX + 1, "Lap, then Stop")
-        XCTAssertGreaterThan(lap.frame.width, stop.frame.width, "the primary takes the row")
-        // The headline badge's text (its icon carries the badge's id too, labelled "Timer").
+        XCTAssertLessThan(stop.frame.maxX, pause.frame.minX + 1, "Stop, then Pause")
+        XCTAssertGreaterThan(lap.frame.width, stop.frame.width * 2, "the primary takes the row")
+        // The open lap's label, in the stack beside the clock.
         func headline(_ text: String) -> XCUIElement {
             card.descendants(matching: .any).matching(
-                NSPredicate(format: "identifier == 'run.status' AND label CONTAINS %@", text)
+                NSPredicate(format: "identifier == 'tile.workout.lap' AND label CONTAINS %@", text)
             ).firstMatch
         }
         XCTAssertTrue(headline("Lap 1").exists, "the headline names the open lap")
@@ -147,8 +150,8 @@ final class TileUITests: XCTestCase {
     }
 
     /// The active card at the largest accessibility text size (§3.2, §7), on Morning against the
-    /// UI-test fake server: Pause moves under the headline and the primary stacks over a
-    /// full-width Stop; Pause, Stop and the primary can all be reached, and Pause and Stop work.
+    /// UI-test fake server: the button row stacks, the primary over Stop over Pause, all full
+    /// width; Pause, Stop and the primary can all be reached, and Pause and Stop work.
     @MainActor
     func testActiveCardStacksAtAnAccessibilitySize() {
         let app = XCUIApplication()
@@ -177,22 +180,13 @@ final class TileUITests: XCTestCase {
         reveal(stop, in: app)
         XCTAssertGreaterThanOrEqual(stop.frame.minY, next.frame.maxY, "Stop stacks under the primary")
         XCTAssertEqual(stop.frame.width, next.frame.width, accuracy: 2, "both full width")
-        // Pause moves under the headline (not in the title row) and keeps a 44 pt target.
-        let headline = card.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == 'run.status' AND label BEGINSWITH 'Running'")
-        ).firstMatch
-        XCTAssertTrue(headline.exists, "the headline")
-        XCTAssertGreaterThanOrEqual(pause.frame.minY, headline.frame.maxY, "Pause under the headline")
-        XCTAssertLessThan(pause.frame.maxY, next.frame.minY, "Pause sits above the controls row")
+        // Pause last, under Stop, full width, with at least a 44 pt target.
+        reveal(pause, in: app)
+        XCTAssertGreaterThanOrEqual(pause.frame.minY, stop.frame.maxY, "Pause stacks under Stop")
+        XCTAssertEqual(pause.frame.width, stop.frame.width, accuracy: 2, "full width")
         XCTAssertGreaterThanOrEqual(pause.frame.height, 44, "a 44 pt target")
-        XCTAssertTrue(next.isHittable && stop.isHittable)
+        XCTAssertGreaterThanOrEqual(stop.frame.height, 44, "a 44 pt target")
         attach(app, "tiles-active-card-ax")
-
-        // Pause can be reached and works: scroll it into view (it sits above the row), tap it.
-        let down = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        for _ in 0..<4 where !pause.isHittable {
-            down.press(forDuration: 0.05, thenDragTo: down.withOffset(CGVector(dx: 0, dy: 150)))
-        }
         XCTAssertTrue(pause.isHittable, "Pause can be reached")
         Thread.sleep(forTimeInterval: 0.6)  // past the run controls' tap cooldown (450 ms)
         pause.tap()

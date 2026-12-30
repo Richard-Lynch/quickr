@@ -437,7 +437,7 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
             labels = list(
                 (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
             )
-            assert labels[-3:-1] == ["reopen", "remove"]  # then 'move' (a8b5c1d6e437)
+            assert labels[-3:-1] == ["reopen", "remove"]  # then 'move' (b9c6d2e7f548)
             await conn.execute(
                 text(
                     "INSERT INTO run_events (id, run_id, type, at, source, target_id) VALUES"
@@ -482,10 +482,10 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
 
 
 async def test_run_event_move_round_trip(clean_db: None) -> None:
-    """a8b5c1d6e437 (lap-move.md §3.2): the 'move' type and ``run_events.to_at``, null for the
+    """b9c6d2e7f548 (lap-move.md §3.2): the 'move' type and ``run_events.to_at``, null for the
     events already stored. A downgrade drops the column and leaves the enum value (Postgres can't
     drop it)."""
-    before = "f7a4b0c5d326"
+    before = "a8b5c1d6e437"
     await _alembic(command.downgrade, before)
     try:
         async with get_engine().begin() as conn:

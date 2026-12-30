@@ -9,7 +9,7 @@ import Testing
 
 /// V8 (client-versions.md §4.1): a widget, Control, App Intent, Action button or Live Activity
 /// button write while this build is outdated. The item is durable, no request is made, and the
-/// result says "Saved on this iPhone. Update quickR to sync." (Notification actions:
+/// result says "Saved on this iPhone. Update trackR to sync." (Notification actions:
 /// `NotificationActionHandlerTests`.)
 @Suite(.timeLimit(.minutes(2))) struct ClientOutdatedSurfaceTests {
     static let mood = WidgetWritesTests.mood

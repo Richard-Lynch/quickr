@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { StepInput as Step, Timing, TimingEdit } from '../../client';
 import { lapLabel } from '../../lib/runs/fold';
@@ -8,18 +8,34 @@ import { Button, IconButton } from '../ui/Button';
 import { Banner } from '../ui/Card';
 import { Checkbox, Field, Input, Select } from '../ui/Field';
 import { Icon } from '../ui/Icon';
+import { cn } from '../ui/cn';
+import { stepLabel } from './AdjustTimeSheet';
 import {
   checkTimingDraft,
   draftFromTiming,
+  joinLocal,
   localTimeNote,
+  NUDGE_STEPS,
+  nudgeTarget,
   withNewPause,
   withNewSegment,
+  withNudge,
   withSegmentStep,
+  splitLocal,
   type FieldErrors,
   type TimingDraft,
 } from './timingEdit';
 
 const LAP = '__lap__';
+
+/** A segment's or pause's card: its times beside the remove button, or the step's select. */
+const ROW =
+  '@container/row grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]';
+/**
+ * A time in a card too narrow to give it 16rem beside the remove button (large text, #350) takes
+ * the card's whole width; a pause's start then goes under the button.
+ */
+const NARROW_ROW_SPAN = '@max-[19rem]/row:col-span-full';
 
 interface Props {
   timing: Timing;
@@ -41,13 +57,19 @@ interface Props {
   stale: { onReload: () => void; reloading: boolean } | null;
   onSave: (edit: TimingEdit) => void;
   onCancel: () => void;
+  /**
+   * The time to open at (a lap row's tap, `segments.1.ended_at`): scrolled into view, marked,
+   * and its steppers focused.
+   */
+  focus?: string | undefined;
 }
 
 /**
  * The Edit times form (timers.md §3.8): the start, each segment's step (or lap) and end, the
- * skipped steps and the pauses. Durations update as you type; a save sends the whole
- * `TimingEdit`, checked first with the server's rules. The server's own 422 messages show on
- * the field they name.
+ * skipped steps and the pauses. Every time has steppers under it (−1 min … +1 min) that move it
+ * without typing, clamped so it never crosses its neighbours (`withNudge`). Durations update as
+ * you type or step; a save sends the whole `TimingEdit`, checked first with the server's rules.
+ * The server's own 422 messages show on the field they name.
  */
 export function TimingEditor({
   timing,
@@ -59,6 +81,7 @@ export function TimingEditor({
   stale: staleEntry,
   onSave,
   onCancel,
+  focus,
 }: Props) {
   const [draft, setDraft] = useState<TimingDraft>(() => draftFromTiming(timing));
   const [submitted, setSubmitted] = useState(false);
@@ -80,6 +103,30 @@ export function TimingEditor({
     touch(path);
     setDraft(next);
   };
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!focus) return;
+    // A frame on: the sheet's showModal (its parent's effect, after this one) takes the focus.
+    const frame = requestAnimationFrame(() => {
+      const group = formRef.current?.querySelector<HTMLElement>(
+        `[data-testid="timing-nudge-${focus}"]`,
+      );
+      if (!group) return;
+      // jsdom has no scrollIntoView.
+      if ('scrollIntoView' in group) group.scrollIntoView({ block: 'center' });
+      group.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focus]);
+  const nudger = (path: string, label: string) => (
+    <Nudger
+      path={path}
+      label={label}
+      focused={path === focus}
+      can={(seconds) => nudgeTarget(draft, path, seconds) !== null}
+      onStep={(seconds) => update(path, withNudge(draft, path, seconds))}
+    />
+  );
 
   // Each lap row's label after the save: laps numbered in order through the lap types.
   const rowLabels = draft.segments.map((seg, i) =>
@@ -94,6 +141,7 @@ export function TimingEditor({
 
   return (
     <form
+      ref={formRef}
       noValidate
       className="flex flex-col gap-5"
       aria-label="Edit times"
@@ -129,18 +177,16 @@ export function TimingEditor({
         error={errorAt('started_at')}
         hint={localTimeNote(draft.started_at) ?? undefined}
       >
-        {({ id, describedBy, invalid }) => (
-          <Input
-            id={id}
-            type="datetime-local"
-            step={1}
-            aria-describedby={describedBy}
-            aria-invalid={invalid || undefined}
+        {(ids) => (
+          <TimeInput
+            {...ids}
+            label="Started"
             value={draft.started_at}
-            onChange={(e) => update('started_at', { ...draft, started_at: e.target.value })}
+            onChange={(value) => update('started_at', { ...draft, started_at: value })}
           />
         )}
       </Field>
+      {nudger('started_at', 'Started')}
 
       <section aria-label="Segments" className="flex flex-col gap-2">
         <h3 className="text-sm font-semibold text-ink-soft">Segments</h3>
@@ -151,10 +197,7 @@ export function TimingEditor({
             const stepError = errorAt(`segments.${String(i)}.step`);
             const endError = errorAt(`segments.${String(i)}.ended_at`);
             return (
-              <li
-                key={seg.uid}
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
+              <li key={seg.uid} className={ROW}>
                 <Field label={`Segment ${n}`} error={stepError}>
                   {({ id, describedBy, invalid }) => (
                     <Select
@@ -184,7 +227,7 @@ export function TimingEditor({
                 <Field
                   label={`Segment ${n} ended`}
                   error={endError}
-                  className="col-start-1 sm:col-start-auto"
+                  className={cn('col-start-1 sm:col-start-auto', NARROW_ROW_SPAN)}
                   hint={
                     localTimeNote(seg.ended_at) ??
                     (shown?.active_ms != null
@@ -194,25 +237,23 @@ export function TimingEditor({
                       : undefined)
                   }
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Segment ${n} ended`}
                       value={seg.ended_at}
-                      onChange={(e) =>
+                      onChange={(value) =>
                         update(`segments.${String(i)}.ended_at`, {
                           ...draft,
                           segments: draft.segments.map((s, j) =>
-                            j === i ? { ...s, ended_at: e.target.value } : s,
+                            j === i ? { ...s, ended_at: value } : s,
                           ),
                         })
                       }
                     />
                   )}
                 </Field>
+                {nudger(`segments.${String(i)}.ended_at`, `Segment ${n} ended`)}
                 <IconButton
                   label={`Remove segment ${n}`}
                   size="sm"
@@ -286,49 +327,43 @@ export function TimingEditor({
                 pauses: draft.pauses.map((x, j) => (j === i ? { ...x, [field]: value } : x)),
               });
             return (
-              <li
-                key={p.uid}
-                className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-xl border border-line bg-paper/40 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-              >
+              <li key={p.uid} className={ROW}>
                 <Field
                   label={`Pause ${n} started`}
                   error={errorAt(`pauses.${String(i)}.start`)}
                   hint={localTimeNote(p.start) ?? undefined}
+                  className={NARROW_ROW_SPAN}
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Pause ${n} started`}
                       value={p.start}
-                      onChange={(e) => set('start', e.target.value)}
+                      onChange={(value) => set('start', value)}
                     />
                   )}
                 </Field>
+                {nudger(`pauses.${String(i)}.start`, `Pause ${n} started`)}
                 <Field
                   label={`Pause ${n} ended`}
                   error={errorAt(`pauses.${String(i)}.end`)}
                   hint={localTimeNote(p.end) ?? undefined}
-                  className="col-start-1 sm:col-start-auto"
+                  className={cn('col-start-1 sm:col-start-auto', NARROW_ROW_SPAN)}
                 >
-                  {({ id, describedBy, invalid }) => (
-                    <Input
-                      id={id}
-                      type="datetime-local"
-                      step={1}
-                      aria-describedby={describedBy}
-                      aria-invalid={invalid || undefined}
+                  {(ids) => (
+                    <TimeInput
+                      {...ids}
+                      label={`Pause ${n} ended`}
                       value={p.end}
-                      onChange={(e) => set('end', e.target.value)}
+                      onChange={(value) => set('end', value)}
                     />
                   )}
                 </Field>
+                {nudger(`pauses.${String(i)}.end`, `Pause ${n} ended`)}
                 <IconButton
                   label={`Remove pause ${n}`}
                   size="sm"
-                  className="col-start-2 row-start-1 mt-8 self-start hover:bg-danger-soft hover:text-danger sm:col-start-3"
+                  className="col-start-2 row-start-1 mt-8 self-start hover:bg-danger-soft hover:text-danger sm:col-start-3 @max-[19rem]/row:mt-0"
                   onClick={() =>
                     update('pauses', { ...draft, pauses: draft.pauses.filter((_, j) => j !== i) })
                   }
@@ -374,5 +409,119 @@ export function TimingEditor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * A time to the second, as a `datetime-local`. Where that would be cut (under 16rem: large text,
+ * #350), a date input and a time-of-day input (the time the steppers move) on lines of their own
+ * take its place. Both are rendered and a container query shows one; the hidden one is out of
+ * the tab order and the accessibility tree.
+ */
+function TimeInput({
+  id,
+  describedBy,
+  invalid,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  describedBy: string | undefined;
+  invalid: boolean;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { date, time } = splitLocal(value);
+  const shared = { 'aria-describedby': describedBy, 'aria-invalid': invalid || undefined };
+  return (
+    <div className="@container">
+      <Input
+        id={id}
+        type="datetime-local"
+        step={1}
+        className="@max-[16rem]:hidden"
+        {...shared}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <div className="hidden flex-col gap-1.5 @max-[16rem]:flex">
+        <Input
+          type="date"
+          aria-label={`${label}, date`}
+          className="@max-[16rem]:px-2.5"
+          {...shared}
+          value={date}
+          onChange={(e) => onChange(joinLocal(e.target.value, time))}
+        />
+        <Input
+          type="time"
+          step={1}
+          aria-label={`${label}, time`}
+          className="@max-[16rem]:px-2.5"
+          {...shared}
+          value={time}
+          onChange={(e) => onChange(joinLocal(date, e.target.value))}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** "−1 min", "−10 s", "+1 s": a stepper's text. */
+const nudgeText = (seconds: number): string => {
+  const n = Math.abs(seconds);
+  return `${seconds < 0 ? '−' : '+'}${n % 60 === 0 ? `${String(n / 60)} min` : `${String(n)} s`}`;
+};
+
+/**
+ * A boundary's steppers: −1 min, −10 s, −1 s, +1 s, +10 s, +1 min, each a button named in full
+ * ("10 seconds earlier") in a group named after the time it moves. A step clamps at the
+ * neighbours; one that can't move the time at all is disabled. `focused` marks the time a lap
+ * row's tap opened the form at.
+ */
+function Nudger({
+  path,
+  label,
+  can,
+  onStep,
+  focused,
+}: {
+  path: string;
+  label: string;
+  focused: boolean;
+  can: (seconds: number) => boolean;
+  onStep: (seconds: number) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={`Move ${label}`}
+      tabIndex={focused ? -1 : undefined}
+      data-focused={focused || undefined}
+      className={cn(
+        '@container col-span-full -mt-1 outline-none',
+        focused && 'rounded-2xl bg-accent-soft p-1.5',
+      )}
+      data-testid={`timing-nudge-${path}`}
+    >
+      {/* One row of six, or two of three where they'd be cut (large text). */}
+      <div className="grid grid-cols-3 gap-1 @min-[19rem]:grid-cols-6">
+        {NUDGE_STEPS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-label={`${label}: ${stepLabel(s)}`}
+            data-testid={`timing-nudge-${path}-${s < 0 ? '-' : '+'}${String(Math.abs(s))}`}
+            disabled={!can(s)}
+            onClick={() => onStep(s)}
+            className="h-11 min-w-0 rounded-full border border-line bg-surface px-1 font-mono text-xs font-semibold whitespace-nowrap text-ink tabular hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {nudgeText(s)}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

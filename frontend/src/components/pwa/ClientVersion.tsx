@@ -36,7 +36,7 @@ type Phase = 'updating' | 'failed' | 'confirm' | 'deferred';
 
 /**
  * Shown while the bundle is outdated (§5.2): the forced update starts at once, under a
- * blocking "Updating quickR…" overlay. When it can't complete (offline, or a forced reload
+ * blocking "Updating trackR…" overlay. When it can't complete (offline, or a forced reload
  * already happened this session) the overlay asks the user to reload. Unsaved form changes
  * are asked about first; "Not now" leaves a bar so the text can be copied out.
  */
@@ -78,7 +78,7 @@ export function ClientOutdated({ deps = browserDeps }: { deps?: () => ForceUpdat
         open
         onClose={() => setPhase('deferred')}
         onConfirm={() => run(false)}
-        title="quickR needs an update"
+        title="trackR needs an update"
         body={
           <p>
             You have unsaved changes. Updating reloads the app and discards them. Your queued
@@ -100,7 +100,7 @@ export function ClientOutdated({ deps = browserDeps }: { deps?: () => ForceUpdat
       >
         <div className="flex w-full max-w-sm items-center gap-3 rounded-2xl border border-line bg-ink py-2 pr-2 pl-4 text-paper shadow-float">
           <Icon name="alert" className="size-4.5 shrink-0" />
-          <p className="min-w-0 flex-1 text-sm font-semibold">quickR needs an update</p>
+          <p className="min-w-0 flex-1 text-sm font-semibold">trackR needs an update</p>
           <button
             type="button"
             className="h-9 shrink-0 rounded-full bg-accent px-4 text-sm font-semibold text-on-accent"
@@ -125,14 +125,14 @@ export function ClientOutdated({ deps = browserDeps }: { deps?: () => ForceUpdat
           <>
             <Spinner className="size-7 text-accent" />
             <p id="client-outdated-title" className="font-display text-xl font-semibold">
-              Updating quickR…
+              Updating trackR…
             </p>
           </>
         ) : (
           <>
             <Icon name="cloudOff" className="size-7 text-ink-soft" />
             <p id="client-outdated-title" className="font-display text-xl font-semibold">
-              quickR needs an update. Connect to the internet and reload.
+              trackR needs an update. Connect to the internet and reload.
             </p>
             <p className="text-sm text-ink-soft">Your unsynced changes are safe on this device.</p>
             <Button variant="primary" onClick={() => run(true)}>
@@ -172,7 +172,7 @@ export function ServerBehindBanner() {
       <div className="flex w-full max-w-md animate-rise items-start gap-3 rounded-2xl border border-line bg-surface py-2.5 pr-2 pl-4 text-sm shadow-float">
         <Icon name="info" className="mt-0.5 size-4.5 shrink-0 text-ink-soft" />
         <p className="min-w-0 flex-1">
-          The quickR server is older than this app. It keeps working, but deploy the server to
+          The trackR server is older than this app. It keeps working, but deploy the server to
           finish the update.
         </p>
         <button

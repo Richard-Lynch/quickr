@@ -7,9 +7,9 @@ import XCTest
 /// level below this build.
 final class ClientVersionUITests: XCTestCase {
     static let updateMessage =
-        "quickR needs an update to keep syncing with your server. Your unsynced changes (1) are safe on this iPhone."
+        "trackR needs an update to keep syncing with your server. Your unsynced changes (1) are safe on this iPhone."
     static let serverBehindMessage =
-        "The quickR server is older than this app. It keeps working, but deploy the server to finish the update."
+        "The trackR server is older than this app. It keeps working, but deploy the server to finish the update."
 
     override func setUp() {
         continueAfterFailure = false
@@ -178,7 +178,7 @@ final class ClientVersionUITests: XCTestCase {
         XCTAssertFalse(banner.exists)
     }
 
-    /// The widgets' "Update quickR" line (§4.1), in the widget gallery: the Home Screen's topic and
+    /// The widgets' "Update trackR" line (§4.1), in the widget gallery: the Home Screen's topic and
     /// due-list widgets and the Lock Screen's rectangular one.
     @MainActor
     func testWidgetsSayUpdateQuickR() {
@@ -194,7 +194,7 @@ final class ClientVersionUITests: XCTestCase {
                 let widget = app.descendants(matching: .any)[id]
                 XCTAssertTrue(widget.waitForExistence(timeout: 5), id)
                 let line = widget.descendants(matching: .any)
-                    .matching(NSPredicate(format: "label CONTAINS %@", "Update quickR")).firstMatch
+                    .matching(NSPredicate(format: "label CONTAINS %@", "Update trackR")).firstMatch
                 XCTAssertTrue(line.exists, "\(id) has no update line")
             }
             app.terminate()

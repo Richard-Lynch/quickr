@@ -3,7 +3,8 @@ import SwiftUI
 
 // Not iOS-only like the rest of the tokens: it is pure SwiftUI, and QuickrDesignTests checks it on the
 // host (nil appearance → the accent tokens, the glyph fallback). The colours resolve lazily, from
-// `Colors.xcassets` (accent) or `TopicColors.xcassets` (a palette colour), both in `Bundle.module`.
+// `ThemeColors.xcassets` (the app theme's accent, themes.md §2.2) or `TopicColors.xcassets` (a
+// palette colour), both in `Bundle.module`.
 
 /// The colours and glyph a topic's appearance resolves to (appearance.md §4.1). `tint` is the fill
 /// (buttons, accent bar), `tintSoft` the wash (card background), `onTint` the text on `tint`. Read it
@@ -22,13 +23,17 @@ public struct TopicTheme: Sendable, Hashable {
     /// The topic has a colour. Without one the theme is the accent, and consumers add no
     /// accent-coloured chrome the untinted UI doesn't draw (§4.3): no always-on bar, no initial.
     public var isTinted: Bool
+    /// The app theme the accent tokens come from (themes.md §2.2).
+    public var appTheme: ThemeInfo
 
-    /// nil or no colour → the accent tokens; an icon → `.emoji`.
-    public init(appearance: TopicAppearance?, name: String) {
+    /// nil or no colour → `appTheme`'s accent tokens; an icon → `.emoji`. The default `appTheme`
+    /// reads ``ThemeRuntime/shared``, so a body that builds a theme re-renders on a theme change.
+    public init(appearance: TopicAppearance?, name: String, appTheme: ThemeInfo = ThemeRuntime.shared.current) {
         let names = Self.tokenNames(for: appearance?.color)
-        tint = Color(names.tint, bundle: .module)
-        tintSoft = Color(names.tintSoft, bundle: .module)
-        onTint = Color(names.onTint, bundle: .module)
+        tint = ThemeTokens.color(names.tint, theme: appTheme)
+        tintSoft = ThemeTokens.color(names.tintSoft, theme: appTheme)
+        onTint = ThemeTokens.color(names.onTint, theme: appTheme)
+        self.appTheme = appTheme
         glyph = appearance?.icon.map { icon in
             switch icon {
             case .emoji(let value): .emoji(value)
@@ -38,9 +43,10 @@ public struct TopicTheme: Sendable, Hashable {
         isTinted = appearance?.color != nil
     }
 
-    /// Accent, accent-soft, on-accent; no glyph. What a topic without a colour, and every surface
-    /// outside a themed subtree, renders with.
-    public static let `default` = TopicTheme(appearance: nil, name: "")
+    /// Accent, accent-soft, on-accent of the current app theme; no glyph. What a topic without a
+    /// colour, and every surface outside a themed subtree, renders with. Computed, so it follows the
+    /// theme (a stored value would keep the first theme it saw).
+    public static var `default`: TopicTheme { TopicTheme(appearance: nil, name: "") }
 
     /// The glyph to draw: the emoji, else the initial when `fallbackInitial` (and the name is not
     /// empty), else nothing.
@@ -49,7 +55,7 @@ public struct TopicTheme: Sendable, Hashable {
         return fallbackInitial && !initial.isEmpty ? .initial(initial) : nil
     }
 
-    /// The colour-set names: the brand accent's in `Colors.xcassets`, or `topic-<name>-tint`,
+    /// The token names: the app theme's accent tokens (``ThemeTokens``), or `topic-<name>-tint`,
     /// `topic-<name>-soft`, `topic-<name>-on` in `TopicColors.xcassets`.
     static func tokenNames(for color: ColorName?) -> (tint: String, tintSoft: String, onTint: String) {
         guard let color else { return ("accent", "accent-soft", "on-accent") }

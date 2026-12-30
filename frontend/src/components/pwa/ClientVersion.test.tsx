@@ -202,10 +202,10 @@ describe('forceUpdate (§5.2)', () => {
 });
 
 describe('ClientOutdated', () => {
-  it('shows the blocking "Updating quickR…" overlay and reloads', async () => {
+  it('shows the blocking "Updating trackR…" overlay and reloads', async () => {
     const { reload, deps } = setup({ registration: null, container: null });
     render(<ClientOutdated deps={() => deps} />);
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Updating quickR…');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Updating trackR…');
     await vi.waitFor(() => {
       expect(reload).toHaveBeenCalledOnce();
     });
@@ -216,7 +216,7 @@ describe('ClientOutdated', () => {
     const { reload, deps } = setup({ registration: null, container: null });
     render(<ClientOutdated deps={() => deps} />);
     expect(screen.getByRole('alertdialog')).toHaveTextContent(
-      'quickR needs an update. Connect to the internet and reload.',
+      'trackR needs an update. Connect to the internet and reload.',
     );
     expect(reload).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
@@ -286,7 +286,7 @@ describe('ServerBehindBanner (§5.4, V14)', () => {
     expect(screen.queryByRole('status')).toBeNull();
     await levels(API_LEVEL - 1);
     expect(screen.getByRole('status')).toHaveTextContent(
-      'The quickR server is older than this app. It keeps working, but deploy the server to finish the update.',
+      'The trackR server is older than this app. It keeps working, but deploy the server to finish the update.',
     );
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(hasForcedReload()).toBe(false);
@@ -347,7 +347,7 @@ describe('UpdatePrompt, outdated (V10)', () => {
       ),
     );
     await act(() => getClientVersions());
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Updating quickR…');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Updating trackR…');
     expect(screen.queryByText('Update available')).toBeNull();
     expect(reg.update).toHaveBeenCalledOnce();
   });

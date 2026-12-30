@@ -3,52 +3,61 @@ import SwiftUI
 import UIKit
 
 /// One toast: an ink card with a tone dot, the message, an optional action (44 pt) and a
-/// 44 pt dismiss button.
+/// 44 pt dismiss button. A toast with a secondary action too puts both actions on a row under
+/// the message, the secondary first, so the title keeps the width.
 public struct ToastView: View {
     let toast: Toast
     let onAction: () -> Void
+    let onSecondary: () -> Void
     let onDismiss: () -> Void
 
-    public init(_ toast: Toast, onAction: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+    public init(
+        _ toast: Toast, onAction: @escaping () -> Void, onSecondary: @escaping () -> Void = {},
+        onDismiss: @escaping () -> Void
+    ) {
         self.toast = toast
         self.onAction = onAction
+        self.onSecondary = onSecondary
         self.onDismiss = onDismiss
     }
 
     public var body: some View {
-        HStack(spacing: 12) {
-            toneIcon
-            VStack(alignment: .leading, spacing: 1) {
-                Text(toast.title).font(.qr(.sansSemiBold, size: 14, relativeTo: .subheadline))
-                if let message = toast.message {
-                    Text(message).font(.qr(.sansRegular, size: 12, relativeTo: .caption)).opacity(0.75)
+        VStack(alignment: .trailing, spacing: 4) {
+            HStack(spacing: 12) {
+                toneIcon
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(toast.title).font(.qr(.sansSemiBold, size: 14, relativeTo: .subheadline))
+                    if let message = toast.message {
+                        Text(message).font(.qr(.sansRegular, size: 12, relativeTo: .caption)).opacity(0.75)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("toast.text")
+                .modifier(magicTap)
+                if toast.secondaryAction == nil, let action = toast.action {
+                    actionButton(action.label, id: "toast.action", perform: onAction)
+                }
+                Button(action: onDismiss) {
+                    QIcon.x.view(size: 16)
+                        .frame(width: QuickrMetrics.tapTarget, height: QuickrMetrics.tapTarget)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .opacity(0.6)
+                .padding(.trailing, -8)
+                .accessibilityLabel("Dismiss \(toast.title)")
+                .modifier(magicTap)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("toast.text")
-            .modifier(magicTap)
-            if let action = toast.action {
-                Button(action.label, action: onAction)
-                    .font(.qr(.sansSemiBold, size: 14, relativeTo: .subheadline))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: QuickrMetrics.tapTarget)
-                    .background(Color.qr.paper.opacity(0.15), in: Capsule())
-                    .contentShape(Capsule())
-                    .buttonStyle(QuickrPressStyle())
-                    .accessibilityIdentifier("toast.action")
-                    .modifier(magicTap)
+            if let secondary = toast.secondaryAction {
+                HStack(spacing: 8) {
+                    actionButton(secondary.label, id: "toast.secondaryAction", perform: onSecondary)
+                    if let action = toast.action {
+                        actionButton(action.label, id: "toast.action", perform: onAction)
+                    }
+                }
+                .padding(.bottom, 4)
             }
-            Button(action: onDismiss) {
-                QIcon.x.view(size: 16)
-                    .frame(width: QuickrMetrics.tapTarget, height: QuickrMetrics.tapTarget)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .opacity(0.6)
-            .padding(.trailing, -8)
-            .accessibilityLabel("Dismiss \(toast.title)")
-            .modifier(magicTap)
         }
         .foregroundStyle(.qr.paper)
         .padding(.leading, 16)
@@ -61,6 +70,18 @@ public struct ToastView: View {
                 .strokeBorder(Color.qr.line, lineWidth: 1)
         )
         .qrShadow(.float)
+    }
+
+    private func actionButton(_ label: String, id: String, perform: @escaping () -> Void) -> some View {
+        Button(label, action: perform)
+            .font(.qr(.sansSemiBold, size: 14, relativeTo: .subheadline))
+            .padding(.horizontal, 16)
+            .frame(minHeight: QuickrMetrics.tapTarget)
+            .background(Color.qr.paper.opacity(0.15), in: Capsule())
+            .contentShape(Capsule())
+            .buttonStyle(QuickrPressStyle())
+            .accessibilityIdentifier(id)
+            .modifier(magicTap)
     }
 
     /// While VoiceOver is on one of the toast's elements, a magic tap (two-finger double-tap)
@@ -113,6 +134,7 @@ private struct ToastHostModifier: ViewModifier {
                         ToastView(
                             item.toast,
                             onAction: { center.performAction(item.id) },
+                            onSecondary: { center.performSecondaryAction(item.id) },
                             onDismiss: { center.dismiss(item.id) }
                         )
                         .transition(

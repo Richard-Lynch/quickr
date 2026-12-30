@@ -39,7 +39,7 @@ import Testing
         let wall = FakeClock(Make.t0)
         let reloads = Mutex(0)
         let unlocked = Mutex(true)
-        /// This test's "launch", for the once-per-launch "Update quickR" notice.
+        /// This test's "launch", for the once-per-launch "Update trackR" notice.
         let launch = LaunchOnce()
         let moodTopic: Topic
         let water: Topic
@@ -256,7 +256,7 @@ import Testing
         #expect(await w.tap(r, 0, title: "Mood") == .refused(.unknownServer))
         let posted = try #require(w.center.withState { $0.added }.first)
         #expect(posted.id == "quickr.err.\(w.moodTopic.id.wireString)")
-        #expect(posted.body == "This reminder came from a server you've removed from quickR")
+        #expect(posted.body == "This reminder came from a server you've removed from trackR")
         #expect(posted.threadIdentifier == "topic-\(w.moodTopic.id.wireString)" && posted.categoryIdentifier == nil)
         #expect(posted.quickr?.url == "/t/mood/record", "tapping it opens the record screen")
         #expect(try await w.items().isEmpty)
@@ -374,7 +374,7 @@ import Testing
                 == .refused(.invalid))
         #expect(try await w.items().isEmpty)
         let posted = w.center.withState { $0.added }
-        #expect(posted.allSatisfy { $0.body == "Couldn't log — open quickR to log" })
+        #expect(posted.allSatisfy { $0.body == "Couldn't log — open trackR to log" })
         #expect(Set(posted.map(\.id)).count == 2, "one replaceable message per topic")
     }
 
@@ -752,7 +752,7 @@ struct FixedGate: ActiveStoreGate {
 }
 
 /// V8 (client-versions.md §4.1), notification actions: while this build is outdated the action
-/// enqueues as usual, nothing is flushed or sent, and "Saved on this iPhone. Update quickR to
+/// enqueues as usual, nothing is flushed or sent, and "Saved on this iPhone. Update trackR to
 /// sync." is posted once per launch.
 extension NotificationActionHandlerTests {
     @Test func whileOutdatedAnActionIsKeptNotSentAndTheNoticeIsPostedOncePerLaunch() async throws {

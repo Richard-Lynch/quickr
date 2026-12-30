@@ -27,17 +27,17 @@ public enum ConnectProblem: Error, Sendable, Hashable, CustomStringConvertible {
         case .unreachable:
             "Couldn’t reach the server. Check the address and that this iPhone is online (and on the same network, for a local address)."
         case .notQuickr:
-            "Something answered at that address, but it isn’t quickR. If it’s behind Cloudflare Access, add a service token below."
+            "Something answered at that address, but it isn’t trackR. If it’s behind Cloudflare Access, add a service token below."
         case .accessDenied(let status):
             "The server refused access (\(status)). If it’s behind Cloudflare Access, check the service token."
         case .rejected(let status, let message):
             "The server said no (\(status)\(message.map { ": \($0)" } ?? ""))."
         case .protocolError:
-            "The server’s answer wasn’t understood. Is it running a recent quickR?"
+            "The server’s answer wasn’t understood. Is it running a recent trackR?"
         case .storage(let detail): "Couldn’t save on this iPhone: \(detail)"
-        case .busy: "quickR is busy syncing. Try again in a moment."
+        case .busy: "trackR is busy syncing. Try again in a moment."
         case .clientOutdated:
-            "quickR needs an update to connect to this server. Update it from TestFlight, then connect again."
+            "trackR needs an update to connect to this server. Update it from TestFlight, then connect again."
         }
     }
 

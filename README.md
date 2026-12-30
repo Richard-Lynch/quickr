@@ -1,9 +1,12 @@
-# quickR
+# trackR
+
+> trackR was called quickR until v0.4.x; code identifiers, the repo, the domain and
+> machine ids keep the `quickr` name on purpose (#339).
 
 Config-driven data capture. Create **topics**, give each an ordered set of typed
 **questions**, and record **entries** (one entry = one set of answers for a
 topic) from your phone, the API, or an MCP client. Then browse, edit, aggregate
-and export the results. Topics can have a **schedule**; quickR tells you (and,
+and export the results. Topics can have a **schedule**; trackR tells you (and,
 with Web Push, your phone) when an entry is due.
 
 - **Question types:** `int` (min/max, unit), `double` (min/max, decimals, unit),
@@ -459,7 +462,7 @@ GitHub Actions (`.github/workflows/`) runs on every PR and on every push to
 - **`ios.yml` → `ios gate`**: on PRs, path-gated on `ios/`, `shared/fixtures/`,
   the `Makefile` and itself (every push to `main` runs it all); `swift test` for `ios/QuickrKit` (plus the real-time
   and lifecycle tests in their own processes) and `make ios-check-ci` (build +
-  Unit plan on an iOS 26.x simulator, no signing). The gate aggregates both.
+  Unit plan on the minimum supported iOS simulator, no signing). The gate aggregates both.
 
 `main` is protected: linear history (squash or rebase), and the five checks
 `backend`, `frontend`, `docker`, `ios gate` and `compat gate` must be green.

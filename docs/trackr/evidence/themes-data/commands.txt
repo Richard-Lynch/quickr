@@ -1,0 +1,42 @@
+$ python3 scripts/gen-themes.py
+exit 0
+
+$ python3 scripts/gen-themes.py --check
+exit 0
+
+$ python3 -m unittest discover -s scripts -p test_*.py -v
+test_an_invalid_edit_fails_validation_not_freshness (test_gen_themes.GenThemesTests.test_an_invalid_edit_fails_validation_not_freshness) ... ok
+test_check_names_a_hand_edited_output (test_gen_themes.GenThemesTests.test_check_names_a_hand_edited_output) ... ok
+test_check_names_outputs_after_an_unregenerated_valid_edit (test_gen_themes.GenThemesTests.test_check_names_outputs_after_an_unregenerated_valid_edit) ... ok
+test_contrast_failures_name_theme_mode_pair_and_ratio (test_gen_themes.GenThemesTests.test_contrast_failures_name_theme_mode_pair_and_ratio) ... ok
+test_contrast_matches_wcag (test_gen_themes.GenThemesTests.test_contrast_matches_wcag) ... ok
+test_derived_tokens_reproduce_todays_palette (test_gen_themes.GenThemesTests.test_derived_tokens_reproduce_todays_palette) ... ok
+test_generate_then_check_is_clean (test_gen_themes.GenThemesTests.test_generate_then_check_is_clean) ... ok
+test_overrides_replace_a_derived_token (test_gen_themes.GenThemesTests.test_overrides_replace_a_derived_token) ... ok
+test_removing_a_theme_removes_its_catalogue_folder (test_gen_themes.GenThemesTests.test_removing_a_theme_removes_its_catalogue_folder) ... ok
+test_the_repo_is_fresh (test_gen_themes.GenThemesTests.test_the_repo_is_fresh) ... ok
+test_validation (test_gen_themes.GenThemesTests.test_validation) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 1.733s
+
+OK
+
+$ pnpm exec vitest run src/lib/themes.test.ts
+ Test Files  1 passed (1)
+      Tests  43 passed (43)
+
+$ swift test --filter "TokenDriftTests|ThemeCatalogTests|TopicThemeTests" (ios/QuickrKit)
+✔ Suite TopicThemeTests passed after 0.012 seconds.
+✔ Suite TokenDriftTests passed after 0.012 seconds.
+✔ Suite ThemeCatalogTests passed after 0.014 seconds.
+✔ Test run with 16 tests in 3 suites passed after 0.014 seconds.
+
+$ xcrun assetutil --info <QuickRWidgets.appex>/QuickrKit_QuickrUI.bundle/Assets.car (after build-for-testing)
+290 colour names, 228 namespaced (19 themes x 12 tokens = 228)
+
+$ make check (via heavy.sh)
+All checks passed!
+1584 passed in 93.59s (0:01:33)
+ Test Files  94 passed (94)
+      Tests  2461 passed (2461)

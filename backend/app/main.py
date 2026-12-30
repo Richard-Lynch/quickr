@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import logging
+import sys
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +20,8 @@ from app.errors import DomainError
 from app.mcp_server import mcp
 from app.schemas.base import FieldIssue, Problem, error_loc, error_message
 from app.services import scheduler
+from app.services.feedback.sources.testflight import reconcile as feedback_reconcile
+from app.services.feedback.sources.testflight.webhook import webhook_router
 from app.services.push import apns
 
 
@@ -24,16 +29,35 @@ def _operation_id(route: APIRoute) -> str:
     return route.name
 
 
+def configure_logging() -> None:
+    """Send the ``app.*`` loggers' INFO and above to stderr, beside uvicorn's own lines.
+
+    Uvicorn configures only its own loggers, so without this Python's last-resort handler printed
+    WARNING and above and dropped every INFO line, ``feedback.webhook_ping`` and
+    ``feedback.reconcile_found`` among them. Idempotent; the lines still propagate to the root, so
+    pytest's caplog sees them."""
+    logger = logging.getLogger("app")
+    logger.setLevel(logging.INFO)
+    if not any(getattr(h, "_quickr_app", False) for h in logger.handlers):
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s %(message)s"))
+        handler._quickr_app = True  # type: ignore[attr-defined]
+        logger.addHandler(handler)
+
+
 def create_app() -> FastAPI:
+    configure_logging()
     # Resolved now, so a bad QUICKR_MIN_CLIENT_LEVEL_* override warns at boot, not on a request.
     client_versions.current()
     mcp_app = mcp.http_app(path="/")
     app = FastAPI(
-        title="quickR API",
+        title="trackR API",
         version="1.0.0",
         description="Config-driven topics, questions and answer entries.",
         # Entered in order, exited in reverse: the scheduler stops before APNs closes.
-        lifespan=combine_lifespans(apns.lifespan, scheduler.lifespan, mcp_app.lifespan),
+        lifespan=combine_lifespans(
+            apns.lifespan, scheduler.lifespan, feedback_reconcile.lifespan, mcp_app.lifespan
+        ),
         generate_unique_id_function=_operation_id,
     )
     # Innermost first. Feed pages and entry lists are large, repetitive JSON (~10x smaller
@@ -77,6 +101,7 @@ def create_app() -> FastAPI:
 
     app.include_router(unchecked_router, prefix="/api/v1")
     app.include_router(router, prefix="/api/v1")
+    app.include_router(webhook_router, prefix="/api/v1")
     app.mount("/mcp", mcp_app)
     return app
 

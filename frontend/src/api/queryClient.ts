@@ -43,7 +43,9 @@ export type OperationId =
   | 'getTopicStats'
   | 'getQuestionSeries'
   | 'getTopicTiming'
-  | 'listRuns';
+  | 'listRuns'
+  | 'listFeedback'
+  | 'getFeedback';
 
 /** Invalidate every cached query for the given generated operations. */
 export function invalidateOperations(qc: QueryClient, ids: readonly OperationId[]): Promise<void> {

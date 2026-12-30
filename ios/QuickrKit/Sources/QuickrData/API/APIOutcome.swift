@@ -272,7 +272,7 @@ public struct APIResponse<Success: Sendable>: Sendable {
         case .retryable(.redirect): "The server redirected the request (sign-in required?)"
         case .retryable(.unexpectedResponse), .uncertain(.undecodableSuccess):
             "Unexpected response from the server"
-        case .identityMismatch: "The server address now reaches a different quickR server"
+        case .identityMismatch: "The server address now reaches a different trackR server"
         case .epochMismatch: "The server's data was restored or reset"
         case .clientOutdated: ClientOutdated.updateMessage
         default: Self.errorMessage(status: status ?? 0, body: bodyIsTrusted ? body : Data())

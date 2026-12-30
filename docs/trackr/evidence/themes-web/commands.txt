@@ -1,0 +1,19 @@
+TW themes-web: commands and results (2026-11-30, branch trackr/themes-web)
+
+$ node theme-shots.mjs <frontend> <evidence dir>   (vite preview of `pnpm build` on localhost:5461)
+  all assertions passed (theme-shots.log): computed --color-paper/--color-accent and a real
+  bg-paper/text-ink element for no attribute, the default id, pine and an unknown id, light and dark;
+  the boot script's attribute before any app JS; initTheme's normalisation and theme-color metas;
+  picking Crimson in Settings. Screenshots: settings-appearance-*, home-*, first-paint-before-app-js-*.
+
+$ make check-frontend (heavy.sh)          exit 0: themes --check + 11 unittests OK; format, lint,
+                                          typecheck; vitest 97 files, 2479 tests passed; build OK
+$ make check-backend (heavy.sh)           1583 passed, 1 failed: tests/test_identity.py::
+                                          test_headers_under_a_saturated_pool (QueuePool 2 s timeout;
+                                          load average ~300 at the time). Rerun alone: 1 passed.
+                                          This branch changes no backend file.
+  Earlier, under the same load, a full make check-frontend run timed out 6 run-flow tests
+  (RunFlow, RunPanel, RunTile, runEvent); the 4 files rerun alone: 109 passed; the later full run
+  above passed.
+
+Mutation checks: removing resetTheme() from clearLocalData fails localData.test.ts.

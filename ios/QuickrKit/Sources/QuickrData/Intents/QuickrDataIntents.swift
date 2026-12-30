@@ -17,7 +17,7 @@ import QuickrCore
 /// create.
 public struct LogEntryIntent: AppIntent, UndoableIntent {
     public static let title: LocalizedStringResource = "Log Entry"
-    public static let description = IntentDescription("Logs an entry for a topic in quickR.")
+    public static let description = IntentDescription("Logs an entry for a topic in trackR.")
     public static let supportedModes: IntentModes = .background
 
     @Parameter(title: "Topic") public var topic: TopicEntity
@@ -49,7 +49,7 @@ public struct LogEntryIntent: AppIntent, UndoableIntent {
         guard let context = IntentWrites.context() else { throw IntentLogging.Failure.noStore }
         let (_, current) = try await IntentLogging.topic(topic.id, in: context)
         guard let quickLog = QuickLog(questions: current.questions) else {
-            throw IntentLogging.Failure.invalid("\(current.name) has more than one question: log it in quickR.")
+            throw IntentLogging.Failure.invalid("\(current.name) has more than one question: log it in trackR.")
         }
         let answers: [String: AnswerValue]
         switch quickLog {

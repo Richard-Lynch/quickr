@@ -97,7 +97,7 @@ final class FakeTopicWriter: TopicWriter {
 
 @MainActor @Suite struct TopicSettingsModelTests {
     struct Refused: Error, CustomStringConvertible {
-        var description: String { "quickR switched to another server." }
+        var description: String { "trackR switched to another server." }
     }
 
     static let topic = Topic(

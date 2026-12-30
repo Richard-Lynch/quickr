@@ -7,6 +7,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, searchForWorkspaceRoot } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+import { DEFAULT_THEME, THEMES } from './src/lib/themes.gen.ts';
+
 // Where the dev/preview server proxies /api and /mcp (`QUICKR_API_TARGET=http://localhost:8200`).
 // QUICKR_BACKEND_URL is the older name for the same thing.
 const backend =
@@ -31,8 +33,11 @@ const proxy = {
   '/mcp': { target: backend, changeOrigin: true },
 };
 
-// Light / dark "paper" colours from src/index.css.
-const PAPER = '#f3efe6';
+// The install-time splash and title bar: the default theme's light paper. They can't follow the
+// user's theme (docs/specs/themes.md §5.1); the theme-color metas do.
+const defaultTheme = THEMES.find((t) => t.id === DEFAULT_THEME);
+if (!defaultTheme) throw new Error(`themes.gen.ts: no default theme ${DEFAULT_THEME}`);
+const PAPER = defaultTheme.light.paper;
 
 export default defineConfig({
   define: {
@@ -59,8 +64,8 @@ export default defineConfig({
       },
       manifest: {
         id: '/',
-        name: 'quickR',
-        short_name: 'quickR',
+        name: 'trackR',
+        short_name: 'trackR',
         description: 'Log anything, fast — config-driven data capture.',
         lang: 'en',
         dir: 'ltr',

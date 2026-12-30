@@ -27,17 +27,21 @@ public struct Toast: Sendable {
     public var message: String?
     public var tone: ToastTone
     public var action: Action?
+    /// A second, quieter action beside `action` (the stop toast's "Adjust times"). VoiceOver's
+    /// magic tap still runs `action`.
+    public var secondaryAction: Action?
     /// nil picks the default (``Toast/duration``); `.zero` keeps it until dismissed.
     public var customDuration: Duration?
 
     public init(
         _ title: String, message: String? = nil, tone: ToastTone = .ok, action: Action? = nil,
-        duration: Duration? = nil
+        secondaryAction: Action? = nil, duration: Duration? = nil
     ) {
         self.title = title
         self.message = message
         self.tone = tone
         self.action = action
+        self.secondaryAction = secondaryAction
         self.customDuration = duration
     }
 
@@ -64,6 +68,7 @@ public struct Toast: Sendable {
         var parts = [title]
         if let message { parts.append(message) }
         if let action { parts.append("\(action.label) available: double-tap with two fingers") }
+        if let secondaryAction { parts.append("\(secondaryAction.label) available") }
         return parts.map { $0.hasSuffix(".") ? $0 : $0 + "." }.joined(separator: " ")
     }
 }
@@ -190,5 +195,12 @@ public final class ToastCenter {
         guard let item = stack.items.first(where: { $0.id == id }) else { return }
         dismiss(id)
         item.toast.action?.perform()
+    }
+
+    /// Runs toast `id`'s secondary action, dismissing it first (as ``performAction(_:)``).
+    public func performSecondaryAction(_ id: Int) {
+        guard let item = stack.items.first(where: { $0.id == id }) else { return }
+        dismiss(id)
+        item.toast.secondaryAction?.perform()
     }
 }

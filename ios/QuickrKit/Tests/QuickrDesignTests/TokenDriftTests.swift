@@ -1,26 +1,37 @@
 import Foundation
 import Testing
 
-/// The colour sets must match the PWA's tokens in `frontend/src/index.css`, light and dark.
+/// The shared colour tokens (themes.md §2.2: the state colours and the chart series, which no theme
+/// changes) must match the PWA's in `frontend/src/index.css`, light and dark, and are all
+/// `Colors.xcassets` holds. The 12 theme tokens are generated from `shared/themes.json` into
+/// `ThemeColors.xcassets` and checked by `ThemeCatalogTests`; this test ignores any still in
+/// `index.css`, so it passes before and after the PWA's theme WP.
 @Suite(.timeLimit(.minutes(2))) struct TokenDriftTests {
     static let repo = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardized
     static let catalog = repo.appending(path: "ios/QuickrKit/Sources/QuickrUI/Resources/Colors.xcassets")
 
-    @Test func colorSetsMatchIndexCSS() throws {
+    /// The 14 shared tokens, by their CSS names (`QuickrPalette.sharedTokenNames` on iOS).
+    static let shared = [
+        "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft", "info", "info-soft",
+        "series-1", "series-2", "series-3", "series-4", "series-5", "series-6",
+    ]
+
+    @Test func sharedColorSetsMatchIndexCSS() throws {
         let css = try String(contentsOf: Self.repo.appending(path: "frontend/src/index.css"), encoding: .utf8)
         let darkStart = try #require(css.range(of: "@media (prefers-color-scheme: dark)"))
         let light = Self.tokens(in: String(css[..<darkStart.lowerBound]))
         let dark = Self.tokens(in: String(css[darkStart.lowerBound...]))
-        #expect(light.count == 26)
-        #expect(Set(light.keys) == Set(dark.keys))
 
         let sets = try FileManager.default.contentsOfDirectory(atPath: Self.catalog.path())
             .filter { $0.hasSuffix(".colorset") }
             .map { String($0.dropLast(".colorset".count)) }
-        #expect(Set(sets) == Set(light.keys))
+        #expect(Set(sets) == Set(Self.shared), "Colors.xcassets holds exactly the 14 shared tokens")
+        #expect(sets.count == 14)
 
-        for name in light.keys.sorted() {
+        for name in Self.shared {
             let (any, darkHex) = try Self.colorSet(name)
+            #expect(light[name] != nil, "\(name) missing from index.css (light)")
+            #expect(dark[name] != nil, "\(name) missing from index.css (dark)")
             #expect(any == light[name], "\(name) light")
             #expect(darkHex == dark[name], "\(name) dark")
         }

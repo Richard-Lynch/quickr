@@ -52,7 +52,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--token", required=True, help="the device token (hex)")
     parser.add_argument("--env", required=True, choices=["sandbox", "production"])
-    parser.add_argument("--title", default="quickR")
+    parser.add_argument("--title", default="trackR")
     parser.add_argument("--body", default="Test notification from apns_send.py")
     configure_logging()
     sys.exit(asyncio.run(main(parser.parse_args())))

@@ -450,7 +450,7 @@ final class FakeServer: Transport {
             }.first ?? 0
         guard level < minimum else { return nil }
         let body = try! JSONSerialization.data(withJSONObject: [
-            "code": "client_outdated", "detail": "This version of quickR is too old for the server.", "errors": [],
+            "code": "client_outdated", "detail": "This version of trackR is too old for the server.", "errors": [],
             "min_client_level": minimum, "client_level": level,
         ])
         return HTTPResponse(status: 426, headers: ["Content-Type": "application/problem+json"], body: body)

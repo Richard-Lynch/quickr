@@ -170,7 +170,7 @@ enum SpikeHandler {
             guard let location = SpikeLog.location else { throw SpikeError("no App Group container") }
             let partitions = try StorePartitions.open(at: location)
             guard try await partitions.registry.repository.server(id: info.serverId) != nil else {
-                throw SpikeError("This reminder came from a server you've removed from quickR")
+                throw SpikeError("This reminder came from a server you've removed from trackR")
             }
             let store = try await partitions.openStore(serverId: info.serverId, role: .app).store
             guard let topicId = info.topicId.flatMap(UUID.init(uuidString:)),
@@ -228,7 +228,7 @@ enum SpikeHandler {
             parts[1] == info.serverId, parts[2] == info.topicId,
             case .choice(let choice) = info.quickLog, parts[4] == choice.key,
             choice.options.contains(where: { $0.value == parts[6] })
-        else { throw SpikeError("Couldn't log — open quickR to log") }
+        else { throw SpikeError("Couldn't log — open trackR to log") }
         return (info, (choice.key, parts[6]))
     }
 

@@ -8,6 +8,10 @@ public enum QuickrButtonVariant: Sendable {
     case ghost
     case danger
     case quietDanger
+    /// The brand accent whatever the topic's theme (the active card's Stop beside a tinted Lap).
+    case accent
+    /// Outlined in the brand accent (the active card's Stop beside an accent Lap).
+    case accentOutline
 }
 
 /// Heights 36, 44 and 56 pt (`sm`, `md`, `lg`), and 72 pt (`hero`): the run screen's primary
@@ -64,14 +68,20 @@ public enum QuickrButtonSize: Sendable {
 public struct QuickrButtonStyle: ButtonStyle {
     let variant: QuickrButtonVariant
     let size: QuickrButtonSize
+    /// The side padding, when not the size's: a button sharing a row by weight (the active
+    /// card's) narrows it so a slim one still fits its icon.
+    let horizontalPadding: CGFloat?
     @Environment(\.topicTheme) private var theme
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var typeSize
     @QuickrReduceMotion private var reduceMotion
 
-    public init(_ variant: QuickrButtonVariant = .secondary, size: QuickrButtonSize = .medium) {
+    public init(
+        _ variant: QuickrButtonVariant = .secondary, size: QuickrButtonSize = .medium, horizontalPadding: CGFloat? = nil
+    ) {
         self.variant = variant
         self.size = size
+        self.horizontalPadding = horizontalPadding
     }
 
     public func makeBody(configuration: Configuration) -> some View {
@@ -83,14 +93,17 @@ public struct QuickrButtonStyle: ButtonStyle {
             .lineLimit(size == .hero ? 2 : typeSize.isAccessibilitySize ? 3 : 1)
             .minimumScaleFactor(size == .hero ? 0.8 : 1)
             .multilineTextAlignment(.center)
-            .padding(.horizontal, size.padding)
+            .padding(.horizontal, horizontalPadding ?? size.padding)
             .frame(minHeight: size.height)
             .foregroundStyle(foreground)
             .background(background(pressed: pressed), in: Capsule())
             .overlay {
                 if variant == .secondary { Capsule().strokeBorder(Color.qr.lineStrong, lineWidth: 1) }
+                if variant == .accentOutline { Capsule().strokeBorder(Color.qr.accent, lineWidth: 2) }
             }
-            .shadow(color: variant == .primary ? .black.opacity(0.15) : .clear, radius: 0, y: 1)
+            .shadow(
+                color: variant == .primary || variant == .accent ? .black.opacity(0.15) : .clear, radius: 0, y: 1
+            )
             // The small size looks 36 pt but takes (and lays out) a 44 × 44 pt hit area, so it
             // never overlaps a neighbour's target.
             .frame(minWidth: QuickrMetrics.tapTarget, minHeight: QuickrMetrics.tapTarget)
@@ -107,6 +120,8 @@ public struct QuickrButtonStyle: ButtonStyle {
         case .ghost: .qr.inkSoft
         case .danger: .white
         case .quietDanger: .qr.danger
+        case .accent: .qr.onAccent
+        case .accentOutline: .qr.accentStrong
         }
     }
 
@@ -117,13 +132,17 @@ public struct QuickrButtonStyle: ButtonStyle {
         case .ghost: pressed ? .qr.sunken : .clear
         case .danger: .qr.danger
         case .quietDanger: pressed ? .qr.dangerSoft : .clear
+        case .accent: pressed ? .qr.accentStrong : .qr.accent
+        case .accentOutline: pressed ? .qr.accentSoft : .qr.surface
         }
     }
 }
 
 extension ButtonStyle where Self == QuickrButtonStyle {
-    public static func qr(_ variant: QuickrButtonVariant = .secondary, size: QuickrButtonSize = .medium) -> Self {
-        QuickrButtonStyle(variant, size: size)
+    public static func qr(
+        _ variant: QuickrButtonVariant = .secondary, size: QuickrButtonSize = .medium, horizontalPadding: CGFloat? = nil
+    ) -> Self {
+        QuickrButtonStyle(variant, size: size, horizontalPadding: horizontalPadding)
     }
 }
 

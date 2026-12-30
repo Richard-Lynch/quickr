@@ -80,7 +80,7 @@ PRUNE_AFTER_FAILURES = 20
 PRUNE_AFTER_SILENCE = timedelta(days=30)
 TEST_TTL_SECONDS = 3600
 TEST_NOTIFICATION = Notification(
-    kind="test", title="quickR", body="Test notification: push is working.", url="/", tag="test"
+    kind="test", title="trackR", body="Test notification: push is working.", url="/", tag="test"
 )
 
 

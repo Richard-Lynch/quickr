@@ -48,20 +48,131 @@ final class ActiveCardUITests: XCTestCase {
         (.light, AccessibilityLaunch.arguments(contentSize: AccessibilityLaunch.xxxl), "xxxl"),
     ]
 
-    /// The card with an open run in each mode (the evidence screenshots, docs/evidence/active-card/).
+    /// Drags the list by `points` (positive: content moves up), slowly, so it doesn't fling.
+    private func drag(_ app: XCUIApplication, by points: CGFloat) {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: points > 0 ? 0.8 : 0.3))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -points)))
+    }
+
+    /// Scrolls until `card` is on screen from its top (below the header) to its bottom, as far as
+    /// it fits.
+    private func reveal(_ card: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        for _ in 0..<8 {
+            if card.frame.minY < window.minY + 90 {
+                drag(app, by: -min(200, window.minY + 110 - card.frame.minY))
+            } else if card.frame.maxY > window.maxY - 10, card.frame.minY > window.minY + 120 {
+                drag(app, by: min(200, card.frame.maxY - window.maxY + 30))
+            } else {
+                return
+            }
+        }
+    }
+
+    /// The card's states for the evidence (docs/evidence/active-card/), in light, dark and XXXL:
+    /// Morning (blue, steps) running, then paused; TikTok (laps typed Run and Rest, Run with a
+    /// 5 s alert) running its first typed lap with the alert line up.
     func testActiveCardScreenshots() {
         for (appearance, extra, name) in Self.modes {
             XCUIDevice.shared.appearance = appearance
-            let app = launch(extra)
-            _ = startMorning(app)
-            snap(app, "active-card-\(name)")
+            let app = launch(["-QuickrSeedAppearance", "-QuickrSeedTikTok", "-QuickrTikTokAlert"] + extra)
+            let morning = startMorning(app)
+            reveal(morning, in: app)
+            snap(app, "active-card-running-\(name)")
+            Thread.sleep(forTimeInterval: 0.6)  // past the run controls' tap cooldown (450 ms)
+            morning.buttons["tile.morning.pause"].tap()
+            XCTAssertTrue(morning.buttons["tile.morning.resume"].waitForExistence(timeout: 10))
+            Thread.sleep(forTimeInterval: 0.8)  // the widths settle
+            reveal(morning, in: app)
+            snap(app, "active-card-paused-\(name)")
+
+            // TikTok is further down the lazy list: scroll until it exists.
+            let start = element(app, "tile.tiktok.run")
+            for _ in 0..<8 where !(start.exists && start.isHittable) { drag(app, by: 250) }
+            XCTAssertTrue(start.waitForExistence(timeout: 10))
+            start.tap()
+            let tiktok = element(app, "tile.tiktok")
+            XCTAssertTrue(tiktok.buttons["tile.tiktok.stop"].waitForExistence(timeout: 10))
+            reveal(tiktok, in: app)
+            // Run's alert line ("Cue · in 0:03", then 10 s after it fires); a slow scroll at XXXL can
+            // miss it, and the shot is evidence, not the check (testTheButtonRowFollowsTheRunState).
+            _ = tiktok.descendants(matching: .any)["tile.tiktok.alert"].firstMatch.waitForExistence(timeout: 5)
+            snap(app, "active-card-typed-\(name)")
             app.terminate()
         }
         XCUIDevice.shared.appearance = .light
     }
 
+    /// The button row follows the run's state (§3.2): running, Lap (here Next), Stop and Pause in
+    /// that order at 3 : 1 : 1; paused, the same three with Resume at 1 : 2 : 2. No status pill;
+    /// the clock on the left, and on its right the step's label above the total.
+    func testTheButtonRowFollowsTheRunState() {
+        let app = launch()
+        let card = startMorning(app)
+        let find = { (id: String) in card.descendants(matching: .any)["tile.morning.\(id)"].firstMatch }
+        let (next, stop, pause) = (find("run"), find("stop"), find("pause"))
+        XCTAssertTrue(next.label.hasPrefix("Next"), next.label)
+        XCTAssertTrue(stop.label.hasPrefix("Stop"), stop.label)
+        XCTAssertFalse(card.descendants(matching: .any)["run.status"].exists, "no status pill")
+        func row(_ buttons: [XCUIElement], _ weights: [CGFloat], _ state: String) {
+            for pair in zip(buttons, buttons.dropFirst()) {
+                XCTAssertEqual(pair.0.frame.midY, pair.1.frame.midY, accuracy: 1, "\(state): one row")
+                XCTAssertLessThan(pair.0.frame.maxX, pair.1.frame.minX, "\(state): in order")
+            }
+            let unit = buttons[0].frame.width / weights[0]
+            for (button, weight) in zip(buttons, weights) {
+                XCTAssertEqual(button.frame.width, unit * weight, accuracy: 2, "\(state): \(button.identifier)")
+                XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            }
+        }
+        row([next, stop, pause], [3, 1, 1], "running")
+        // VoiceOver's order (§7): the name with the time first, then Lap, Stop, Pause, then the "…".
+        let order = card.descendants(matching: .any).allElementsBoundByAccessibilityElement.map(\.identifier)
+        let at = { (id: String) in order.firstIndex(of: "tile.morning.\(id)") ?? -1 }
+        // The combined summary carries its parts' identifiers joined ("…segment-…lap-…total").
+        let summary = order.firstIndex { $0.hasPrefix("tile.morning.segment-") } ?? -1
+        XCTAssertTrue(
+            0 <= summary && summary < at("run") && at("run") < at("stop") && at("stop") < at("pause")
+                && at("pause") < at("menu"), "\(order)")
+
+        // The time block: the clock left, the step's label over the total on its right.
+        let (clock, lap, total) = (find("segment"), find("lap"), find("total"))
+        XCTAssertTrue(lap.label.contains("Shower"), lap.label)
+        XCTAssertTrue(total.label.hasPrefix("total"), total.label)
+        XCTAssertLessThan(clock.frame.maxX, lap.frame.minX, "the label is right of the clock")
+        XCTAssertLessThan(clock.frame.maxX, total.frame.minX, "the total is right of the clock")
+        XCTAssertLessThanOrEqual(lap.frame.maxY, total.frame.minY + 1, "the label above the total")
+        XCTAssertLessThan(clock.frame.maxY, next.frame.minY, "the time above the buttons")
+
+        Thread.sleep(forTimeInterval: 0.6)  // past the run controls' tap cooldown (450 ms)
+        pause.tap()
+        let resume = find("resume")
+        XCTAssertTrue(resume.waitForExistence(timeout: 10), "Resume replaces Pause")
+        XCTAssertFalse(pause.exists)
+        Thread.sleep(forTimeInterval: 1)  // the widths settle
+        row([next, stop, resume], [1, 2, 2], "paused")
+        XCTAssertTrue(lap.label.contains("Paused"), "VoiceOver hears the state: \(lap.label)")
+    }
+
+    /// The running → paused → running transition as a frame sequence (the evidence's "jiggle"):
+    /// screenshots every ~80 ms after each tap.
+    func testTransitionFrames() {
+        let app = launch()
+        let card = startMorning(app)
+        reveal(card, in: app)
+        for (button, name) in [("pause", "pause"), ("resume", "resume")] {
+            Thread.sleep(forTimeInterval: 0.6)
+            card.buttons["tile.morning.\(button)"].tap()
+            for frame in 0..<8 {
+                snap(app, "active-card-\(name)-frame-\(frame)")
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
+    }
+
     /// Pause is a real button (§3.2): a button element with a full 44 pt frame, clear of the
-    /// clock; it pauses, and Resume takes its place. The "…" beside it is 44 pt too.
+    /// clock; it pauses, and Resume takes its place. The "…" in the header is 44 pt too.
     func testPauseIsAButtonWithAFullTarget() {
         let app = launch()
         let card = startMorning(app)

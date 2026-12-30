@@ -90,7 +90,7 @@ public final class ForegroundFlushTimer {
     private var schedule = 0
 }
 
-/// While the store is in identity mismatch ("This address now points to a different quickR
+/// While the store is in identity mismatch ("This address now points to a different trackR
 /// server", sync-protocol.md §8.3), probes the address every 5 minutes in the foreground
 /// (`SyncCoordinator.recheckIdentity()`), so the banner clears by itself when the right server is
 /// back. Runs until cancelled.

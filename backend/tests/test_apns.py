@@ -636,7 +636,7 @@ async def test_test_this_device(client: httpx.AsyncClient, fake_apns: FakeApns) 
     assert fake_apns.sent[0].headers["apns-collapse-id"] == "test"
     assert fake_apns.sent[0].body == {
         "aps": {  # no thread-id, no category
-            "alert": {"title": "quickR", "body": "Test notification: push is working."},
+            "alert": {"title": "trackR", "body": "Test notification: push is working."},
             "sound": "default",
             "mutable-content": 1,
             "relevance-score": 0.8,

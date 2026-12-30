@@ -98,7 +98,7 @@ marks a default that is waiting on the user's answer in PLAN §10. PLAN rules 13
 | `quickr.quick_log`              | A descriptor (§2.3), or `null` when the topic isn't quick-loggable. This uses the Python port of `quickLogFor`, verified by `quicklog-vectors.json`. |
 
 **Test push** (`kind: "test"`): it has no `category`, no `quick_log` and no
-`thread-id`. Its collapse id is `test`, its title "quickR" and its body "Test
+`thread-id`. Its collapse id is `test`, its title "trackR" and its body "Test
 notification".
 
 ### 2.2 Size
@@ -516,9 +516,9 @@ didReceive(response, completion):
        k=o: a.value ∈ q.quick_log.options[].value
        k=n: q.quick_log.last_value != nil and fmt(last_value) == a.value
        k=i: parse(userText) per §7.3, else → tapToFix
-     any mismatch → fail("Couldn't log — open quickR to log")
+     any mismatch → fail("Couldn't log — open trackR to log")
   2. STORE: registry.lookup(a.server_id)
-       none → fail("This reminder came from a server you've removed from quickR")      // §6a rule 8
+       none → fail("This reminder came from a server you've removed from trackR")      // §6a rule 8
   3. OPEN that server's current-generation store (it may be inactive)
        protected data unavailable → fail("Unlock your iPhone, then tap to log", url = q.url)
   4. PRECONDITIONS from that store's view:
@@ -643,17 +643,17 @@ A, or a widget rendered from A's store, can be tapped after the user switched to
   - **The active server** (and, for a widget link, the active store generation):
     open the route, by topic id.
   - **Another registered server:** refuse with "This is from {name}, not the
-    server quickR is using now. Switch to {name} in Settings to open it." quickR
+    server trackR is using now. Switch to {name} in Settings to open it." trackR
     **never switches servers for a link**. A switch rebinds the session, the outbox
     and the widgets, which is too much to trigger from a tap, and the user may not
     expect it.
-  - **A server quickR no longer has, or a store since reset** (a widget link
+  - **A server trackR no longer has, or a store since reset** (a widget link
     whose generation isn't the active one): refuse, and reload the widgets'
     timelines so they render from the current store.
   - **A switch or a reset in progress** (the registry's active server and
     store generation aren't the bound store's, or a reset is pending), **or a
     binding that changed during the check:** check again, up to
-    20 times 100 ms apart. If it never settles, refuse with "quickR is changing
+    20 times 100 ms apart. If it never settles, refuse with "trackR is changing
     servers. Try again in a moment." The route (and the prefill) is set with no
     suspension after the binding was last confirmed.
 - **Prefill** is handed to a record screen only for its topic on the server it
@@ -752,7 +752,7 @@ All registration runs in the **app process only**. Every call is a mutation and
     already holds that id, nothing is written. The check and the enqueue run
     under a Web Lock, so racing clicks log once.
   - **Identity:** the create carries `X-QuickR-Expect-Server-Id: {server_id}`
-    (F10). If the origin now serves another quickR server, the server refuses it
+    (F10). If the origin now serves another trackR server, the server refuses it
     (409 `server_mismatch`), nothing is written, and the item is dropped. The
     PWA doesn't send `X-QuickR-Expect-Epoch`; it stays optional for it.
   - **Feedback** (the PWA's version of §7.1's `fail`): the reminder is never
@@ -762,12 +762,12 @@ All registration runs in the **app process only**. Every call is a mutation and
     | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
     | Logged                                                     | nothing more                                                                             |
     | Offline or timed out                                       | nothing; the item stays queued, Background Sync is requested, the app sends it later     |
-    | `server_mismatch`                                          | "Couldn't log {topic}: this reminder came from another quickR server"; item dropped      |
+    | `server_mismatch`                                          | "Couldn't log {topic}: this reminder came from another trackR server"; item dropped      |
     | `topic_archived`, or 404 (topic deleted)                   | "Couldn't log {topic}" with the reason; the failed item stays for the app's Fix          |
     | Archived according to the service worker's API cache       | "Couldn't log {topic}: the topic is archived"; nothing is queued                         |
     | Any other refusal                                          | "Couldn't log {topic}" with the server's message                                         |
-    | `entry_deleted` (the slot's entry was deleted)             | "This reminder's entry was deleted. Open quickR to log again."                           |
-    | A later **different** choice on an already logged reminder | "Already logged: this reminder was already logged as {first}. Open quickR to change it." |
+    | `entry_deleted` (the slot's entry was deleted)             | "This reminder's entry was deleted. Open trackR to log again."                           |
+    | A later **different** choice on an already logged reminder | "Already logged: this reminder was already logged as {first}. Open trackR to change it." |
     | Invalid action, or the outbox can't be written             | the record screen opens                                                                  |
 
     Each message is a notification without `quickr` data, tagged
@@ -836,7 +836,7 @@ the same vectors and `device_now + skew`.
 
 1. **Q2 [decided 2026-10-17]: no authentication for Lock Screen logging**, as
    long as the experience is clean. Checkpoint D must show: a chip action logs from
-   the Lock Screen with no unlock prompt, no "Open quickR" bounce, and no failure
+   the Lock Screen with no unlock prompt, no "Open trackR" bounce, and no failure
    notification, whenever the phone has been unlocked once since boot. If that
    can't be made clean, raise it with the user instead of silently adding
    authentication.

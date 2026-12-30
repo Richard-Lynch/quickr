@@ -37,11 +37,14 @@ final class TimingUITests: XCTestCase {
         snap(app, "entry-edit-all-times")
         tap("entry.timing.edit", in: app)
 
-        let end = app.textFields["timing.segment3.end"]
-        XCTAssertTrue(end.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["timing.startedAt"].waitForExistence(timeout: 10))
         XCTAssertTrue(
             element("timing.warning", in: app).label.contains("Resume and late taps stop working once you save."),
             "the warning before the first save")
+        // Teeth's end is the fourth row, under the steppers of the three before it: scrolled to.
+        let end = app.textFields["timing.segment3.end"]
+        scrollTo(end, in: app)
+        XCTAssertTrue(end.waitForExistence(timeout: 10))
         let shown = end.value as? String ?? ""
         let earlier = try XCTUnwrap(Self.shifted(shown, by: -120), "the field shows a local time: \(shown)")
         // The caret at the end, then the text replaced.
@@ -49,7 +52,9 @@ final class TimingUITests: XCTestCase {
         end.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: shown.count))
         end.typeText(earlier)
         XCTAssertEqual(end.value as? String, earlier)
-        XCTAssertEqual(element("timing.total", in: app).label, "Total, 11:00", "the total follows as you type")
+        let formTotal = element("timing.total", in: app)
+        scrollTo(formTotal, in: app)
+        XCTAssertEqual(formTotal.label, "Total, 11:00", "the total follows as you type")
         snap(app, "edit-times")
         app.buttons["timing.save"].tap()
 

@@ -16,6 +16,7 @@ import { ToastProvider } from './components/ui/Toast';
 import { captureInstallPrompt } from './lib/install';
 import { outbox, startOutbox } from './lib/outbox/client';
 import { isNavigateMessage } from './lib/pushPayload';
+import { initTheme } from './lib/theme';
 import { router } from './router';
 
 const root = document.getElementById('root');
@@ -23,6 +24,9 @@ if (!root) throw new Error('#root missing');
 
 // Before anything renders: Chromium fires this early and only once.
 captureInstallPrompt();
+// The stored theme (index.html already set the attribute), with retired ids mapped and the
+// theme-color metas set (docs/specs/themes.md §5.1).
+initTheme();
 
 const queryClient = createQueryClient();
 connectOutboxEffects(queryClient, outbox);

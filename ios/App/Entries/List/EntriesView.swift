@@ -113,10 +113,32 @@ struct EntriesView: View {
                 }
                 .accessibilityIdentifier("entry.delete")
             }
+            // A timed entry's times (timers.md §3.8): a leading swipe, the long-press menu and a
+            // VoiceOver action open it with "Edit all times…" already open.
+            .swipeActions(edge: .leading) {
+                if listed.timing != nil {
+                    Button {
+                        editTimes(listed)
+                    } label: {
+                        Label("Edit times", systemImage: "clock")
+                    }
+                    .tint(Color.qr.accent)
+                    .accessibilityIdentifier("entry.editTimes")
+                }
+            }
             .accessibilityAction(named: "Delete") { delete(listed) }
+            .modifier(EditTimesAction(enabled: listed.timing != nil) { editTimes(listed) })
             // A long press too: at accessibility sizes a row can be taller than the screen, and the
             // swipe's button lands under the home indicator (a11y L1).
             .contextMenu {
+                if listed.timing != nil {
+                    Button {
+                        editTimes(listed)
+                    } label: {
+                        Label("Edit times", systemImage: "clock")
+                    }
+                    .accessibilityIdentifier("entry.contextEditTimes")
+                }
                 Button(role: .destructive) {
                     delete(listed)
                 } label: {
@@ -125,6 +147,10 @@ struct EntriesView: View {
                 .accessibilityIdentifier("entry.contextDelete")
             }
         }
+    }
+
+    private func editTimes(_ listed: EntriesModel.Row) {
+        environment.router.open(.entry(ref, entryId: listed.id, editTimes: true))
     }
 
     /// A list row with the screen's insets and no separators or background.
@@ -583,5 +609,19 @@ private struct Message<Action: View>: View {
 extension Message where Action == EmptyView {
     init(title: String, text: String, id: String) {
         self.init(title: title, text: text, id: id) { EmptyView() }
+    }
+}
+
+/// VoiceOver's "Edit times" action on a timed entry's row (none on an untimed one).
+private struct EditTimesAction: ViewModifier {
+    let enabled: Bool
+    let perform: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.accessibilityAction(named: "Edit times", perform)
+        } else {
+            content
+        }
     }
 }

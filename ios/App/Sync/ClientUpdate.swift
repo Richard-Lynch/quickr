@@ -13,7 +13,7 @@ final class ClientUpdate {
     nonisolated static let defaultUpdateURL = URL(string: "itms-beta://")!
     /// The note of §3.3, on Home and in Settings ▸ Server.
     static let serverBehindMessage =
-        "The quickR server is older than this app. It keeps working, but deploy the server to finish the update."
+        "The trackR server is older than this app. It keeps working, but deploy the server to finish the update."
 
     /// `client_outdated_min` while it refuses this build; nil when it doesn't.
     private(set) var outdatedMinimum: Int?
@@ -35,9 +35,9 @@ final class ClientUpdate {
     var serverIsBehind: Bool { serverApiLevel.map { $0 < APILevel.current } ?? false }
     var showsServerBanner: Bool { serverIsBehind && !serverNoteDismissed && !isOutdated }
 
-    /// "quickR needs an update…" with the count of changes waiting on this iPhone.
+    /// "trackR needs an update…" with the count of changes waiting on this iPhone.
     static func message(unsynced: Int) -> String {
-        "quickR needs an update to keep syncing with your server. Your unsynced changes (\(unsynced)) are safe on this iPhone."
+        "trackR needs an update to keep syncing with your server. Your unsynced changes (\(unsynced)) are safe on this iPhone."
     }
 
     /// `update_url.ios` when it opens TestFlight or a web page (`itms-beta:` or `https:`);

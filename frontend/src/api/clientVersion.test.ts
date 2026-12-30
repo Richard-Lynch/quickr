@@ -56,7 +56,7 @@ const ABOVE = API_LEVEL + 1;
 /** The 426 body: the repo's Problem envelope (CV-SERVER), no type/title/status. */
 const outdatedProblem = {
   code: 'client_outdated',
-  detail: 'This version of quickR is too old for the server.',
+  detail: 'This version of trackR is too old for the server.',
   errors: [],
   min_client_level: ABOVE,
   client_level: API_LEVEL,

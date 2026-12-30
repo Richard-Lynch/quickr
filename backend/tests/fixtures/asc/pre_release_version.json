@@ -1,0 +1,15 @@
+{
+  "data": {
+    "type": "preReleaseVersions",
+    "id": "7d1e2f3a-0000-4000-8000-0000000000b1",
+    "attributes": {
+      "version": "0.4.5"
+    },
+    "links": {
+      "self": "https://api.appstoreconnect.apple.com/v1/preReleaseVersions/7d1e2f3a-0000-4000-8000-0000000000b1"
+    }
+  },
+  "links": {
+    "self": "https://api.appstoreconnect.apple.com/v1/builds/805114c2-ebdb-4656-9069-2ba424ae0a94/preReleaseVersion"
+  }
+}

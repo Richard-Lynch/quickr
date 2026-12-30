@@ -31,6 +31,8 @@ private struct RunTicking: ViewModifier {
         guard wanted != holding else { return }
         holding = wanted
         if wanted { environment.runTicker.retain() } else { environment.runTicker.release() }
+        // A running clock on screen keeps the screen on (`KeepAwake`).
+        if wanted { KeepAwake.retain() } else { KeepAwake.release() }
     }
 }
 
@@ -53,11 +55,14 @@ struct RunDuration: View {
     }
 }
 
-/// The run screen's two clocks (#294): the total, and the open segment's at about 60% of it. Each
+/// The run screen's two clocks (#294): a big one and one at about 60% of it. The open segment's is
+/// the big one and the total the smaller; with nothing open the total is the big one. Each
 /// scales with Dynamic Type up to `runClockSize()`'s cap; `RunDuration` shrinks a long one to fit.
 enum RunClockFont {
     static let total = Font.qr(.sansSemiBold, size: 96, relativeTo: .largeTitle)
     static let segment = Font.qr(.sansSemiBold, size: 60, relativeTo: .largeTitle)
+    /// The home card's clock: as tall as the stack beside it (active-surfaces.md §3.2).
+    static let card = Font.qr(.sansSemiBold, size: 56, relativeTo: .largeTitle)
 }
 
 extension View {
@@ -74,6 +79,7 @@ struct SegmentClock: View {
     let ms: Int
     let ticking: Bool
     let paused: Bool
+    var font = RunClockFont.segment
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -113,7 +119,7 @@ struct SegmentClock: View {
     }
 
     private var clock: some View {
-        RunDuration(ms: ms, font: RunClockFont.segment, ticking: ticking)
+        RunDuration(ms: ms, font: font, ticking: ticking)
             .runClockSize()
             .foregroundStyle(paused ? Color.qr.muted : .qr.ink)
     }
@@ -220,7 +226,8 @@ struct RunAlertLine: View {
 /// once, and only while it stays so: `watchResume` dismisses the toast once the store stops
 /// offering this run (a later start, an edit of the entry, another device's stop) or its window
 /// closes. The tap re-checks the store too (`LocalStore.resumable`), so a tap racing either does
-/// nothing.
+/// nothing. **Adjust times** beside it opens the new entry with "Edit all times…" open, once the
+/// entry has synced.
 @MainActor
 func showStopOutcome(
     _ outcome: RunActions.StopOutcome, run: LocalRun, ref: TopicLinkRef, in environment: AppEnvironment
@@ -240,8 +247,14 @@ func showStopOutcome(
                 await actions.reopen(runId: runId, topicId: topicId)
             }
         }
+        // The run just recorded, its times straight away (`?times=1`): the entry is the run's id.
+        let router = environment.router
+        let adjust = UUID(uuidString: runId).map { entryId in
+            Toast.Action("Adjust times") { router.open(.entry(ref, entryId: entryId, editTimes: true)) }
+        }
         let toasts = environment.toasts
-        let id = toasts.show(Toast("Saved \(name): \(DurationFormat.format(total))", action: resume))
+        let id = toasts.show(
+            Toast("Saved \(name): \(DurationFormat.format(total))", action: resume, secondaryAction: adjust))
         if let store { watchResume(toast: id, runId: runId, topicId: topicId, store: store, in: environment) }
     }
 }

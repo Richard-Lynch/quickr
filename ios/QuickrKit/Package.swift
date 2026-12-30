@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "QuickrKit",
-    platforms: [.iOS(.v26), .macOS(.v26)],
+    platforms: [.iOS("27.0"), .macOS(.v26)],
     products: [
         .library(name: "QuickrCore", targets: ["QuickrCore"]),
         .library(name: "QuickrData", targets: ["QuickrData"]),
@@ -14,7 +14,7 @@ let package = Package(
         .library(name: "QuickrTestSupport", targets: ["QuickrTestSupport"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.11.1")
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.12.0")
     ],
     targets: [
         .target(name: "QuickrCore"),

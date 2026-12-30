@@ -215,7 +215,7 @@ describe('service worker: reminder actions', () => {
     expect(server.entries.size).toBe(0);
     expect(shown.at(-1)).toMatchObject({
       title: 'Couldn’t log Mood',
-      options: { body: 'This reminder came from another quickR server, so nothing was logged.' },
+      options: { body: 'This reminder came from another trackR server, so nothing was logged.' },
     });
     expect(await appOutbox().list()).toEqual([]);
   });
@@ -224,7 +224,7 @@ describe('service worker: reminder actions', () => {
     const n = await push(reminder);
     server.topics.set(TOPIC, { status: 'archived' });
     await click(n, 'log|o|ok');
-    expect(shown.at(-1)?.options.body).toBe('The topic is archived. Open quickR to log.');
+    expect(shown.at(-1)?.options.body).toBe('The topic is archived. Open trackR to log.');
     expect(shown.at(-1)?.options.data).toEqual({ url: '/t/mood/record' });
     expect((await appOutbox().list()).map((i) => i.status)).toEqual(['failed']);
   });
@@ -233,7 +233,7 @@ describe('service worker: reminder actions', () => {
     cacheStore.cache.put('/api/v1/topics/mood', { id: TOPIC, status: 'archived' });
     await click(await push(reminder), 'log|o|ok');
     expect(server.requests).toEqual([]);
-    expect(shown.at(-1)?.options.body).toBe('The topic is archived. Open quickR to log.');
+    expect(shown.at(-1)?.options.body).toBe('The topic is archived. Open trackR to log.');
   });
 
   it('offline: queued silently, Background Sync requested, and the app sends it later', async () => {
@@ -258,7 +258,7 @@ describe('service worker: reminder actions', () => {
     await click(again, 'log|o|bad');
     expect(shown.at(-1)).toMatchObject({
       title: 'Already logged',
-      options: { body: 'This reminder was already logged as OK. Open quickR to change it.' },
+      options: { body: 'This reminder was already logged as OK. Open trackR to change it.' },
     });
     expect([...server.entries.values()].map((e) => e.answers)).toEqual([
       [{ key: 'mood', value: 'ok' }],
@@ -439,6 +439,28 @@ describe('service worker: an outdated bundle (client-versions.md §5.3, V10)', (
     server.offline = true;
     await expect(fire('sync', { tag: 'quickr-outbox', lastChance: false })).rejects.toThrow(
       'still pending',
+    );
+  });
+});
+
+describe('service worker: API runtime cache', () => {
+  it('never caches feedback (feedback.md §11), and caches the other API reads', async () => {
+    const { registerRoute } = await import('workbox-routing');
+    const apiRoute = vi
+      .mocked(registerRoute)
+      .mock.calls.map(([match]) => match)
+      .find((match) => typeof match === 'function') as (opts: unknown) => boolean;
+    const cached = (path: string) =>
+      apiRoute({
+        url: new URL(path, 'https://q.test'),
+        request: { method: 'GET' },
+        sameOrigin: true,
+      });
+    expect(cached('/api/v1/topics')).toBe(true);
+    expect(cached('/api/v1/feedback')).toBe(false);
+    expect(cached('/api/v1/feedback/7f1c0000-0000-4000-8000-000000000001')).toBe(false);
+    expect(cached('/api/v1/feedback/7f1c0000-0000-4000-8000-000000000001/screenshots/0')).toBe(
+      false,
     );
   });
 });

@@ -14,6 +14,9 @@ public enum QuickrMotion {
     public static let sheet = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.28)
     /// Press feedback and colour changes (0.15 s).
     public static let press = Animation.easeOut(duration: 0.15)
+    /// A layout settling with a little jiggle: a spring that overshoots slightly (the active card's
+    /// button widths between running and paused; the PWA's `cubic-bezier(0.34, 1.56, 0.64, 1)`).
+    public static let jiggle = Animation.spring(response: 0.45, dampingFraction: 0.6)
 
     /// The animation, or nil under Reduce Motion.
     public static func animation(_ animation: Animation, reduceMotion: Bool) -> Animation? {

@@ -852,6 +852,33 @@ import Testing
     }
 }
 
+/// A theme change re-posts each showing activity (themes.md §3.4).
+@MainActor @Suite struct LiveActivityRepostTests {
+    @Test func repostUpdatesEachActiveActivityUnchanged() async throws {
+        let center = FakeActivityCenter()
+        let attributes = RunActivityAttributes(serverId: "s", topicId: "t", topicName: "Morning")
+        let state = RunActivityState(
+            runId: "00000000-0000-4000-8000-0000000000aa", revision: 3, status: "running", startedAt: 0, seg: 0,
+            segStartedAt: 0, label: "A", stepIndex: 0, stepCount: 2, nextLabel: "B", pausedAt: nil,
+            pausedMsBeforeSeg: 0, pausedMsInSeg: 0, endedAt: nil, activeMs: nil)
+        let staleAt = Date(timeIntervalSince1970: 1_000_000)
+        let live = await center.seed(attributes, state, staleDate: staleAt)
+        let ended = await center.seed(attributes, state, staleDate: staleAt)
+        await center.endNow(ended)
+        let quiet = await center.seed(attributes, state, staleDate: staleAt)
+        await center.markStale(quiet)
+        let activities = LiveActivities(
+            center: center, tokens: nil, enabled: true, snapshot: { nil }, now: { staleAt.addingTimeInterval(3600) })
+
+        await activities.repost()
+        #expect(await center.updates == 1, "only the active one: not the ended, not the stale")
+        let after = try #require(await center.all().first { $0.id == live })
+        #expect(after.state == state, "the content is unchanged")
+        #expect(after.staleDate == staleAt, "and so is its stale date: a repaint revives nothing")
+        #expect(try #require(await center.all().first { $0.id == quiet }).phase == .stale)
+    }
+}
+
 // MARK: - Fakes
 
 /// ActivityKit's activities, in memory.
@@ -881,6 +908,11 @@ actor FakeActivityCenter: RunActivityCenter {
         let id = "a\(counter)"
         list.append(Activity(id: id, attributes: attributes, state: state, staleDate: staleDate, phase: .active))
         return id
+    }
+
+    func markStale(_ id: String) {
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+        list[i].phase = .stale
     }
 
     func endNow(_ id: String) {

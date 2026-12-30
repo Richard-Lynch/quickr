@@ -296,6 +296,23 @@ describe('EntriesPage rows', () => {
     expect(within(untimedRow).queryByTestId('entry-timing')).toBeNull();
   });
 
+  it('offer Edit times on a timed entry, opening its page with the editor (?times=1)', async () => {
+    stubServer([timed, untimed]);
+    renderPage();
+    const [timedRow, untimedRow] = (await cards()) as [HTMLElement, HTMLElement];
+    const link = within(timedRow).getByRole('link', { name: /^Edit times, entry from / });
+    expect(link).toHaveAttribute('href', `/t/intervals/entries/${TIMED}?times=1`);
+    expect(within(untimedRow).queryByRole('link', { name: /^Edit times, entry from / })).toBeNull();
+    // The desktop table's icon link too.
+    const [, tableRow] = within(screen.getByRole('table')).getAllByRole('row') as [
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(
+      within(tableRow).getByRole('link', { name: /^Edit times, entry from / }),
+    ).toHaveAttribute('href', `/t/intervals/entries/${TIMED}?times=1`);
+  });
+
   it('give the desktop table a Timing column after Captured', async () => {
     stubServer([timed, untimed]);
     renderPage();
@@ -396,6 +413,8 @@ describe('EntriesPage A14 projection', () => {
     const [, timingCell] = within(tableRow).getAllByRole('cell') as [HTMLElement, HTMLElement];
     expect(within(timingCell).getByTestId('entry-timing').textContent).toBe('12:40 · 2 laps');
     expect(within(timingCell).getByTestId('entry-pending')).toBeInTheDocument();
+    // Edit times waits for the remove: a save would void it (timers2.md §3.6).
+    expect(within(timedRow).queryByRole('link', { name: /^Edit times, entry from / })).toBeNull();
   });
 
   it('gives way to the server’s entry on the ack', async () => {

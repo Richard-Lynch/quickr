@@ -13,5 +13,76 @@
   "skip": {
     "endpointTableMatchesOpenAPI": "Pins the client's endpoint table to the CURRENT openapi.json, so any new operation fails it. A removed or changed operation is the OpenAPI breaking-change check's job."
   },
-  "clients": []
+  "clients": [
+    {
+      "build": "20261229.223336",
+      "sha": "8f2ac8e784fd3ac02ac85fc0c272d9ea9d7a387d",
+      "api_level": 2,
+      "source": "TestFlight 0.4.9 (20261229.223336), uploaded by CI from v0.4.9 8f2ac8e",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261229.205615",
+      "sha": "fd67dc77a6da68c47bf34daac02eb4ecce75d8c6",
+      "api_level": 2,
+      "source": "TestFlight 0.4.8 (20261229.205615), uploaded by CI from v0.4.8 fd67dc7",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261204.135342",
+      "sha": "8504b8f19fbb123d21e8783e6d91a52a478c72ef",
+      "api_level": 2,
+      "source": "TestFlight 0.4.7 (20261204.135342), uploaded by CI from v0.4.7 8504b8f",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261203.233321",
+      "sha": "3c792452d4ad925040ff451b2e00af16101be552",
+      "api_level": 2,
+      "source": "TestFlight 0.4.6 (20261203.233321), uploaded by CI from v0.4.6 3c79245",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261201.092155",
+      "sha": "cf57182327e38de412268cc0c6513b963a3d8c6b",
+      "api_level": 2,
+      "source": "TestFlight 0.4.5 (20261201.092155), uploaded by CI from v0.4.5 cf57182",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261130.161104",
+      "sha": "991710f8221f5943af42290611ab29b0a7698784",
+      "api_level": 2,
+      "source": "TestFlight 0.4.4 (20261130.161104), uploaded by CI from v0.4.4 991710f",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261129.172938",
+      "sha": "b842aefe3b835fa9516da1939706b1140832f69d",
+      "api_level": 2,
+      "source": "TestFlight 0.4.3 (20261129.172938), uploaded by CI from v0.4.3 b842aef",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261129.134506",
+      "sha": "8a1cd8a16784b26bc87f9faccbeabe512bada4fc",
+      "api_level": 2,
+      "source": "TestFlight 0.4.2 (20261129.134506), uploaded by CI from v0.4.2 8a1cd8a",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261127.162035",
+      "sha": "f472c085235e330362f80afe9acd8d2f0fe45d78",
+      "api_level": 2,
+      "source": "TestFlight 0.4.1 (20261127.162035), uploaded by CI from v0.4.1 f472c08",
+      "fallbacks": {}
+    },
+    {
+      "build": "20261127.060242",
+      "sha": "e7816a1c07d29dbdde4e24b06b4577f02547c33b",
+      "api_level": 2,
+      "source": "TestFlight 0.4.0 (20261127.060242), uploaded by CI from v0.4.0 e7816a1",
+      "fallbacks": {}
+    }
+  ]
 }

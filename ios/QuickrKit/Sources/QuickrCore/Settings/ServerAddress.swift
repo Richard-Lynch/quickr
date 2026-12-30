@@ -18,7 +18,7 @@ public enum ServerAddress {
 
         public var description: String {
             switch self {
-            case .empty: "Enter your quickR server’s address."
+            case .empty: "Enter your trackR server’s address."
             case .malformed: "That isn’t a web address. It looks like https://quickr.example.com."
             case .unsupportedScheme(let scheme): "Use an https:// address (not \(scheme)://)."
             case .insecure:

@@ -1,0 +1,13 @@
+light / no attribute: attr=null paper=#eef0f3 bg=#eef0f3 ink=#17181c
+light / default id: attr=cobalt paper=#eef0f3 bg=#eef0f3 ink=#17181c
+light / non-default id: attr=pine paper=#f2f3ef bg=#f2f3ef ink=#1a1b18
+light / unknown id: attr=bogus paper=#eef0f3 bg=#eef0f3 ink=#17181c
+dark / no attribute: attr=null paper=#0f1115 bg=#0f1115 ink=#ecedef
+dark / default id: attr=cobalt paper=#0f1115 bg=#0f1115 ink=#ecedef
+dark / non-default id: attr=pine paper=#131410 bg=#131410 ink=#eeeeec
+dark / unknown id: attr=bogus paper=#0f1115 bg=#0f1115 ink=#ecedef
+app stored=pine: attr=pine theme-color light=#f2f3ef dark=#131410
+app stored=bogus: attr=cobalt theme-color light=#eef0f3 dark=#0f1115
+app stored=null: attr=cobalt theme-color light=#eef0f3 dark=#0f1115
+pick Crimson: {"attr":"crimson","stored":"crimson","paper":"rgb(242, 240, 240)"}
+all assertions passed

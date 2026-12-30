@@ -4,8 +4,8 @@ import * as z from 'zod';
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ArchiveTopicData, ArchiveTopicErrors, ArchiveTopicResponses, CheckTopicVersionData, CheckTopicVersionErrors, CheckTopicVersionResponses, CreateEntryData, CreateEntryErrors, CreateEntryResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateTopicData, CreateTopicErrors, CreateTopicResponses, DeleteApnsDeviceData, DeleteApnsDeviceErrors, DeleteApnsDeviceResponses, DeleteEntryData, DeleteEntryErrors, DeleteEntryResponses, DeleteLiveActivityData, DeleteLiveActivityErrors, DeleteLiveActivityResponses, DeletePushSubscriptionData, DeletePushSubscriptionErrors, DeletePushSubscriptionResponses, DeleteTopicData, DeleteTopicErrors, DeleteTopicResponses, ExportEntriesCsvData, ExportEntriesCsvErrors, ExportEntriesCsvResponses, GetClientVersionsData, GetClientVersionsErrors, GetClientVersionsResponses, GetEntryData, GetEntryErrors, GetEntryResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPushConfigData, GetPushConfigErrors, GetPushConfigResponses, GetQuestionSeriesData, GetQuestionSeriesErrors, GetQuestionSeriesResponses, GetRunData, GetRunErrors, GetRunResponses, GetTopicData, GetTopicErrors, GetTopicResponses, GetTopicStatsData, GetTopicStatsErrors, GetTopicStatsResponses, GetTopicTimingData, GetTopicTimingErrors, GetTopicTimingResponses, HealthData, HealthErrors, HealthResponses, ListChangesData, ListChangesErrors, ListChangesResponses, ListEntriesData, ListEntriesErrors, ListEntriesResponses, ListQuestionTypesData, ListQuestionTypesErrors, ListQuestionTypesResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListTopicsData, ListTopicsErrors, ListTopicsResponses, ListTopicVersionsData, ListTopicVersionsErrors, ListTopicVersionsResponses, PublishTopicVersionData, PublishTopicVersionErrors, PublishTopicVersionResponses, RecordRunEventData, RecordRunEventErrors, RecordRunEventResponses, RegisterApnsDeviceData, RegisterApnsDeviceErrors, RegisterApnsDeviceResponses, RegisterLiveActivityData, RegisterLiveActivityErrors, RegisterLiveActivityResponses, SendApnsTestPushData, SendApnsTestPushErrors, SendApnsTestPushResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UnarchiveTopicData, UnarchiveTopicErrors, UnarchiveTopicResponses, UpdateEntryData, UpdateEntryErrors, UpdateEntryResponses, UpdateTopicData, UpdateTopicErrors, UpdateTopicResponses } from './types.gen';
-import { zArchiveTopicHeaders, zArchiveTopicPath, zArchiveTopicQuery, zArchiveTopicResponse, zCheckTopicVersionBody, zCheckTopicVersionPath, zCheckTopicVersionResponse, zCreateEntryBody, zCreateEntryHeaders, zCreateEntryPath, zCreateEntryResponse, zCreatePushSubscriptionBody, zCreatePushSubscriptionHeaders, zCreatePushSubscriptionResponse, zCreateTopicBody, zCreateTopicHeaders, zCreateTopicResponse, zDeleteApnsDeviceBody, zDeleteApnsDeviceHeaders, zDeleteApnsDeviceResponse, zDeleteEntryHeaders, zDeleteEntryPath, zDeleteEntryResponse, zDeleteLiveActivityBody, zDeleteLiveActivityHeaders, zDeleteLiveActivityResponse, zDeletePushSubscriptionBody, zDeletePushSubscriptionHeaders, zDeletePushSubscriptionResponse, zDeleteTopicHeaders, zDeleteTopicPath, zDeleteTopicResponse, zExportEntriesCsvPath, zExportEntriesCsvQuery, zExportEntriesCsvResponse, zGetClientVersionsResponse, zGetEntryPath, zGetEntryResponse, zGetLimitsResponse, zGetPushConfigResponse, zGetQuestionSeriesPath, zGetQuestionSeriesQuery, zGetQuestionSeriesResponse, zGetRunPath, zGetRunResponse, zGetTopicPath, zGetTopicResponse, zGetTopicStatsPath, zGetTopicStatsQuery, zGetTopicStatsResponse, zGetTopicTimingPath, zGetTopicTimingQuery, zGetTopicTimingResponse, zHealthResponse, zListChangesQuery, zListChangesResponse, zListEntriesPath, zListEntriesQuery, zListEntriesResponse, zListQuestionTypesResponse, zListRunsQuery, zListRunsResponse, zListTopicsQuery, zListTopicsResponse, zListTopicVersionsPath, zListTopicVersionsResponse, zPublishTopicVersionBody, zPublishTopicVersionHeaders, zPublishTopicVersionPath, zPublishTopicVersionResponse, zRecordRunEventBody, zRecordRunEventHeaders, zRecordRunEventPath, zRecordRunEventResponse, zRegisterApnsDeviceBody, zRegisterApnsDeviceHeaders, zRegisterApnsDeviceResponse, zRegisterLiveActivityBody, zRegisterLiveActivityHeaders, zRegisterLiveActivityResponse, zSendApnsTestPushBody, zSendApnsTestPushHeaders, zSendApnsTestPushResponse, zSendTestPushHeaders, zSendTestPushResponse, zUnarchiveTopicHeaders, zUnarchiveTopicPath, zUnarchiveTopicQuery, zUnarchiveTopicResponse, zUpdateEntryBody, zUpdateEntryHeaders, zUpdateEntryPath, zUpdateEntryResponse, zUpdateTopicBody, zUpdateTopicHeaders, zUpdateTopicPath, zUpdateTopicResponse } from './zod.gen';
+import type { ArchiveTopicData, ArchiveTopicErrors, ArchiveTopicResponses, CheckTopicVersionData, CheckTopicVersionErrors, CheckTopicVersionResponses, CreateEntryData, CreateEntryErrors, CreateEntryResponses, CreatePushSubscriptionData, CreatePushSubscriptionErrors, CreatePushSubscriptionResponses, CreateTopicData, CreateTopicErrors, CreateTopicResponses, DeleteApnsDeviceData, DeleteApnsDeviceErrors, DeleteApnsDeviceResponses, DeleteEntryData, DeleteEntryErrors, DeleteEntryResponses, DeleteLiveActivityData, DeleteLiveActivityErrors, DeleteLiveActivityResponses, DeletePushSubscriptionData, DeletePushSubscriptionErrors, DeletePushSubscriptionResponses, DeleteTopicData, DeleteTopicErrors, DeleteTopicResponses, ExportEntriesCsvData, ExportEntriesCsvErrors, ExportEntriesCsvResponses, GetClientVersionsData, GetClientVersionsErrors, GetClientVersionsResponses, GetEntryData, GetEntryErrors, GetEntryResponses, GetFeedbackData, GetFeedbackErrors, GetFeedbackResponses, GetFeedbackScreenshotData, GetFeedbackScreenshotErrors, GetFeedbackScreenshotResponses, GetLimitsData, GetLimitsErrors, GetLimitsResponses, GetPushConfigData, GetPushConfigErrors, GetPushConfigResponses, GetQuestionSeriesData, GetQuestionSeriesErrors, GetQuestionSeriesResponses, GetRunData, GetRunErrors, GetRunResponses, GetTopicData, GetTopicErrors, GetTopicResponses, GetTopicStatsData, GetTopicStatsErrors, GetTopicStatsResponses, GetTopicTimingData, GetTopicTimingErrors, GetTopicTimingResponses, HealthData, HealthErrors, HealthResponses, ListChangesData, ListChangesErrors, ListChangesResponses, ListEntriesData, ListEntriesErrors, ListEntriesResponses, ListFeedbackData, ListFeedbackErrors, ListFeedbackResponses, ListQuestionTypesData, ListQuestionTypesErrors, ListQuestionTypesResponses, ListRunsData, ListRunsErrors, ListRunsResponses, ListTopicsData, ListTopicsErrors, ListTopicsResponses, ListTopicVersionsData, ListTopicVersionsErrors, ListTopicVersionsResponses, PublishTopicVersionData, PublishTopicVersionErrors, PublishTopicVersionResponses, RecordRunEventData, RecordRunEventErrors, RecordRunEventResponses, RegisterApnsDeviceData, RegisterApnsDeviceErrors, RegisterApnsDeviceResponses, RegisterLiveActivityData, RegisterLiveActivityErrors, RegisterLiveActivityResponses, SendApnsTestPushData, SendApnsTestPushErrors, SendApnsTestPushResponses, SendTestPushData, SendTestPushErrors, SendTestPushResponses, UnarchiveTopicData, UnarchiveTopicErrors, UnarchiveTopicResponses, UpdateEntryData, UpdateEntryErrors, UpdateEntryResponses, UpdateFeedbackData, UpdateFeedbackErrors, UpdateFeedbackResponses, UpdateTopicData, UpdateTopicErrors, UpdateTopicResponses } from './types.gen';
+import { zArchiveTopicHeaders, zArchiveTopicPath, zArchiveTopicQuery, zArchiveTopicResponse, zCheckTopicVersionBody, zCheckTopicVersionPath, zCheckTopicVersionResponse, zCreateEntryBody, zCreateEntryHeaders, zCreateEntryPath, zCreateEntryResponse, zCreatePushSubscriptionBody, zCreatePushSubscriptionHeaders, zCreatePushSubscriptionResponse, zCreateTopicBody, zCreateTopicHeaders, zCreateTopicResponse, zDeleteApnsDeviceBody, zDeleteApnsDeviceHeaders, zDeleteApnsDeviceResponse, zDeleteEntryHeaders, zDeleteEntryPath, zDeleteEntryResponse, zDeleteLiveActivityBody, zDeleteLiveActivityHeaders, zDeleteLiveActivityResponse, zDeletePushSubscriptionBody, zDeletePushSubscriptionHeaders, zDeletePushSubscriptionResponse, zDeleteTopicHeaders, zDeleteTopicPath, zDeleteTopicResponse, zExportEntriesCsvPath, zExportEntriesCsvQuery, zExportEntriesCsvResponse, zGetClientVersionsResponse, zGetEntryPath, zGetEntryResponse, zGetFeedbackPath, zGetFeedbackQuery, zGetFeedbackResponse, zGetFeedbackScreenshotPath, zGetFeedbackScreenshotResponse, zGetLimitsResponse, zGetPushConfigResponse, zGetQuestionSeriesPath, zGetQuestionSeriesQuery, zGetQuestionSeriesResponse, zGetRunPath, zGetRunResponse, zGetTopicPath, zGetTopicResponse, zGetTopicStatsPath, zGetTopicStatsQuery, zGetTopicStatsResponse, zGetTopicTimingPath, zGetTopicTimingQuery, zGetTopicTimingResponse, zHealthResponse, zListChangesQuery, zListChangesResponse, zListEntriesPath, zListEntriesQuery, zListEntriesResponse, zListFeedbackQuery, zListFeedbackResponse, zListQuestionTypesResponse, zListRunsQuery, zListRunsResponse, zListTopicsQuery, zListTopicsResponse, zListTopicVersionsPath, zListTopicVersionsResponse, zPublishTopicVersionBody, zPublishTopicVersionHeaders, zPublishTopicVersionPath, zPublishTopicVersionResponse, zRecordRunEventBody, zRecordRunEventHeaders, zRecordRunEventPath, zRecordRunEventResponse, zRegisterApnsDeviceBody, zRegisterApnsDeviceHeaders, zRegisterApnsDeviceResponse, zRegisterLiveActivityBody, zRegisterLiveActivityHeaders, zRegisterLiveActivityResponse, zSendApnsTestPushBody, zSendApnsTestPushHeaders, zSendApnsTestPushResponse, zSendTestPushHeaders, zSendTestPushResponse, zUnarchiveTopicHeaders, zUnarchiveTopicPath, zUnarchiveTopicQuery, zUnarchiveTopicResponse, zUpdateEntryBody, zUpdateEntryHeaders, zUpdateEntryPath, zUpdateEntryResponse, zUpdateFeedbackBody, zUpdateFeedbackHeaders, zUpdateFeedbackPath, zUpdateFeedbackResponse, zUpdateTopicBody, zUpdateTopicHeaders, zUpdateTopicPath, zUpdateTopicResponse } from './zod.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -660,4 +660,71 @@ export const sendApnsTestPush = <ThrowOnError extends boolean = false>(options: 
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * List Feedback
+ *
+ * TestFlight feedback, newest first. Send the same filters with each cursor.
+ */
+export const listFeedback = <ThrowOnError extends boolean = false>(options?: Options<ListFeedbackData, ThrowOnError>): RequestResult<ListFeedbackResponses, ListFeedbackErrors, ThrowOnError> => (options?.client ?? client).get<ListFeedbackResponses, ListFeedbackErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: z.never().optional(),
+        query: zListFeedbackQuery.optional()
+    }).parseAsync(data),
+    responseValidator: async (data) => await zListFeedbackResponse.parseAsync(data),
+    url: '/api/v1/feedback',
+    ...options
+});
+
+/**
+ * Get Feedback
+ */
+export const getFeedback = <ThrowOnError extends boolean = false>(options: Options<GetFeedbackData, ThrowOnError>): RequestResult<GetFeedbackResponses, GetFeedbackErrors, ThrowOnError> => (options.client ?? client).get<GetFeedbackResponses, GetFeedbackErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: zGetFeedbackPath,
+        query: zGetFeedbackQuery.optional()
+    }).parseAsync(data),
+    responseValidator: async (data) => await zGetFeedbackResponse.parseAsync(data),
+    url: '/api/v1/feedback/{feedback_id}',
+    ...options
+});
+
+/**
+ * Update Feedback
+ *
+ * Triage: status, note and issue URL (absent = unchanged). Answers the basics and `triage`.
+ */
+export const updateFeedback = <ThrowOnError extends boolean = false>(options: Options<UpdateFeedbackData, ThrowOnError>): RequestResult<UpdateFeedbackResponses, UpdateFeedbackErrors, ThrowOnError> => (options.client ?? client).patch<UpdateFeedbackResponses, UpdateFeedbackErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: zUpdateFeedbackBody,
+        headers: zUpdateFeedbackHeaders.optional(),
+        path: zUpdateFeedbackPath,
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseValidator: async (data) => await zUpdateFeedbackResponse.parseAsync(data),
+    url: '/api/v1/feedback/{feedback_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Get Feedback Screenshot
+ *
+ * One screenshot's bytes (stored once, never replaced: cacheable for ever).
+ */
+export const getFeedbackScreenshot = <ThrowOnError extends boolean = false>(options: Options<GetFeedbackScreenshotData, ThrowOnError>): RequestResult<GetFeedbackScreenshotResponses, GetFeedbackScreenshotErrors, ThrowOnError> => (options.client ?? client).get<GetFeedbackScreenshotResponses, GetFeedbackScreenshotErrors, ThrowOnError>({
+    requestValidator: async (data) => await z.object({
+        body: z.never().optional(),
+        path: zGetFeedbackScreenshotPath,
+        query: z.never().optional()
+    }).parseAsync(data),
+    responseValidator: async (data) => await zGetFeedbackScreenshotResponse.parseAsync(data),
+    url: '/api/v1/feedback/{feedback_id}/screenshots/{index}',
+    ...options
 });

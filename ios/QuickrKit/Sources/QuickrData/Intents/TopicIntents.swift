@@ -9,7 +9,7 @@ import QuickrCore
 /// still applies. An archived or missing topic gets a dialog. Undoable.
 public struct RepeatLastEntryIntent: AppIntent, UndoableIntent {
     public static let title: LocalizedStringResource = "Log Same as Last Time"
-    public static let description = IntentDescription("Logs a topic's last entry again in quickR.")
+    public static let description = IntentDescription("Logs a topic's last entry again in trackR.")
     public static let supportedModes: IntentModes = [.background, .foreground(.dynamic)]
 
     @Parameter(title: "Topic") public var topic: TopicEntity
@@ -35,10 +35,10 @@ public struct RepeatLastEntryIntent: AppIntent, UndoableIntent {
             let reason =
                 prefill == nil
                 ? "\(current.name) has no entry to repeat yet." : "\(current.name)'s last entry no longer fits."
-            try await continueInForeground("\(reason) Open quickR to log it?")
+            try await continueInForeground("\(reason) Open trackR to log it?")
             await IntentNavigation.open(
                 .record(topicId: current.id, prefill: IntentNavigation.prefillTexts(prefill ?? [:]), scope: scope))
-            return .result(value: current.name, dialog: "Opening \(current.name) in quickR.")
+            return .result(value: current.name, dialog: "Opening \(current.name) in trackR.")
         }
     }
 }
@@ -46,7 +46,7 @@ public struct RepeatLastEntryIntent: AppIntent, UndoableIntent {
 /// Opens quickR on a topic's record screen.
 public struct OpenRecordIntent: AppIntent {
     public static let title: LocalizedStringResource = "Record Entry"
-    public static let description = IntentDescription("Opens quickR to record an entry for a topic.")
+    public static let description = IntentDescription("Opens trackR to record an entry for a topic.")
     public static let supportedModes: IntentModes = .foreground(.immediate)
 
     @Parameter(title: "Topic") public var topic: TopicEntity
@@ -67,11 +67,11 @@ public struct OpenRecordIntent: AppIntent {
     }
 }
 
-/// "What's due in quickR": the active store's topics that are due now (at device time plus the
+/// "What's due in trackR": the active store's topics that are due now (at device time plus the
 /// server's measured skew, like the badge), said in the dialog (Siri AI may show no snippet).
 public struct WhatsDueIntent: AppIntent {
     public static let title: LocalizedStringResource = "What's Due"
-    public static let description = IntentDescription("Says which quickR topics are due now.")
+    public static let description = IntentDescription("Says which trackR topics are due now.")
     public static let supportedModes: IntentModes = .background
 
     public init() {}

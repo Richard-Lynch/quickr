@@ -69,7 +69,7 @@ public struct StatsLoader: Sendable {
         public var message: String {
             switch self {
             case .offline: "Stats need a connection."
-            case .resyncing: "quickR is resyncing, try again in a moment."
+            case .resyncing: "trackR is resyncing, try again in a moment."
             case .zoneChanged: "Charts for this time zone need a connection."
             case .failed(let message): message
             }

@@ -1,0 +1,13 @@
+IA icons-assets: commands and results (2026-11-30, branch trackr/icons-assets)
+
+$ make icons                        gen-icons.py + ios/scripts/icons.sh (8 sets, 8 previews) +
+                                    pnpm gen:icons; a second run leaves no diff (deterministic)
+$ python3 scripts/gen-icons.py --check                  exit 0
+$ python3 -m unittest discover -s scripts -p 'test_*.py' 20 tests OK (9 gen-icons, 11 gen-themes)
+$ swift test --filter QuickrDesignTests (host)          333 tests in 37 suites passed
+                                                        (incl. AppIconCatalogTests 4 tests / 18 cases)
+$ build-for-testing, generic iOS Simulator (heavy.sh)   Test Build Succeeded
+$ swift-format lint on the changed Swift                clean
+$ make check-frontend (heavy.sh)                        exit 0: vitest 98 files, 2480 tests; build OK
+$ make check-backend (heavy.sh)                         exit 0: 1584 passed
+$ simulator: own clone, build.sh, install, launch, -QuickrAppIcon ring   see README.md; clone shut down

@@ -85,7 +85,7 @@ export function parsePushPayload(raw: unknown): PushPayload {
   const o = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
   const topicSlug = str(o.topic_slug);
   return {
-    title: str(o.title) ?? 'quickR',
+    title: str(o.title) ?? 'trackR',
     body: str(o.body) ?? '',
     url: safeInAppPath(o.url ?? (topicSlug ? `/t/${topicSlug}/record` : undefined)),
     tag: str(o.tag),

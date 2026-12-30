@@ -284,7 +284,7 @@ import Testing
         #expect(try await reader.topic(id: Self.water.id)?.skew == skew)
     }
 
-    /// "Update quickR" (client-versions.md §4.1): every topic says so while the store's
+    /// "Update trackR" (client-versions.md §4.1): every topic says so while the store's
     /// `client_outdated_min` refuses this build, and none once this build meets it.
     @Test func theReaderCarriesTheOutdatedState() async throws {
         let store = try seeded([Self.water])

@@ -166,7 +166,7 @@ async def test_send_test_push(client: httpx.AsyncClient, outbox: list[Sent]) -> 
     assert r.json() == {"sent": 1, "failed": 2}
     assert len(outbox) == 1
     assert outbox[0].payload == {
-        "title": "quickR",
+        "title": "trackR",
         "body": "Test notification: push is working.",
         "url": "/",
         "tag": "test",

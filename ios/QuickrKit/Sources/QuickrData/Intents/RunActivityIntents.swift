@@ -50,8 +50,8 @@ public enum RunActivityTaps {
 
         public var description: String {
             switch self {
-            case .noHandler: "Open quickR to time this topic."
-            case .locked: "Unlock your iPhone to use quickR."
+            case .noHandler: "Open trackR to time this topic."
+            case .locked: "Unlock your iPhone to use trackR."
             }
         }
     }
@@ -75,7 +75,7 @@ public enum RunActivityTaps {
 /// run actions are I-INTENTS').
 public struct RunActivityButtonIntent: LiveActivityIntent {
     public static let title: LocalizedStringResource = "Run Button"
-    public static let description = IntentDescription("A button on a quickR Live Activity.")
+    public static let description = IntentDescription("A button on a trackR Live Activity.")
     public static let isDiscoverable = false
     public static let supportedModes: IntentModes = .background
 

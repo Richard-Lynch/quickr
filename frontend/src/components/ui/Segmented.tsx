@@ -38,6 +38,7 @@ export function Segmented<T extends string>({
             className={cn(
               'relative inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full font-semibold whitespace-nowrap transition-colors select-none',
               size === 'sm' ? 'h-8 px-3 text-[0.8rem]' : 'h-10 px-4 text-sm',
+              'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent',
               active ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink',
             )}
           >

@@ -20,6 +20,7 @@ enum WidgetBootstrap {
     static func register(location: StoreLocation = .shared(appGroup: appGroup)) {
         self.location.withLock { $0 = location }
         _ = QuickrFonts.register()
+        loadTheme()
         IntentTopicSource.register(ActiveStoreTopicRepository(readOnly: ReadOnlyStores(location: location)))
         // A chip, ✓ or Control logs through INTENTS' one commit into the writable active store,
         // then flushes within the extension's budget; the widgets show "queued" meanwhile.
@@ -30,6 +31,14 @@ enum WidgetBootstrap {
                     WidgetCenter.shared.reloadAllTimelines()
                     ControlCenter.shared.reloadAllControls()
                 }))
+    }
+
+    /// The app theme the app stored (themes.md §3.4). Called again before every timeline, snapshot
+    /// and Live Activity render, so a long-lived extension process picks up a change; the read is
+    /// cheap and fresh across processes.
+    static func loadTheme() {
+        guard let defaults = UserDefaults(suiteName: appGroup) else { return }
+        ThemeRuntime.shared.load(from: defaults)
     }
 
     /// The active store's widget reads, or nil before the app has a store (or while it can't be

@@ -70,9 +70,13 @@ enum UITestLaunch {
         let suite = "quickr.uitest.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         let environment = AppEnvironment.live(
-            location: StoreLocation(root: root), defaults: defaults, keychain: InMemoryKeychain(),
+            location: StoreLocation(root: root), defaults: defaults, themeDefaults: ThemeLaunch.uiTestDefaults(),
+            keychain: InMemoryKeychain(),
             transport: FakeServerTransport(fallback: URLSessionTransport(), state: server), network: network,
-            categoryCenter: categoryCenter, notificationCenter: notificationCenter)
+            categoryCenter: categoryCenter, notificationCenter: notificationCenter,
+            // `-QuickrLiveActivities`: real ActivityKit, for Lock Screen evidence (themes.md §7.3 TU).
+            activityCenter: ProcessInfo.processInfo.arguments.contains("-QuickrLiveActivities")
+                ? SystemRunActivityCenter() : nil)
         environment.settings.serverURL = value(after: "-QuickrServer").flatMap(URL.init(string:))
         if ProcessInfo.processInfo.arguments.contains("-QuickrStalePublish") { server.publishElsewhereFirst() }
         if ProcessInfo.processInfo.arguments.contains("-QuickrServerBehind") { server.levels = .behind }
@@ -615,7 +619,8 @@ enum FakeServer {
 /// `https://quickr.test`: the feed above, run events (`FakeRuns`), entry creates (201, or 422 for a duration over 600 or
 /// when `state` is told to reject the next, so a rejection can be shown), deletes (204, for
 /// Undo after a send), stats and series (`FakeStats`), TOPIC's topic writes (`topicRoute`),
-/// BUILDER-UI's topic reads and versions (`topicDetail`, `versionRoute`), and `getClientVersions`.
+/// BUILDER-UI's topic reads and versions (`topicDetail`, `versionRoute`), feedback
+/// (`FakeFeedback`), and `getClientVersions`.
 /// With `state.levels`, every response carries the level headers and a request below the iOS
 /// minimum is refused with 426 `client_outdated` before any route (`levelsRoute`).
 /// Offline (`state`), every request there fails before it is sent; held feed
@@ -639,6 +644,7 @@ private struct FakeServerTransport: Transport {
         if let response = FakeTiming.route(request, headers: headers, appendToFeed: state.appendItem) {
             return response
         }
+        if let response = FakeFeedback.route(request, headers: headers) { return response }
         if request.method == .get, path == "/api/v1/changes" {
             try await state.waitIfFeedHeld()
             let after =
@@ -704,7 +710,7 @@ private struct FakeServerTransport: Transport {
         let body: [String: Any] = [
             "code": "client_outdated",
             "detail":
-                "This version of quickR is too old for the server. Update it from TestFlight (or reload the web app) to keep syncing. Nothing on this device has been lost.",
+                "This version of trackR is too old for the server. Update it from TestFlight (or reload the web app) to keep syncing. Nothing on this device has been lost.",
             "errors": [Any](), "min_client_level": levels.minIOS, "client_level": client,
         ]
         return HTTPResponse(

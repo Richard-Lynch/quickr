@@ -8,7 +8,7 @@ server identity and online-only operations), §6, and §6a rules 1–8 and 12.
 
 ## Purpose
 
-This spec defines how the iOS app keeps a full offline mirror of one quickR
+This spec defines how the iOS app keeps a full offline mirror of one trackR
 server and how it reads that server's changes. It covers:
 
 - the client's view of the server change feed;
@@ -29,7 +29,7 @@ spec defines how the outbox's items show up in the view and what sync does to
 them.
 
 **Normative language.** **MUST**, **MUST NOT**, **SHOULD** and **MAY** are used
-as in RFC 2119. **[server]** marks a contract requirement on the backend. quickR
+as in RFC 2119. **[server]** marks a contract requirement on the backend. trackR
 is not in production, so these requirements may break the existing API; the PWA
 and MCP are updated to match. The server side is being built in parallel by work
 package M0-feed. The lead reconciles any differences at integration.
@@ -38,7 +38,7 @@ package M0-feed. The lead reconciles any differences at integration.
 
 | Term                 | Meaning                                                                                                                                                                     |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Server**           | One quickR backend instance. It is identified by `server_id`, not by its URL.                                                                                               |
+| **Server**           | One trackR backend instance. It is identified by `server_id`, not by its URL.                                                                                               |
 | **`server_id`**      | A stable random id that the server generates once and stores in `app_settings`. A database restore keeps it. A fresh install gets a new one.                                |
 | **Epoch**            | `app_settings.feed_epoch`, a random id. It is rotated whenever the server database is restored or reset (`make rotate-epoch`). A seq means something only within one epoch. |
 | **seq**              | A position in the server's `change_log`. It is allocated under the feed advisory lock, so seq order equals commit order (§6a rule 1).                                       |
@@ -154,7 +154,7 @@ says an entity is gone. The checks run in this order:
 | `X-QuickR-Server-Id` is present and differs from `store.server_id` (any status), or 409 `server_mismatch`                          | The URL now reaches a different server. **Do not interpret the response.** For a mutation that was rejected by its precondition, nothing executed. The outbox restores the item ([outbox.md §5.2](outbox.md#52-per-kind-overrides)). The store enters **identity mismatch** (§8.3).                                                                            |
 | `X-QuickR-Epoch` is present and differs from the request context's epoch (any status), or 409 `epoch_mismatch`                     | **Do not interpret the response.** That includes a 404 or a 4xx, which never mean "gone" or "rejected" across epochs. Discard the outcome (§5.5), then follow the mismatch signalling in §5.6: `epoch_suspect`, release `flush`, and ask the coordinator to run. Item handling is in outbox.md §5.2.                                                           |
 | A 2xx without the headers                                                                                                          | Treat it as an identity mismatch, because only a misbehaving proxy or server sends this. **Discard the outcome.**                                                                                                                                                                                                                                              |
-| A non-2xx without the headers, such as a 3xx or 403 from the Cloudflare Access proxy, or a 5xx while the server's database is down | It never reached quickR's application logic, so it is **never interpreted as an application error**. 3xx, 401, 403, 408, 425, 429 and 5xx keep their base classification ([outbox.md §5.1](outbox.md#51-base-table-byte-compatible-with-pwa-classifystatus-and-attempt)). Any other status without headers is a retry ("Unexpected response from the server"). |
+| A non-2xx without the headers, such as a 3xx or 403 from the Cloudflare Access proxy, or a 5xx while the server's database is down | It never reached trackR's application logic, so it is **never interpreted as an application error**. 3xx, 401, 403, 408, 425, 429 and 5xx keep their base classification ([outbox.md §5.1](outbox.md#51-base-table-byte-compatible-with-pwa-classifystatus-and-attempt)). Any other status without headers is a retry ("Unexpected response from the server"). |
 | Headers present and matching                                                                                                       | Interpret the response normally. A feed page also runs the checks in §2.2.                                                                                                                                                                                                                                                                                     |
 
 **Header provenance [server].** The header epoch is never older than the data in
@@ -749,7 +749,7 @@ whose `server_id` differs, or a 2xx whose server header differs. Then:
 
 - `sync_state.identity_mismatch` is set to 1;
 - automatic pulls and flushes stop;
-- a banner says "This address now points to a different quickR server". Its
+- a banner says "This address now points to a different trackR server". Its
   actions are **Use the new server** (the §8.4 flow, keeping the old store) and
   **Keep waiting**. Keep waiting retries a feed page every 5 minutes, and clears
   the flag when the `server_id` matches again.
@@ -822,7 +822,7 @@ These are never queued:
 | Rule          | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Offline       | The control is enabled but shows "Needs a connection" when used. Nothing is queued.                                                                                                                                                                                                                                                                                                                                      |
-| Preconditions | Mutations send both Expect headers (§1.4). A 409 `server_mismatch` or `epoch_mismatch` shows "quickR is resyncing, try again in a moment", and starts the matching flow (§8.3 or §7).                                                                                                                                                                                                                                    |
+| Preconditions | Mutations send both Expect headers (§1.4). A 409 `server_mismatch` or `epoch_mismatch` shows "trackR is resyncing, try again in a moment", and starts the matching flow (§8.3 or §7).                                                                                                                                                                                                                                    |
 | Context       | Each request captures its request context `(store file, layer_gen, epoch)` before it is sent.                                                                                                                                                                                                                                                                                                                            |
 | Success       | **If the fence holds** (§5.5), the response's server row, or for a topic delete the local topic tombstone, is applied under the §4.2 guards in one transaction together with derived fields. Then a pull is triggered. **If the fence fails** (a swap or reset happened in between), the local write is discarded, and the pull brings the result instead. The UI still reports success, because the server executed it. |
 | Topic delete  | If the topic has outbox items, warn first: "_N_ unsynced changes for this topic will be lost".                                                                                                                                                                                                                                                                                                                           |
@@ -892,7 +892,7 @@ in it is safe to repeat.
 
 An extension may create and migrate the empty new file, because every process
 may run the migrator (PLAN §2). Only the app bootstraps it. Widgets and intents
-that open an empty, unbootstrapped store show "Open quickR" and retry on their
+that open an empty, unbootstrapped store show "Open trackR" and retry on their
 next timeline. An enqueue into the empty store is valid: the item carries its
 topic `{id, slug, name}`, and the entry becomes visible once the topic arrives.
 

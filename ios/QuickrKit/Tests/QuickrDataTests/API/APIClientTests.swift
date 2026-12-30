@@ -84,6 +84,10 @@ import Testing
             ).erased
         },
         "deleteLiveActivity": { try await $0.deleteLiveActivity(LiveActivityRefDTO(token: "cd")).erased },
+        "listFeedback": { try await $0.listFeedback().erased },
+        "getFeedback": { try await $0.getFeedback(id: entryId, include: [.all]).erased },
+        "updateFeedback": { try await $0.updateFeedback(id: entryId, FeedbackUpdateDTO(status: .done)).erased },
+        "getFeedbackScreenshot": { try await $0.feedbackScreenshot(id: entryId, index: 0).erased },
     ]
 
     @Test func everyOperationHasATypedCall() {

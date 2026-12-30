@@ -16,7 +16,7 @@ struct NewTopicScreen: View {
             } else if case .noServer = environment.session?.phase {
                 TopicNotice(title: "New topic", heading: "No server yet", text: "Connect to a server first.")
             } else if case .failed(let message) = environment.session?.phase {
-                TopicNotice(title: "New topic", heading: "Couldn’t open quickR’s data", text: message)
+                TopicNotice(title: "New topic", heading: "Couldn’t open trackR’s data", text: message)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).qrPaperBackground()
             }
