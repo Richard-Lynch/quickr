@@ -62,11 +62,14 @@ extension RunUITests {
         XCTAssertTrue(
             moveWait(moveFind(app, "run.segment"), "label CONTAINS %@", "16 minutes", timeout: 15),
             moveFind(app, "run.segment").label)
+        // At the largest text size the hold pad pushes the primary under the debug clock strip,
+        // which covers its left side: tap its lower right corner.
+        let lap = primary.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.85))
         Thread.sleep(forTimeInterval: 0.6)  // past the tap cooldown
-        primary.tap()
+        lap.tap()
         XCTAssertTrue(moveWait(moveFind(app, "run.step.lap.2"), "value == %@", "current"))
         Thread.sleep(forTimeInterval: 0.6)
-        primary.tap()
+        lap.tap()
         XCTAssertTrue(moveWait(moveFind(app, "run.step.lap.2"), "value == %@", "done"))
         XCTAssertTrue(moveWait(moveFind(app, "run.step.lap.3"), "value == %@", "current"))
     }
