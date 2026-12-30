@@ -78,6 +78,11 @@ public struct ResumableRun: Sendable, Hashable {
 }
 
 extension LocalStore {
+    /// `RunOverlay.queuedRunChanges`: this device's queued events of run `runId`, under any of its ids.
+    public func queuedRunChanges(runId: String) async throws -> QueuedRunChanges {
+        try await writer.read { db in try RunOverlay.queuedRunChanges(db, runId: runId) }
+    }
+
     /// `ResumableRun.latest` for `topicId` now: what a Resume tap re-checks before it reopens (a
     /// toast's offer can outlive a later start, an edit or another device's stop).
     public func resumable(topicId: UUID) async throws -> ResumableRun? {

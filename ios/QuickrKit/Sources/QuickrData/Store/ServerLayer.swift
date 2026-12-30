@@ -264,6 +264,12 @@ public enum ServerLayer {
     /// the row is a newer state, a reopen, and this is a no-op): the row goes and the marker is
     /// raised to `revision`; the run's alias rows go, their ids and `aliases` raised to ∞ (an alias
     /// never becomes a run of its own). Against a marker it raises it. Returns whether it applied.
+    ///
+    /// One alias row outlives the close: that of an alias an outbox item is still queued under (an
+    /// event made before its start merged into this run, not sent yet). It is how the queue, the
+    /// entry's projection and Edit times know that item is this run's (`OutboxScope.aliases`,
+    /// `RunOverlay.queuedRunChanges`; review of https://github.com/Richard-Lynch/quickr/pull/474).
+    /// Kept rows whose item has since gone are dropped by the next close.
     @discardableResult
     static func close(
         _ db: Database, runId id: String, revision: Int?, aliases: [String], wall: Date, layer: Layer
@@ -274,13 +280,34 @@ public enum ServerLayer {
         try raiseMarker(db, id: id, revision: fence, wall: wall, layer: layer)
         let aliasRows = try String.fetchAll(
             db, sql: "SELECT id FROM \(layer.table("run_alias")) WHERE run_id = ?", arguments: [id])
-        for alias in Set(aliasRows + aliases.map { $0.lowercased() }) where alias != id {
+        let known = Set(aliasRows + aliases.map { $0.lowercased() }).subtracting([id])
+        for alias in known {
             try raiseMarker(db, id: alias, revision: StoreSchema.closedForever, wall: wall, layer: layer)
         }
         try db.execute(
             sql: "DELETE FROM \(layer.table("run_alias")) WHERE run_id = ? OR id = ?", arguments: [id, id])
+        // Rows kept by an earlier close, whose queued items have gone since.
+        try db.execute(
+            sql: """
+                DELETE FROM \(layer.table("run_alias"))
+                WHERE run_id NOT IN (SELECT id FROM \(layer.table("run")))
+                    AND id NOT IN (SELECT entity_id FROM outbox_item WHERE \(activeRunEvents))
+                """)
+        for alias in known {
+            guard
+                let topicId = try String.fetchOne(
+                    db, sql: "SELECT topic_id FROM outbox_item WHERE \(activeRunEvents) AND entity_id = ? LIMIT 1",
+                    arguments: [alias])
+            else { continue }
+            try db.execute(
+                sql: "INSERT OR REPLACE INTO \(layer.table("run_alias")) (id, run_id, topic_id) VALUES (?, ?, ?)",
+                arguments: [alias, id, topicId])
+        }
         return true
     }
+
+    /// `outbox_item` rows that are run events still to be sent or answered.
+    static let activeRunEvents = "kind = 'run.event' AND state IN ('pending', 'in_flight', 'uncertain')"
 
     /// Every marker write is `max(existing, new)`: a marker is only ever raised (timers2.md §5.2).
     /// `closed_at` is the latest write.

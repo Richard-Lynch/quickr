@@ -104,6 +104,10 @@ public final class EditModel: EntryDetailsEditing {
     public var removeQueued = false {
         didSet { if removeQueued, timingEditor?.isSaving == false { timingEditor = nil } }
     }
+    /// What Edit times waits for while `removeQueued`, in the screen's words
+    /// (`EntryActionsModel.editTimesHoldMessage`: the removal, the move, the flag, or the
+    /// server's update). Nil reads as a removal.
+    public var holdMessage: String?
     /// The entry changed elsewhere while the answers or notes are being edited: what it says now.
     /// Shown with Reload; the edits stay until then.
     public private(set) var changedElsewhere: Entry?
@@ -309,7 +313,7 @@ public final class EditModel: EntryDetailsEditing {
     public var timingEditUnavailable: String? {
         guard let timing = entry.timing else { return nil }
         if !runSynced || timingWriter == nil { return "Edit times once this run has synced." }
-        if removeQueued { return "Edit times once the removal has synced." }
+        if removeQueued { return holdMessage ?? "Edit times once the removal has synced." }
         // Its steps' labels and choices come from its version's row.
         if timerSteps.isEmpty && timing.segments.contains(where: { $0.kind == .step }) {
             return "Edit times once its version has synced."

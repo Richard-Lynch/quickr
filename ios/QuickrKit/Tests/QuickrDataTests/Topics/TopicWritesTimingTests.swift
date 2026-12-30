@@ -53,6 +53,9 @@ extension TopicWritesTests {
         let model = try await MainActor.run { try EntryMoveModelTests.model(h, entry, load: false) }
         try await model.readQueuedRemove()
         #expect(await MainActor.run { model.excludeQueued && model.holdsEditTimes })
+        #expect(
+            await MainActor.run { model.editTimesHoldMessage } == ServerLevelGate.waitingText,
+            "the wait is for the server's update, and the screen says so")
 
         // And the write itself refuses: nothing is sent, so the queued flags aren't voided.
         let outcome = await try writes().updateEntryTiming(
@@ -61,9 +64,37 @@ extension TopicWritesTests {
             Issue.record("not refused: \(outcome)")
             return
         }
-        #expect(message == TopicWrites.queuedRunChangeMessage)
+        #expect(message == ServerLevelGate.waitingText)
         #expect(patches().isEmpty)
         #expect(try h.runItems.count == 3)
+    }
+
+    @Test("review F2 · an exclude queued under an alias shows on the closed run's entry and holds its timing save")
+    func aTimingSaveWaitsForAnExcludeQueuedUnderAnAlias() async throws {
+        let h = harness
+        let (_, b, lap, exclude) = try await RunWritesTests.closedWithExcludeUnderAlias(h)
+        let entryId = try #require(UUID(uuidString: b))
+        let shown = try #require(try h.view(entryId))
+        let timing = try #require(shown.entry.timing)
+        #expect(timing.segments.last?.eventId?.lowercased() == lap)
+        #expect(timing.segments.last?.excluded == true, "the flag queued under the alias shows on b's entry")
+        #expect(shown.syncState == .pending)
+        let changes = try await h.store.queuedRunChanges(runId: b)
+        #expect(changes == QueuedRunChanges(types: [.exclude]))
+
+        let model = try await MainActor.run { try EntryMoveModelTests.model(h, shown.entry, load: false) }
+        try await model.readQueuedRemove()
+        #expect(await MainActor.run { model.editTimesHoldMessage } == "Edit times once the flag has synced.")
+
+        let outcome = await try writes().updateEntryTiming(
+            entryId: entryId, Self.edit(timing), expectedRevision: shown.entry.revision)
+        guard case .failed(let message) = outcome else {
+            Issue.record("not refused: \(outcome)")
+            return
+        }
+        #expect(message == "Edit times once the flag has synced.", "it names the flag, not a removal")
+        #expect(patches().isEmpty, "nothing was sent: the queued flag isn't voided")
+        #expect(try h.item(exclude.id)?.state.isActive == true)
     }
 
     @Test("review F3 · a level-3 save is refused when the edited laps no longer follow rotation; never stripped")

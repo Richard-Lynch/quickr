@@ -48,8 +48,12 @@ struct EditScreen: View {
                 .onChange(of: actions.isOpenHere, initial: true) { _, open in
                     if open { environment.router.replaceTop(with: .run(ref)) }
                 }
-                // A queued Remove holds Edit times back until its ack (saving times would void it).
-                .onChange(of: actions.holdsEditTimes, initial: true) { _, held in model.removeQueued = held }
+                // A queued remove, move or flag holds Edit times back until its ack (saving times
+                // would void it); the line under the button names it, or the server's update.
+                .onChange(of: actions.editTimesHoldMessage, initial: true) { _, message in
+                    model.holdMessage = message
+                    model.removeQueued = message != nil
+                }
                 // The entry as the store shows it, as it changes: a timed entry's times (and an
                 // open Edit times sheet's staleness), a queued remove's re-projection (A14), or
                 // answers changed elsewhere.
@@ -167,6 +171,7 @@ struct EditScreen: View {
                 loadRun: { id, topicId in await session.loadEntryRun(id: id, topicId: topicId) })
             // A remove queued earlier holds Edit times back from the first frame.
             try await actions.readQueuedRemove()
+            model.holdMessage = actions.editTimesHoldMessage
             model.removeQueued = actions.holdsEditTimes
             // A Remove or Resume run that wasn't enqueued says so (the PWA's toasts).
             let toasts = environment.entryToasts.center

@@ -408,6 +408,9 @@ public final class RunActions {
             let done: Bool? = await guarded(topic.id) {
                 switch event {
                 case .start:
+                    // A start that isn't written leaves no run for the events after it, in this
+                    // call or the next: never the run the chain had before.
+                    runId = nil
                     guard let started = try await writer.startCurrent(topic) else { return false }
                     runId = started.runId
                     return true

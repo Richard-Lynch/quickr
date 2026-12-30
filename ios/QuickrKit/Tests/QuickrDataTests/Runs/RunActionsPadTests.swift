@@ -103,6 +103,34 @@ extension RunActionsTests {
         #expect(late == PadWriteResult(written: 0, failed: .lap(lapType: "run", at: ms(0.4))))
     }
 
+    @Test("run-epic §2.9 · review: a start that isn't written hands no earlier run on to the next pad call")
+    func aFailedStartHandsNoRunOn() async throws {
+        let h = try OutboxHarness()
+        let clock = Clock()
+        let run = try await padRun(h, Self.real(h, clock: clock), clock: clock)
+        // The same writer, but the pad's start isn't written (the topic isn't here).
+        let writes = h.runs()
+        let failing = RunActions(
+            writer: {
+                RunActions.Writer(
+                    start: { topic, version in try await writes.start(topic: topic, version: version) },
+                    tap: { type, runId, target in try await writes.tap(type, runId: runId, target: target) },
+                    event: { type, runId, target, extras in
+                        try await writes.tap(
+                            type, runId: runId, target: target, id: extras.id, stamp: extras.stamp,
+                            lapType: extras.lapType, gap: extras.gap)
+                    },
+                    startCurrent: { _ in nil })
+            }, now: clock.now)
+        let ref = h.ref
+        let lap = PadEvent.lap(lapType: "rest", at: ms(0.2))
+        let start = Task { await failing.pad([.start, lap], topic: ref, run: run) }
+        let slide = Task { await failing.pad([lap], topic: ref, run: nil) }
+        #expect(await start.value == PadWriteResult(written: 0, failed: .start))
+        #expect(await slide.value == PadWriteResult(written: 0, failed: lap), "no run: not the one before the start")
+        #expect(try events(h).map(\.type) == ["start"], "nothing reached the earlier run")
+    }
+
     @Test("run-epic §2.9 · a re-press right after a lift: the remove of the lap just written is written too")
     func testPadRemoveRightAfterItsLapIsWritten() async throws {
         let h = try OutboxHarness()

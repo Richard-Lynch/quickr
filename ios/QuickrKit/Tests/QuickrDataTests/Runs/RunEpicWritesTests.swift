@@ -135,6 +135,62 @@ extension RunWritesTests {
         #expect(server.state.segments.first?.excluded == true)
     }
 
+    /// The next `exclude` request is answered 503: its item stays queued and is retried.
+    static func failNextExclude(_ h: OutboxHarness) {
+        h.server.inject(
+            where: { RunMoveTests.isEvent($0) && RunMoveTests.type($0) == "exclude" },
+            .respond(header(FakeServer.problem(503, "unavailable"))))
+    }
+
+    /// A run started here as `a` whose start merged into `b` (started on another device), with a
+    /// lap and an exclude of it queued under `a` first. The exclude is still queued (it keeps
+    /// being answered 503) when the run stops and closes here as `b`.
+    static func closedWithExcludeUnderAlias(_ h: OutboxHarness) async throws -> (
+        a: String, b: String, lap: String, exclude: OutboxItem
+    ) {
+        try h.timed(steps: [])
+        let b = UUID()
+        try await RunOutboxTests.startElsewhere(h, id: b, topicId: h.topic.id, at: -60)
+        let writes = h.runs()
+        let a = try await h.start(writes)
+        h.wall.advance(by: 30)
+        let lap = try RunMoveTests.appended(try await writes.lap(runId: a)).id.lowercased()
+        h.wall.advance(by: 10)
+        let exclude = try RunMoveTests.appended(try await writes.exclude(runId: a, target: lap, excluded: true))
+        #expect(exclude.entityId == a, "queued under the id the run had here")
+        failNextExclude(h)
+        _ = try await h.outbox().flushNow()
+        #expect(try h.localRun(a)?.id == b.wireString, "the start merged into the other device's run")
+        h.wall.advance(by: 30)
+        #expect(try await writes.stop(runId: a) != nil)
+        failNextExclude(h)
+        _ = try await h.outbox().flushNow()
+        #expect(try h.localRun(b.wireString) == nil, "the run closed, as b")
+        #expect(try h.runItems.map(\.id) == [exclude.id], "the exclude under a is still queued")
+        return (a, b.wireString, lap, exclude)
+    }
+
+    @Test("run-epic §1.4 · review: an exclude queued under an alias still orders one made after the run closed")
+    func excludesArriveInOrderAcrossAClosedRunsAlias() async throws {
+        let h = try OutboxHarness()
+        let (a, b, lap, on) = try await Self.closedWithExcludeUnderAlias(h)
+        let kept = try h.read { db in
+            try String.fetchOne(db, sql: "SELECT run_id FROM run_alias WHERE id = ?", arguments: [a])
+        }
+        #expect(kept == b, "the alias outlives the close while an item is queued under it")
+        h.wall.advance(by: 20)
+        let off = try RunMoveTests.appended(try await h.runs().exclude(runId: b, target: lap, excluded: false))
+        #expect(off.entityId == b)
+        Self.failNextExclude(h)
+        _ = try await h.outbox().flushNow()
+        #expect(try h.item(on.id)?.state.isActive == true)
+        #expect(try h.item(off.id)?.attempts == 0, "the later one waits for the one queued under the alias")
+        _ = try await h.outbox().flushNow()
+        #expect(try h.runItems.isEmpty)
+        let server = try #require(h.server.run(b))
+        #expect(server.events.suffix(2).map(\.event.id) == [on.id.lowercased(), off.id.lowercased()])
+    }
+
     @Test("run-epic §1.4 · an entry's exclude names a segment's event id or the run id; never on an edited timing")
     func excludeFromAnEntry() async throws {
         let h = try OutboxHarness()

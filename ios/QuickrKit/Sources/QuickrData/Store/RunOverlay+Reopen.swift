@@ -7,6 +7,33 @@ import QuickrCore
 // re-projected by its queued removes, and the store's half of `resumable`. The PWA's
 // `lib/runs/localView.ts` (`reopenState`, `resumingRun`, `hiddenEntryIds`, `projectedEntryTiming`).
 
+/// This device's run events still in the outbox for one run (`RunOverlay.queuedRunChanges`), as
+/// Edit times needs them: a timing save would freeze the run and void every one (`run_edited`).
+public struct QueuedRunChanges: Sendable, Hashable {
+    /// The types of the queued events.
+    public var types: Set<RunEventType>
+    /// One of them needs a higher API level than the server reports, so it stays queued until the
+    /// server's update (run-epic.md §1.9).
+    public var waitingForServer: Bool
+
+    public init(types: Set<RunEventType> = [], waitingForServer: Bool = false) {
+        self.types = types
+        self.waitingForServer = waitingForServer
+    }
+
+    /// What Edit times says while it waits, naming what it waits for; nil when nothing is queued.
+    public var editTimesMessage: String? {
+        if types.isEmpty { return nil }
+        if waitingForServer { return ServerLevelGate.waitingText }
+        switch types {
+        case [.remove]: return "Edit times once the removal has synced."
+        case [.move]: return "Edit times once the move has synced."
+        case [.exclude]: return "Edit times once the flag has synced."
+        default: return "Edit times once this run's queued changes have synced."
+        }
+    }
+}
+
 extension RunOverlay {
     // MARK: - Reopened and reverted runs
 
@@ -215,6 +242,9 @@ extension RunOverlay {
         var projection = EntryProjection()
         projection.hidden = Set(runs.filter { $0.isOpen || $0.status == .finishing }.map(\.id))
         let filter = topicId == nil ? "" : "AND topic_id = ?"
+        // An item queued under an id that merged into a run is that run's (the alias row outlives
+        // the run's close while the item is queued, `ServerLayer.close`).
+        let aliases = try OutboxScope.aliases(db)
         let edits = try Row.fetchAll(
             db,
             sql: """
@@ -228,8 +258,9 @@ extension RunOverlay {
                 [.remove, .move, .exclude].contains(type), let target = payload.event.target?.lowercased(),
                 !runs.contains(where: { $0.answers(to: item.entityId) })
             else { return nil }
-            return QueuedEdit(
-                id: item.entityId.lowercased(), type: type, target: target, excluded: payload.event.excluded ?? true)
+            let run = (aliases[item.entityId] ?? item.entityId).lowercased()
+            guard !runs.contains(where: { $0.answers(to: run) }) else { return nil }
+            return QueuedEdit(id: run, type: type, target: target, excluded: payload.event.excluded ?? true)
         }
         guard !edits.isEmpty else { return projection }
         // lap-move.md §3.5: a run with a queued move, whose events are here, is folded whole (its
@@ -254,6 +285,29 @@ extension RunOverlay {
             }
         }
         return projection
+    }
+
+    /// This device's run events still in the outbox for run `runId` (the entry's id), whichever id
+    /// they were queued under: its own, or an alias that merged into it (`run_alias`, whose row
+    /// outlives the run's close while an item is queued under it, `ServerLayer.close`).
+    static func queuedRunChanges(_ db: Database, runId: String) throws -> QueuedRunChanges {
+        let id = runId.lowercased()
+        let items = try Row.fetchAll(
+            db,
+            sql: """
+                SELECT * FROM outbox_item
+                WHERE \(ServerLayer.activeRunEvents)
+                    AND (lower(entity_id) = ? OR entity_id IN (SELECT id FROM run_alias WHERE run_id = ?))
+                ORDER BY seq
+                """, arguments: [id, id]
+        ).map(OutboxItem.init(row:))
+        let level = try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1")
+        var changes = QueuedRunChanges()
+        for item in items {
+            if let type = try item.runEventPayload()?.type { changes.types.insert(type) }
+            if let level, try item.needsLevel > level { changes.waitingForServer = true }
+        }
+        return changes
     }
 
     /// A queued `remove`, `move` or `exclude` of a run that isn't in the local view.
