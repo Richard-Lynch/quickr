@@ -14,35 +14,59 @@ import QuickrCore
 /// - `changed(range:)` is the confirm's re-check failing (§2.2): the recomputed range (never past
 ///   the anchor), the value clamped into it, and a note; an empty range leaves only Cancel.
 public struct AdjustTimeModel: Sendable, Hashable {
+    /// What the sheet picks: a new tap's earlier instant (Phase A), or a boundary's new instant
+    /// (Phase B's Move, lap-move.md §4.1).
+    public enum Mode: Sendable, Hashable {
+        /// "…earlier": the readout is "30 s ago", the range never passes the anchor ("now").
+        case backdate
+        /// Move: the readout is signed ("+0:12", "−0:30"), the range lies on both sides of the
+        /// anchor (the boundary's instant), and Confirm names the clock time ("Move to 14:02:31").
+        case move
+    }
+
     /// Why the sheet shows a note under the readout.
     public enum Note: Sendable, Hashable {
         /// The re-check on confirm failed: "Something changed on this run. Pick the time again."
         case changed
         /// The recomputed range is empty: "Nothing to backdate now." (only Cancel is enabled).
         case empty
+        /// A move's recomputed range is empty: "This time can’t be moved now."
+        case emptyMove
 
         public var text: String {
             switch self {
             case .changed: "Something changed on this run. Pick the time again."
             case .empty: "Nothing to backdate now."
+            case .emptyMove: "This time can’t be moved now."
             }
         }
     }
 
     /// The live "…earlier" chips (Decision D4), signed seconds, in display order.
     public static let earlierSteps = [-300, -60, -30, -10, -5]
+    /// Move's chips (Decision D4), in rows: ±5 s, ±10 s, ±30 s, then ±1 min in a second row.
+    public static let moveStepRows = [[-30, -10, -5, 5, 10, 30], [-60, 60]]
 
     public let anchor: Int
     /// The allowed instants (epoch ms, inclusive); nil when nothing can be picked.
     public private(set) var range: ClosedRange<Int>?
     public private(set) var value: Int
-    public let steps: [Int]
+    /// The chips in their rows (one row for "…earlier"; Move's ±1 min sit in a second).
+    public let stepRows: [[Int]]
+    public var steps: [Int] { stepRows.flatMap { $0 } }
+    public let mode: Mode
     public private(set) var note: Note?
 
     public init(anchor: Int, range: ClosedRange<Int>?, steps: [Int] = AdjustTimeModel.earlierSteps) {
+        self.init(anchor: anchor, range: range, mode: .backdate, stepRows: [steps])
+    }
+
+    /// - Parameter stepRows: the chips; Move's D4 rows by default for `.move`.
+    public init(anchor: Int, range: ClosedRange<Int>?, mode: Mode, stepRows: [[Int]]? = nil) {
         self.anchor = anchor
         self.range = range
-        self.steps = steps
+        self.mode = mode
+        self.stepRows = stepRows ?? (mode == .move ? Self.moveStepRows : [Self.earlierSteps])
         self.value = range.map { Self.clamp(anchor, $0) } ?? anchor
     }
 
@@ -103,8 +127,20 @@ public struct AdjustTimeModel: Sendable, Hashable {
     }
 
     /// The re-check on confirm failed (§2.2): the recomputed range, never past the anchor (the
-    /// sheet's "now"), the value clamped into it; "Nothing to backdate now." when it's empty.
+    /// sheet's "now") for a backdate, the value clamped into it; "Nothing to backdate now." when
+    /// it's empty. A move's range is the target's recomputed window as it is.
     public mutating func changed(range recomputed: ClosedRange<Int>?) {
+        if mode == .move {
+            if let recomputed {
+                range = recomputed
+                value = Self.clamp(value, recomputed)
+                note = .changed
+            } else {
+                range = nil
+                note = .emptyMove
+            }
+            return
+        }
         if let recomputed, recomputed.lowerBound <= min(recomputed.upperBound, anchor) {
             let range = recomputed.lowerBound...min(recomputed.upperBound, anchor)
             self.range = range
@@ -118,18 +154,43 @@ public struct AdjustTimeModel: Sendable, Hashable {
 
     // MARK: Text
 
-    /// The readout: "30 s ago · 14:02:31" (relative to the anchor, then the clock time).
+    /// The readout: "30 s ago · 14:02:31" (relative to the anchor, then the clock time); a move's
+    /// is signed, "+0:12 · 14:02:43" / "−0:30 · 14:02:01".
     public func readout(timeZone: TimeZone = .current) -> String {
-        "\(Self.ago(anchor - value)) · \(Self.clock(value, timeZone: timeZone))"
+        let offset = mode == .move ? Self.signed(value - anchor) : Self.ago(anchor - value)
+        return "\(offset) · \(Self.clock(value, timeZone: timeZone))"
     }
 
-    /// VoiceOver's value for the scrubber: "30 seconds ago, 14:02:31".
+    /// VoiceOver's value for the scrubber: "30 seconds ago, 14:02:31"; a move's "12 seconds
+    /// later, 14:02:43".
     public func spokenReadout(timeZone: TimeZone = .current) -> String {
-        "\(Self.spokenAgo(anchor - value)), \(Self.clock(value, timeZone: timeZone))"
+        let offset = mode == .move ? Self.spokenSigned(value - anchor) : Self.spokenAgo(anchor - value)
+        return "\(offset), \(Self.clock(value, timeZone: timeZone))"
     }
 
-    /// Confirm's label: "Lap 0:30 ago".
-    public func confirmTitle(verb: String) -> String { "\(verb) \(DurationFormat.format(anchor - value)) ago" }
+    /// Confirm's label: "Lap 0:30 ago"; a move's names the clock time, "Move to 14:02:31".
+    public func confirmTitle(verb: String, timeZone: TimeZone = .current) -> String {
+        switch mode {
+        case .backdate: "\(verb) \(DurationFormat.format(anchor - value)) ago"
+        case .move: "\(verb) to \(Self.clock(value, timeZone: timeZone))"
+        }
+    }
+
+    /// A move's offset from the anchor: "+0:12", "−0:30", "0:00" at the anchor.
+    public static func signed(_ ms: Int) -> String {
+        let text = DurationFormat.format(abs(ms))
+        if abs(ms) < 1000 { return text }
+        return "\(ms < 0 ? "−" : "+")\(text)"
+    }
+
+    /// "12 seconds later", "1 minute 30 seconds earlier"; "unchanged" at the anchor.
+    public static func spokenSigned(_ ms: Int) -> String {
+        let total = abs(ms) / 1000
+        if total == 0 { return "unchanged" }
+        let (m, s) = total.quotientAndRemainder(dividingBy: 60)
+        let parts = [m > 0 ? plural(m, "minute") : nil, s > 0 ? plural(s, "second") : nil].compactMap { $0 }
+        return "\(parts.joined(separator: " ")) \(ms < 0 ? "earlier" : "later")"
+    }
 
     /// "30 s ago", "1 min 30 s ago", "5 min ago"; "Now" at 0.
     public static func ago(_ ms: Int) -> String {
@@ -167,12 +228,7 @@ public struct AdjustTimeModel: Sendable, Hashable {
 
     /// A clock time with seconds, 24-hour: "14:02:31".
     public static func clock(_ ms: Int, timeZone: TimeZone = .current) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let date = Date(timeIntervalSince1970: TimeInterval(ms) / 1000)
-        let c = calendar.dateComponents([.hour, .minute, .second], from: date)
-        func two(_ n: Int?) -> String { String(format: "%02d", n ?? 0) }
-        return "\(two(c.hour)):\(two(c.minute)):\(two(c.second))"
+        RunClockText.clock(ms, timeZone: timeZone)
     }
 
     private static func plural(_ n: Int, _ unit: String) -> String { "\(n) \(unit)\(n == 1 ? "" : "s")" }
@@ -215,7 +271,8 @@ public struct AdjustTimeSheet: View {
     ///     close.
     public init(
         title: String, subtitle: String?, anchor: Int, range: ClosedRange<Int>?,
-        steps: [Int] = AdjustTimeModel.earlierSteps, verb: String, preview: @escaping (Int) -> String,
+        steps: [Int] = AdjustTimeModel.earlierSteps, mode: AdjustTimeModel.Mode = .backdate, verb: String,
+        preview: @escaping (Int) -> String,
         onConfirm: @escaping (Int) async -> AdjustTimeOutcome, onCancel: @escaping () -> Void
     ) {
         self.title = title
@@ -224,7 +281,11 @@ public struct AdjustTimeSheet: View {
         self.preview = preview
         self.onConfirm = onConfirm
         self.onCancel = onCancel
-        _model = State(initialValue: AdjustTimeModel(anchor: anchor, range: range, steps: steps))
+        let model =
+            mode == .move
+            ? AdjustTimeModel(anchor: anchor, range: range, mode: .move)
+            : AdjustTimeModel(anchor: anchor, range: range, steps: steps)
+        _model = State(initialValue: model)
     }
 
     private var off: Bool { busy || model.range == nil }
@@ -294,17 +355,21 @@ public struct AdjustTimeSheet: View {
     }
 
     private var chips: some View {
-        FlowRow(spacing: 8) {
-            ForEach(model.steps, id: \.self) { seconds in
-                Button(AdjustTimeModel.stepText(seconds)) { model.step(seconds) }
-                    .buttonStyle(.qr(.secondary, size: .medium))
-                    .font(.qr(.mono))
-                    .disabled(off || !model.canStep(seconds))
-                    .accessibilityLabel(AdjustTimeModel.stepLabel(seconds))
-                    .accessibilityIdentifier("adjustTime.step.\(AdjustTimeModel.stepId(seconds))")
+        VStack(spacing: 8) {
+            ForEach(Array(model.stepRows.enumerated()), id: \.offset) { _, row in
+                FlowRow(spacing: 8) {
+                    ForEach(row, id: \.self) { seconds in
+                        Button(AdjustTimeModel.stepText(seconds)) { model.step(seconds) }
+                            .buttonStyle(.qr(.secondary, size: .medium))
+                            .font(.qr(.mono))
+                            .disabled(off || !model.canStep(seconds))
+                            .accessibilityLabel(AdjustTimeModel.stepLabel(seconds))
+                            .accessibilityIdentifier("adjustTime.step.\(AdjustTimeModel.stepId(seconds))")
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var fine: some View {
