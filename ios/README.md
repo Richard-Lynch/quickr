@@ -601,7 +601,16 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
   that started and never finished, stack samples of xcodebuild and the test host,
   the simulator's log, the Mac's load), and the tests are retried once on the same
   build (`IOS_TEST_HANG_RETRIES=1`); the job summary says so, and the evidence is
-  uploaded either way. A second hang fails the job.
+  uploaded either way. A second hang fails the job, and a hang after a test
+  had failed is not retried. `IOS_CI_DIAG=1` prints the runner's size and, every
+  30 s, its load (`ios-diag:` lines); the job summary gets a table of how long
+  each phase took.
+
+`.github/workflows/ios-diag.yml` is a short loop for looking at the Unit
+plan's slow start on the runner, not a gate: on a manual dispatch or a push to a
+`ci-diag/**` branch it builds the plan once (cached by the iOS sources), then
+runs only the tests in several variants side by side (boot first, fewer tests
+at a time, Spotlight off, a smaller device), each with the diagnostics above.
   The xcresult is uploaded when it fails.
 
 All three are skipped on a draft PR; the two slow jobs also on a PR without

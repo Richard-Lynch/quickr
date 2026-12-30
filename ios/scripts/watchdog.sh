@@ -30,6 +30,9 @@
 # a file) and IOS_WATCHDOG_PID. Its own output goes to stderr and its status is ignored.
 # IOS_WATCHDOG_KILL_FILE, when set, is written on a kill with why: `test-silence`, `silence`
 # or `final`. The caller reads it to tell a hung test from a hung build (test.sh retries one).
+# IOS_WATCHDOG_MARKS_FILE, when set, gets a line "<epoch seconds> <what>" each time the output
+# shows a test process starting ("Test run started") or xcodebuild's final line, so the caller
+# can say how long each phase took (to the poll interval; test.sh's phase table).
 # IOS_WATCHDOG_KEEP_LOG, when set, gets a copy of everything the command printed, also what
 # came while the hook ran, once the command is gone.
 #
@@ -107,6 +110,11 @@ pump() {
       [[ "$match" == *SUCCEEDED* ]] && final=SUCCEEDED || final=FAILED
       final_at=$SECONDS
     fi
+  fi
+  if [[ -n "${IOS_WATCHDOG_MARKS_FILE:-}" ]]; then
+    # One mark per occurrence in this chunk (a marker split across two polls is missed).
+    grep -Eo 'Test run started|\*\* [A-Z ]*(SUCCEEDED|FAILED) \*\*' "$chunk" | tr -d '*' | sed 's/^ *//; s/ *$//; s/ /-/g' \
+      | while read -r what; do echo "$(date +%s) $what"; done >>"$IOS_WATCHDOG_MARKS_FILE"
   fi
   if [[ -n "$test_silence" ]] && (( !testing )); then
     # Counted, not `grep -q`: that stops reading at the first match, and under pipefail the

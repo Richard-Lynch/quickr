@@ -145,7 +145,7 @@ jobs:
     runs-on: xcode-27
     # The main step's budget, 5 min for the upload, and room for the runner to clean up after a
     # hang: a job ended by this limit is cancelled and keeps no log.
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,9 +182,21 @@ jobs:
           IOS_WATCHDOG_SILENCE_MIN: 8
           IOS_WATCHDOG_TEST_SILENCE_MIN: 5
           IOS_TEST_HANG_RETRIES: 1
+          # The runner's size, and its load every 30 s; the phase times go to the job summary.
+          IOS_CI_DIAG: 1
           # Boot the simulator while the build runs (test.sh).
           IOS_SIM_PREBOOT: 1
         run: make ios-check-ci
+      # After a hang the test host, the simulator and the build service have kept the runner too
+      # busy to upload anything or to finish the job, which then ran into its limit, was cancelled
+      # and kept no log (30 Dec 2026). The runner is thrown away after the job: stop them all.
+      - name: Stop the simulator and the build services
+        if: always()
+        timeout-minutes: 4
+        run: |
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown all || echo "simctl shutdown all: status $?"
+          killall -9 xcodebuild SWBBuildService DTServiceHub launchd_sim com.apple.CoreSimulator.CoreSimulatorService 2>&1 || true
+          uptime; memory_pressure -Q || true
       # Bounded: after a step timeout this upload has run until the job's own limit, and a job
       # ended by that limit is cancelled and keeps no log (three runs on 29 and 30 Dec 2026).
       - name: Upload test results

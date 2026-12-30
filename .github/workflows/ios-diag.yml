@@ -1,0 +1,169 @@
+name: iOS diag
+
+# A short loop for the slow start of the Unit plan on the runner
+# (https://github.com/Richard-Lynch/quickr/issues/429, https://github.com/Richard-Lynch/quickr/issues/254):
+# the time between the end of the build and the first test, and the tests that then hang.
+# - `build` makes the Unit plan's test build once per state of the iOS sources and caches it.
+# - `tests` restores it and runs only the tests (`test-without-building`), once per variant,
+#   each on a runner of its own, with the host and load diagnostics on and no retry, so each
+#   variant's numbers are its own. A round is a boot, an install and the tests, not a build.
+# It is not a gate and nothing requires it: it runs on a manual dispatch and on a push to a
+# `ci-diag/**` branch (push one to try a change; delete the branch afterwards).
+on:
+  workflow_dispatch:
+  push:
+    branches: ["ci-diag/**"]
+
+concurrency:
+  group: ios-diag-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # As ios.yml.
+  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  XCODEGEN_VERSION: 2.46.0
+  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+
+jobs:
+  build:
+    name: test build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Everything the build reads: the iOS tree and what it generates from. The scripts are
+      # left out on purpose, so a change to them reuses the build.
+      - id: key
+        run: echo "key=ios-diag-build-${{ runner.arch }}-${{ hashFiles('ios/**', '!ios/scripts/**', '!ios/README.md', 'shared/**') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - name: Install xcodegen ${{ env.XCODEGEN_VERSION }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the Unit plan for testing
+        if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        env:
+          IOS_WATCHDOG_SILENCE_MIN: 8
+          IOS_TEST_ACTION: build-for-testing
+        run: |
+          set -euo pipefail
+          udid="$(python3 ios/scripts/runtime.py ci "")"
+          ios/scripts/gen.sh
+          ios/scripts/test.sh Unit "$udid" CODE_SIGNING_ALLOWED=NO
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ steps.key.outputs.key }}
+
+  tests:
+    name: tests (${{ matrix.variant }})
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As ios.yml runs it.
+          - variant: as-ci
+            preboot: "1"
+            width: "4"
+          # xcodebuild boots the simulator itself, as before the pre-boot.
+          - variant: no-preboot
+            preboot: "0"
+            width: "4"
+          # The simulator is booted, and waited for, before xcodebuild starts.
+          - variant: boot-first
+            preboot: wait
+            width: "4"
+          - variant: width-2
+            preboot: wait
+            width: "2"
+          - variant: spotlight-off
+            preboot: wait
+            width: "4"
+            spotlight: "off"
+          # For the numbers only: the Unit plan's device is the owner's choice (ios/project.yml).
+          - variant: smaller-device
+            preboot: wait
+            width: "4"
+            model: iPhone 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install xcodegen ${{ env.XCODEGEN_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Spotlight indexing off
+        if: matrix.spotlight == 'off'
+        run: sudo mdutil -a -i off
+      - name: Unit plan, tests only
+        timeout-minutes: 22
+        env:
+          IOS_WATCHDOG_SILENCE_MIN: 12
+          IOS_WATCHDOG_TEST_SILENCE_MIN: 5
+          IOS_TEST_ACTION: test-without-building
+          IOS_TEST_PARALLEL_WIDTH: ${{ matrix.width }}
+          IOS_SIM_PREBOOT: ${{ matrix.preboot }}
+          IOS_CI_DIAG: 1
+          MODEL: ${{ matrix.model }}
+        run: |
+          set -euo pipefail
+          udid="$(python3 ios/scripts/runtime.py ci "$MODEL")"
+          ios/scripts/gen.sh
+          ios/scripts/test.sh Unit "$udid" CODE_SIGNING_ALLOWED=NO
+      # As ios.yml: a job that runs into its limit keeps no log.
+      - name: Stop the simulator and the build services
+        if: always()
+        timeout-minutes: 4
+        run: |
+          perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown all || echo "simctl shutdown all: status $?"
+          killall -9 xcodebuild SWBBuildService DTServiceHub launchd_sim com.apple.CoreSimulator.CoreSimulatorService 2>&1 || true
+          uptime; memory_pressure -Q || true
+      - name: Upload results and hang evidence
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-diag-${{ matrix.variant }}
+          path: |
+            ios/build/results/*/hang-evidence-*
+            ios/build/results/*/phase-marks
+            ios/build/results/*/xcodebuild-output.log
+          retention-days: 7

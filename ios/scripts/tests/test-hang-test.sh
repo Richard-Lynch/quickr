@@ -119,7 +119,22 @@ check "the first attempt's output unreadable: not retried" 124 "$status" "not re
 run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=pass
 check "a passing run is one call" 0 "$status"
 (( $(wc -l <"$tmp/calls") == 1 )) || fail "a passing run made more calls: $(cat "$tmp/calls")"
-[[ ! -s "$tmp/summary" ]] || fail "a passing run wrote a summary: $(cat "$tmp/summary")"
+grep -q "hung" "$tmp/summary" && fail "a passing run's summary mentions a hang: $(cat "$tmp/summary")"
+# The phase table: from the start to xcodebuild, to the tests' start, to the final line, to the end.
+want="| start | xcodebuild-test |
+| xcodebuild-test | Test-run-started |
+| Test-run-started | TEST-SUCCEEDED |
+| TEST-SUCCEEDED | end-status-0 |"
+[[ "$(grep '^| ' "$tmp/summary" | sed -n '3,$p' | sed -E 's/ [0-9]+:[0-9]+ \|$//')" == "$want" ]] \
+  && echo "ok   the job summary has the phase table" || fail "phase table: $(cat "$tmp/summary")"
+[[ "$out" == *"ios: phases (from, to, min:s):"* ]] || fail "the phases are not in the log: $out"
+
+# IOS_TEST_ACTION picks the action; IOS_SIM_PREBOOT=wait boots first; IOS_CI_DIAG=1 prints the host and its load.
+run IOS_TEST_ACTION=test-without-building IOS_SIM_PREBOOT=wait IOS_CI_DIAG=1
+check "test-without-building on a booted simulator, with diagnostics" 0 "$status" "ios-diag: host: "
+[[ "$(sed -n 1p "$tmp/calls")" == "test-without-building "* ]] || fail "IOS_TEST_ACTION was not used: $(cat "$tmp/calls")"
+[[ "$out" == *"finished booting in the background after"* && "$out" == *"ios-diag: "*" load "* ]] || fail "no boot time or load line: $out"
+grep -q "| simulator-booted | xcodebuild-test-without-building |" "$tmp/summary" || fail "the boot is not a phase of its own: $(cat "$tmp/summary")"
 
 # hang-evidence.sh: which tests started and never finished, from xcodebuild's output. The host
 # slow tools it calls are faked (not ps: limit.pl needs the real one); the parsing is real.

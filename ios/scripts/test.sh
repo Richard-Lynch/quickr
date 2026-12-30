@@ -36,8 +36,19 @@ fi
 # A cold package fetch runs first, under its own long silence limit, so the limits the caller set
 # hold for the build and the tests (common.sh).
 xcb_fetch_packages
-# IOS_SIM_PREBOOT=1 (CI): boot the simulator while the build runs. Elsewhere sim_hold booted it.
-[[ "${IOS_SIM_PREBOOT:-0}" == 1 ]] && sim_preboot "$udid"
+# Phase marks ("<epoch> <what>" lines) for the table at the end; the watchdog adds the tests' starts.
+IOS_PHASE_MARKS="$(dirname "$result")/phase-marks"
+export IOS_PHASE_MARKS
+mark() { echo "$(date +%s) $1" >>"$IOS_PHASE_MARKS"; }
+mark start
+# IOS_CI_DIAG=1 (CI): what the runner is, and its load every 30 s while this runs (common.sh).
+if [[ "${IOS_CI_DIAG:-0}" == 1 ]]; then diag_host; diag_start; fi
+# IOS_SIM_PREBOOT (CI): 1 boots the simulator while the build runs, `wait` boots it first.
+# Elsewhere sim_hold booted it.
+case "${IOS_SIM_PREBOOT:-0}" in
+  1) sim_preboot "$udid" ;;
+  wait) sim_preboot_wait "$udid" ;;
+esac
 # A hung test fails after IOS_TEST_ALLOWANCE seconds (default 300; a test may raise its own
 # executionTimeAllowance up to IOS_TEST_MAX_ALLOWANCE, default 600) instead of stalling the run.
 #
@@ -47,10 +58,11 @@ xcb_fetch_packages
 # run_plan <attempt> <result bundle> <xcodebuild action> [extra args...]
 run_plan() {
   local attempt="$1" bundle="$2" action="$3"; shift 3
+  mark "xcodebuild-$action"
   local evidence="${IOS_HANG_EVIDENCE-$(dirname "$0")/hang-evidence.sh}" hook=""
   [[ -n "$evidence" ]] && hook="$(printf '%q %q %q' "$evidence" "$udid" "$(dirname "$result")/hang-evidence-$attempt")"
   rm -f "$kill_file" "$raw_log"
-  IOS_WATCHDOG_KILL_FILE="$kill_file" IOS_WATCHDOG_KEEP_LOG="$raw_log" IOS_WATCHDOG_ON_HANG="$hook" IOS_WATCHDOG_ON_HANG_SECS="${IOS_WATCHDOG_ON_HANG_SECS:-300}" \
+  IOS_WATCHDOG_KILL_FILE="$kill_file" IOS_WATCHDOG_KEEP_LOG="$raw_log" IOS_WATCHDOG_MARKS_FILE="$IOS_PHASE_MARKS" IOS_WATCHDOG_ON_HANG="$hook" IOS_WATCHDOG_ON_HANG_SECS="${IOS_WATCHDOG_ON_HANG_SECS:-300}" \
     xcb -destination "id=$udid" -testPlan "$plan" -resultBundlePath "$bundle" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance "${IOS_TEST_ALLOWANCE:-300}" \
     -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" "$action"
@@ -66,8 +78,10 @@ ci_sim_down() {
 }
 kill_file="$(dirname "$result")/watchdog-kill"
 raw_log="$(dirname "$result")/xcodebuild-output.log"
+# IOS_TEST_ACTION picks xcodebuild's action: test (default), or build-for-testing and
+# test-without-building for a build kept between runs (ios-diag.yml).
 status=0
-run_plan 1 "$result" test "$@" || status=$?
+run_plan 1 "$result" "${IOS_TEST_ACTION:-test}" "$@" || status=$?
 sim_preboot_stop
 # A run killed for silence with its tests running is retried, IOS_TEST_HANG_RETRIES times (default
 # 0; CI sets 1): the tests only, on the build that is there, into a result bundle of its own. A
@@ -101,4 +115,14 @@ while (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silenc
     printf 'The retry passed.\n\n' >>"$GITHUB_STEP_SUMMARY"
   fi
 done
+diag_stop
+mark "end-status-$status"
+# How long each phase took, from the marks: to the log, and to the job summary under Actions.
+phases="$(sort -s -n -k1,1 "$IOS_PHASE_MARKS" | awk '
+  NR > 1 { printf "| %s | %s | %d:%02d |\n", was, $2, ($1 - at) / 60, ($1 - at) % 60 }
+  { at = $1; was = $2 }')"
+printf 'ios: phases (from, to, min:s):\n%s\n' "$phases" >&2
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  printf '### iOS %s plan: phases\n\n| From | To | min:s |\n| --- | --- | --- |\n%s\n\n' "$plan" "$phases" >>"$GITHUB_STEP_SUMMARY"
+fi
 exit "$status"

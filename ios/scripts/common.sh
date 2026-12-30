@@ -449,6 +449,7 @@ sim_release() {
 # fails or is slow here costs nothing. For CI, where sim_hold does not boot (see sim_boot).
 # Prints how long the boot took, or that it did not finish within IOS_SIM_BOOT_TIMEOUT seconds
 # (default 300). sim_preboot_stop ends the wait if it is still going.
+# With IOS_PHASE_MARKS set (test.sh), the boot's end is marked there for the phase table.
 _sim_preboot_pid=""
 sim_preboot() {
   local udid="$1" limit="${IOS_SIM_BOOT_TIMEOUT:-300}"
@@ -456,6 +457,7 @@ sim_preboot() {
     started=$SECONDS
     if perl -e 'alarm shift; exec @ARGV' "$limit" xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; then
       echo "ios: simulator $udid finished booting in the background after $((SECONDS - started))s" >&2
+      [[ -z "${IOS_PHASE_MARKS:-}" ]] || echo "$(date +%s) simulator-booted" >>"$IOS_PHASE_MARKS"
     else
       echo "ios: simulator $udid did not finish booting in the background within ${limit}s; xcodebuild waits for it itself" >&2
     fi
@@ -464,12 +466,50 @@ sim_preboot() {
   echo "ios: booting simulator $udid in the background while the build runs" >&2
 }
 
+# The same boot, waited for (IOS_SIM_PREBOOT=wait): xcodebuild then starts on a booted device,
+# and the boot's time is a number of its own. A boot that does not finish is only reported.
+sim_preboot_wait() {
+  sim_preboot "$1"
+  wait "$_sim_preboot_pid" 2>/dev/null || true
+  _sim_preboot_pid=""
+}
+
 sim_preboot_stop() {
   [[ -n "$_sim_preboot_pid" ]] || return 0
   pkill -P "$_sim_preboot_pid" 2>/dev/null || true
   kill "$_sim_preboot_pid" 2>/dev/null || true
   wait "$_sim_preboot_pid" 2>/dev/null || true
   _sim_preboot_pid=""
+}
+
+# CI diagnostics (IOS_CI_DIAG=1, https://github.com/Richard-Lynch/quickr/issues/429): what the
+# runner is, once, and how loaded it is, every IOS_CI_DIAG_SECS seconds (default 30) until
+# diag_stop, one "ios-diag:" line each: load, free memory, pages swapped out, and the five
+# busiest processes. Each probe is bounded, so a starved Mac shows as late or missing lines.
+_diag_pid=""
+diag_host() {
+  echo "ios-diag: host: $(sysctl -n hw.ncpu 2>/dev/null) CPUs, $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GB memory, $(sw_vers -productVersion 2>/dev/null), free disk $(df -h / | awk 'NR == 2 { print $4 }')" >&2
+  { echo "ios-diag: simulator runtimes:"; xcrun simctl list runtimes; echo "ios-diag: simulator devices:"; xcrun simctl list devices; } 2>&1 \
+    | grep -v '^$' | sed 's/^/ios-diag:   /' >&2 || true
+  echo "ios-diag: Spotlight: $(mdutil -s / 2>&1 | tr '\n' ' ')" >&2
+}
+diag_line() {
+  local limit='alarm 10; exec @ARGV' free swap busy
+  free="$(perl -e "$limit" memory_pressure -Q 2>/dev/null | awk -F': ' '/free percentage/ { print $2 }')"
+  swap="$(perl -e "$limit" vm_stat 2>/dev/null | awk '/Swapouts/ { gsub(/\./, "", $2); print $2 }')"
+  busy="$(perl -e "$limit" ps -Aro %cpu,rss,comm 2>/dev/null | awk 'NR > 1 && NR <= 6 { n = split($3, p, "/"); printf "%s %s%% %dMB; ", p[n], $1, $2 / 1024 }')"
+  echo "ios-diag: $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ print $1 }'), memory free ${free:-?}, swapouts ${swap:-?}, busiest: ${busy:-?}" >&2
+}
+diag_start() {
+  # The sleep is waited for, so the TERM from diag_stop ends the loop at once.
+  ( trap 'exit 0' TERM; while :; do diag_line; sleep "${IOS_CI_DIAG_SECS:-30}" & wait $!; done ) </dev/null >&2 &
+  _diag_pid=$!
+}
+diag_stop() {
+  [[ -n "$_diag_pid" ]] || return 0
+  kill "$_diag_pid" 2>/dev/null || true
+  wait "$_diag_pid" 2>/dev/null || true
+  _diag_pid=""
 }
 
 # sim_hold's traps: EXIT releases, then runs the caller's own EXIT handler with `$?` and errexit
