@@ -1,6 +1,6 @@
 ---
 name: agent-cleanup
-description: Standing rule for every agent and coordinator in this repo. Use when an agent, subagent or worktree finishes or goes idle (reporting, waiting on CI, handing back, being removed), before spawning agents that build or test, when briefing a subagent, and when the Mac is slow. Covers shutting down iOS simulators, stopping the Docker stack, stopping leftover xcodebuild, swift and pytest processes, and how many heavy jobs may run at once.
+description: Standing rule for every agent and coordinator in this repo. Use when an agent, subagent or worktree finishes or goes idle (reporting, waiting on CI, handing back, being removed), before spawning agents that build or test, when briefing a subagent, and when the Mac is slow. Covers shutting down iOS simulators, stopping the Docker stack, stopping leftover xcodebuild, swift and pytest processes, and the owner's limits: at most three agent teams and one heavy job (simulator, build, large test run) at a time on the whole Mac.
 ---
 
 # Clean up what you started, as soon as you stop using it
@@ -26,20 +26,35 @@ Run these from the worktree that started the thing. Stop only what your own sess
 
 `make cleanup` is safe to run at any time and when nothing is running. It never touches another worktree's simulator.
 
-## While working
+## While working: the owner's limits
 
-- **One heavy job at a time per agent:** one of a simulator test run, `make ios-build`, `swift test` or the backend
-  tests. Never two in parallel.
-- **Simulators are the most expensive thing here.** Boot one only for a test that needs it, and use
-  `-only-testing` to run the tests you changed. The cap (`IOS_SIM_CAP`, default 2) limits how many are booted across
-  worktrees; don't raise it.
-- **A coordinator running several agents** lets at most two use a simulator at once, and gives measurement work
-  (timings, performance tests) a quiet machine or a real device: numbers taken under load are meaningless.
-- **Waiting on CI is not a reason to keep anything running.** Shut the simulator down and stop the stack first.
+Set by the owner on 2026-12-30. They hold for every session working in this repo.
+
+- **At most three agent teams at once.** A team is one stream of work: an implementer with its reviewer. A coordinator
+  launches the next stream only when one has finished and cleaned up.
+- **One heavy slot for the whole Mac.** A heavy job is anything that loads the machine: a simulator test run, an Xcode
+  build (`make ios-build`, `make ios-check-ci`), `swift test`, the backend test suite, a Docker image build. Only one
+  runs at a time, across all agents and worktrees. Take the slot before the job and give it back the moment it ends:
+
+  ```bash
+  python3 scripts/heavy_slot.py acquire <agent-name>   # waits until the slot is free
+  # ... the one heavy job ...
+  python3 scripts/heavy_slot.py release <agent-name>
+  ```
+
+  `acquire` waits up to 40 minutes. A slot held for over 45 minutes counts as abandoned and can be taken over, so
+  don't hold it across several jobs or while waiting on CI. `python3 scripts/heavy_slot.py status` shows who has it.
+
+- **Prefer CI for the heavy checks.** CI already runs the builds and test plans on every push. Locally, run the
+  smallest thing that proves the change: `-only-testing` for the tests you changed, one package's tests, one file.
+- **Measurement work** (timings, performance tests) needs a quiet machine or a real device: numbers taken under load
+  are meaningless.
+- **Waiting on CI is not a reason to keep anything running.** Shut the simulator down, stop the stack and release
+  the slot first.
 
 ## Before reporting or handing back
 
-1. Run `make cleanup` in your worktree.
+1. Run `make cleanup` in your worktree, and release the heavy slot if you hold it.
 2. Check `ps` for leftover processes you started, and stop them.
 3. Check with `xcrun simctl list devices booted` and `docker ps` that nothing of yours is still up.
 4. Say in the report that you cleaned up, and name anything you had to leave running and why.
