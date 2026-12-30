@@ -291,6 +291,15 @@ def test_move_stop_paused_run() -> None:
     assert (t.active_ms, t.paused_ms) == (60 * S, 90 * S)
 
 
+def test_move_past_seven_days_is_out_of_range() -> None:
+    """A boundary of an open run can't be moved past the run's maximum length (the stop that ends
+    it, the automatic one included, could then never be stored after it)."""
+    name = "move_past_seven_days_is_out_of_range"
+    assert eff(name, 3, 4) == [OUT, OK]
+    week = run_fold.MAX_RUN_MS / S
+    assert (pauses(name), sec(state(name).last_activity_at)) == ([(10, week - 50)], week - 50)
+
+
 def test_move_stop_seven_days() -> None:
     assert eff("move_stop_seven_days", 2, 3) == [OUT, OK]
     t = timing("move_stop_seven_days")
@@ -402,7 +411,10 @@ def test_last_activity_at_cases() -> None:
         "last_activity_at_reopen": 2000,
         "last_activity_at_paused": 60,
         "last_activity_at_stopped": None,
+        "last_activity_at_last_reopen_wins": 600,
     }
+    assert eff("last_activity_at_last_reopen_wins", 1, 2, 3, 4) == [OK] * 4
+    assert pauses("last_activity_at_last_reopen_wins") == []
 
 
 # --- auto_end_at ------------------------------------------------------------------------------

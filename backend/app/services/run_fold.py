@@ -549,9 +549,11 @@ class _Arrival:
         self.terminal = None
         return None
 
-    def reopened_at(self) -> list[int]:
-        """The ``at`` of every applied reopen (run-epic.md §1.6, ``last_activity_at``)."""
-        return [r.at for _, r in (*self.roles, *self.active)]
+    def last_reopen_at(self) -> int | None:
+        """The ``at`` of the last applied reopen, by arrival (run-epic.md §1.6,
+        ``last_activity_at``): the one the run is open by. A later stop ends it and a discard
+        reverts it, so an earlier reopen never counts again, whatever its ``at``."""
+        return None if self.open_reopen is None else self.open_reopen[1].at
 
     def remove(self, e: Event) -> VoidReason | None:
         """Eligibility is by type and identity only: a pause, a lap, a mark (run-epic.md §1.3) or
@@ -885,7 +887,10 @@ class _Clock:
                 opened_by=self.open_event[1],
             )
             next_lap_type = walk.next_key()  # the lap an unnamed `lap` tap would open now
-            last_activity_at = max([self.open_start, *(p.end for p in self.pauses), *arrival.reopened_at()])
+            reopened = arrival.last_reopen_at()
+            last_activity_at = max(
+                [self.open_start, *(p.end for p in self.pauses), *([] if reopened is None else [reopened])]
+            )
         return RunState(
             status=status,
             started_at=started_at,
@@ -999,7 +1004,9 @@ class _Retime:
         if mark is None:  # a stale or void tap, a resume that ended nothing, a gap's edge
             return Effect("void", "no_target")
         lo, hi = self.window(mark)
-        if not lo < to < hi or to > m.at:
+        # Nothing happens later than 7 days after the start event, moved or tapped (§5 `too_long`,
+        # run-epic.md §1.6): the automatic stop, like any stop, must fit after every boundary.
+        if not lo < to < hi or to > m.at or to > self.original_start + MAX_RUN_MS:
             return Effect("void", "out_of_range")
         kind, k = mark
         if kind == "b":
