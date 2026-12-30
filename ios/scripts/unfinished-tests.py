@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Lists the tests and suites that started and never reported a result, from xcodebuild's output.
+"""Reads xcodebuild's output of a test run that did not finish.
 
-Usage: unfinished-tests.py <file with xcodebuild's output>
+Usage: unfinished-tests.py [--failed] <file with xcodebuild's output>
 
-hang-evidence.sh runs it when the watchdog is about to kill a hung test run. It reads both
-formats: Swift Testing ("◇ Test name() started.", then "✔ Test name() passed after 0.1 seconds.",
-or failed, or skipped) and XCTest ("Test Case '-[A b]' started.", then "… passed (0.1 seconds).").
+Without --failed: lists the tests and suites that started and never reported a result
+(hang-evidence.sh, when the watchdog is about to kill a hung test run).
+With --failed: lists the tests that reported a failure, one per line, and nothing when there
+were none (test.sh, which must not retry a hung run into a pass when a test had already failed).
+
+Both formats are read: Swift Testing ("◇ Test name() started.", then "✔ Test name() passed
+after 0.1 seconds.", or failed, or skipped; "✘ Test name() recorded an issue at …") and XCTest
+("Test Case '-[A b]' started.", then "… passed (0.1 seconds)." or failed).
 """
 
 import collections
@@ -43,12 +48,42 @@ def unfinished(lines):
     return left, len(order)
 
 
+SWIFT_TESTING_ISSUE = re.compile(r"(Test|Suite) (.+?) recorded an issue\b")
+
+
+def failed(lines):
+    """Returns the tests and suites that reported a failure, in the order they did."""
+    names = []
+    for line in lines:
+        match = XCTEST.search(line)
+        if match:
+            if match.group(2) == "failed":
+                names.append("Test Case " + match.group(1))
+            continue
+        if line.lstrip().startswith("Test Suite"):
+            continue
+        match = SWIFT_TESTING_ISSUE.search(line)
+        if match:
+            names.append(match.group(1) + " " + match.group(2))
+            continue
+        match = SWIFT_TESTING.search(line)
+        if match and match.group(3) == "failed":
+            names.append(match.group(1) + " " + match.group(2))
+    return list(dict.fromkeys(names))
+
+
 def main(argv):
+    want_failed = argv[1:2] == ["--failed"]
+    if want_failed:
+        argv = argv[:1] + argv[2:]
     if len(argv) != 2:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
     try:
         with open(argv[1], errors="replace") as handle:
+            if want_failed:
+                print("\n".join(failed(handle)), end="")
+                return 0
             left, started = unfinished(handle)
     except OSError as error:
         print(f"unfinished-tests: cannot read {argv[1]}: {error}", file=sys.stderr)

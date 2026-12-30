@@ -30,6 +30,8 @@
 # a file) and IOS_WATCHDOG_PID. Its own output goes to stderr and its status is ignored.
 # IOS_WATCHDOG_KILL_FILE, when set, is written on a kill with why: `test-silence`, `silence`
 # or `final`. The caller reads it to tell a hung test from a hung build (test.sh retries one).
+# IOS_WATCHDOG_KEEP_LOG, when set, gets a copy of everything the command printed, also what
+# came while the hook ran, once the command is gone.
 #
 # Every IOS_WATCHDOG_HEARTBEAT_SECS (default 60; 0 = off) it prints a liveness line to stderr,
 # "ios: still running xcodebuild: 120s, 3.4 MB of output, last output 2s ago", whatever the
@@ -121,6 +123,9 @@ finish() {
   pump || true
   stop_group TERM
   wait "$pid" 2>/dev/null
+  if [[ -n "${IOS_WATCHDOG_KEEP_LOG:-}" ]]; then
+    cp "$log" "$IOS_WATCHDOG_KEEP_LOG" || echo "ios: watchdog: could not keep the output in $IOS_WATCHDOG_KEEP_LOG" >&2
+  fi
   rm -rf "$dir"
   exit "$1"
 }

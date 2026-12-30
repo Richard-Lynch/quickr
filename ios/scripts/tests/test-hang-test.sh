@@ -26,6 +26,9 @@ case "\$action:\${FAKE_TEST:-hang}" in
   test:hang | test:always | test-without-building:always) hang ;;
   test:build-hang) echo "Compiling"; sleep 120 ;;
   test:fail) echo "◇ Test run started."; echo "** TEST FAILED **"; exit 65 ;;
+  test:fail-then-hang) echo "◇ Test broken() started."; echo "✘ Test broken() recorded an issue at A.swift:3:5: Expectation failed"
+    echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; hang ;;
+  test:late-fail) (sleep 4; echo "Test Case '-[LegacyTests testLate]' failed (0.3 seconds).") & hang ;;
   *) echo "◇ Test run started."; echo "** TEST SUCCEEDED **" ;;
 esac
 SH
@@ -91,6 +94,27 @@ check "a hang before the tests is not retried" 124 "$status" "(IOS_WATCHDOG_SILE
 run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=fail
 check "a test failure is not retried" 65 "$status"
 (( $(wc -l <"$tmp/calls") == 1 )) || fail "a failed run was retried: $(cat "$tmp/calls")"
+
+# A test that failed before the hang: a passing retry must not hide it.
+run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=fail-then-hang
+check "a failure, then a hang: not retried, the run fails naming the test" 65 "$status" "  Test broken()"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a run with a failed test was retried: $(cat "$tmp/calls")"
+grep -q "failed, then hung" "$tmp/summary" && grep -q -- "- Test broken()" "$tmp/summary" || fail "summary: $(cat "$tmp/summary")"
+grep -q "The retry passed" "$tmp/summary" && fail "the summary claims a retry passed: $(cat "$tmp/summary")"
+# ...also a failure printed after the watchdog decided to kill, while the evidence is collected.
+cat >"$tmp/bin/slow-evidence" <<SH
+#!/usr/bin/env bash
+sleep 3
+SH
+chmod +x "$tmp/bin/slow-evidence"
+run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=late-fail IOS_HANG_EVIDENCE="$tmp/bin/slow-evidence"
+check "a failure that arrives during evidence collection counts too" 65 "$status" "Test Case -[LegacyTests testLate]"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a late failure was retried: $(cat "$tmp/calls")"
+# ...and when the output can't be read, no retry either.
+printf '#!/bin/sh\nmkdir "$(dirname "$2")/xcodebuild-output.log"\n' >"$tmp/bin/block-log"
+chmod +x "$tmp/bin/block-log"
+run IOS_TEST_HANG_RETRIES=1 IOS_HANG_EVIDENCE="$tmp/bin/block-log"
+check "the first attempt's output unreadable: not retried" 124 "$status" "not retrying"
 
 run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=pass
 check "a passing run is one call" 0 "$status"

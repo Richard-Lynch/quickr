@@ -49,8 +49,8 @@ run_plan() {
   local attempt="$1" bundle="$2" action="$3"; shift 3
   local evidence="${IOS_HANG_EVIDENCE-$(dirname "$0")/hang-evidence.sh}" hook=""
   [[ -n "$evidence" ]] && hook="$(printf '%q %q %q' "$evidence" "$udid" "$(dirname "$result")/hang-evidence-$attempt")"
-  rm -f "$kill_file"
-  IOS_WATCHDOG_KILL_FILE="$kill_file" IOS_WATCHDOG_ON_HANG="$hook" IOS_WATCHDOG_ON_HANG_SECS="${IOS_WATCHDOG_ON_HANG_SECS:-300}" \
+  rm -f "$kill_file" "$raw_log"
+  IOS_WATCHDOG_KILL_FILE="$kill_file" IOS_WATCHDOG_KEEP_LOG="$raw_log" IOS_WATCHDOG_ON_HANG="$hook" IOS_WATCHDOG_ON_HANG_SECS="${IOS_WATCHDOG_ON_HANG_SECS:-300}" \
     xcb -destination "id=$udid" -testPlan "$plan" -resultBundlePath "$bundle" \
     -test-timeouts-enabled YES -default-test-execution-time-allowance "${IOS_TEST_ALLOWANCE:-300}" \
     -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" "$action"
@@ -65,16 +65,31 @@ ci_sim_down() {
     || warn "simulator $udid did not shut down; what the hung run left in it may still be running"
 }
 kill_file="$(dirname "$result")/watchdog-kill"
+raw_log="$(dirname "$result")/xcodebuild-output.log"
 status=0
 run_plan 1 "$result" test "$@" || status=$?
 sim_preboot_stop
 # A run killed for silence with its tests running is retried, IOS_TEST_HANG_RETRIES times (default
 # 0; CI sets 1): the tests only, on the build that is there, into a result bundle of its own. A
-# hang that is a flake then costs minutes instead of the run. Any other failure is final.
+# hang that is a flake then costs minutes instead of the run. Any other failure is final, and so
+# is a hang in a run where a test had already failed: a passing retry would hide that failure
+# (xcodebuild's whole output is read for it, also what came while the evidence was collected).
 tries=0
 while (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silence ]]; do
   ci_sim_down
   (( tries < ${IOS_TEST_HANG_RETRIES:-0} )) || break
+  if ! failed="$(python3 "$(dirname "$0")/unfinished-tests.py" --failed "$raw_log")"; then
+    warn "could not read $raw_log to see whether a test failed before the hang: not retrying"
+    break
+  fi
+  if [[ -n "$failed" ]]; then
+    note="the $plan plan hung after these tests had failed, so it is not retried:"
+    echo "ios: $note" >&2
+    sed 's/^/  /' <<<"$failed" >&2
+    [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && printf '### iOS tests failed, then hung\n\n%s\n\n%s\n\n' "$note" "$(sed 's/^/- /' <<<"$failed")" >>"$GITHUB_STEP_SUMMARY"
+    status=65
+    break
+  fi
   tries=$((tries + 1))
   note="the $plan plan hung with its tests running and was killed by the watchdog; retry $tries of ${IOS_TEST_HANG_RETRIES} (tests only, same build). Evidence: $(dirname "$result")/hang-evidence-$tries"
   echo "ios: $note" >&2
