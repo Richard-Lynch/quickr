@@ -1516,6 +1516,26 @@ V6: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | None]]
     "last_activity_at_reopen": ("smoke", [*_STUCK, carry_on(3, 2, 2000)], None),
     "last_activity_at_paused": ("smoke", [START, lap(1, 60, 0), ev(2, "pause", 70)], None),
     "last_activity_at_stopped": ("smoke", [START, lap(1, 60, 0), ev(2, "stop", 70)], None),
+    # The LAST applied reopen by arrival, not the latest: the second Carry on is stamped earlier
+    # than the first, and the limit runs from it.
+    "last_activity_at_last_reopen_wins": (
+        "smoke",
+        [START, ev(1, "stop", 300), carry_on(2, 1, 1000), ev(3, "stop", 500), carry_on(4, 3, 600)],
+        None,
+    ),
+    # Nothing is moved past 7 days after the start event, on an open run either: a stop, the
+    # automatic one included, must still fit after it. Up to the limit is fine.
+    "move_past_seven_days_is_out_of_range": (
+        "smoke",
+        [
+            START,
+            ev(1, "pause", 10),
+            ev(2, "resume", WEEK - 100, pause=1),
+            mv(3, 2, WEEK + 120, WEEK + 60),
+            mv(4, 2, WEEK - 10, WEEK - 50),
+        ],
+        None,
+    ),
 }
 assert not set(V6) & set(CASES)
 
@@ -1749,7 +1769,10 @@ def build() -> dict[str, Any]:
                 "reverts it like any reopen. A stop with auto true is an ordinary stop; while it is the "
                 "terminal, timing.auto_ended is true and the segment it closed is excluded unless an "
                 "applied exclude of that segment says otherwise. last_activity_at (open runs; else null) "
-                "= max(the open segment's start, every closed pause's end, every applied reopen's at).",
+                "= max(the open segment's start, the last closed pause's end, the at of the LAST applied "
+                "reopen by arrival: the one the run is open by; an earlier one never counts, whatever "
+                "its at). A move of a lap or a pause edge to later than 7 days after the start event "
+                "is out_of_range, on an open run too.",
                 "timings: stored entry timings as clients decode them; `expected` is the timing as "
                 "served. A pre-v2 timing's terminal_id, lap_type, event_id, opened_by and pause ids read "
                 "null.",

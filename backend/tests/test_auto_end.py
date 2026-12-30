@@ -6,6 +6,7 @@ never compute it) pins when a run is due; the rest drives the real scheduler pas
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -425,3 +426,43 @@ async def test_the_automatic_stop_is_never_past_the_runs_maximum_length(
     assert await tick(week + 200) == 1
     out = await run.get()
     assert (out["status"], out["ended_at"]) == ("stopped", at(week).replace("+00:00", "Z"))
+
+
+async def test_a_boundary_moved_near_the_limit_still_leaves_room_for_the_stop(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A resume can't be moved past the run's maximum length, so the clamped stop never lands
+    before the run's last activity (and never undoes an accepted move on the next fold)."""
+    week = run_fold.MAX_RUN_MS // S
+    run = await smoke_run(client)
+    pause, resume = str(uuid4()), str(uuid4())
+    await run.tap("pause", 10, id=pause)
+    frozen_clock(monkeypatch, T0_DT + timedelta(days=8))
+    await run.tap("resume", week - 100, id=resume, pause_id=pause)
+    past = await run.tap("move", week + 120, target=resume, to=at(week + 60))
+    assert (past["event"]["effect"], past["event"]["reason"]) == ("void", "out_of_range")
+    assert (await run.tap("move", week - 10, target=resume, to=at(week - 50)))["event"]["effect"] == "applied"
+    assert await tick(week + 250) == 1
+    out = await run.get()
+    assert (out["status"], out["ended_at"]) == ("stopped", at(week).replace("+00:00", "Z"))
+    effects = {e["id"]: e["effect"] for e in out["events"]}
+    assert effects[resume] == "applied"
+    assert [p["end"] for p in out["state"]["pauses"]] == [at(week - 50).replace("+00:00", "Z")]
+
+
+async def test_no_automatic_stop_before_the_runs_last_activity(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Should a state ever put its last activity past the limit, nothing is written: a stop
+    before that activity would silently undo it."""
+    run = await smoke_run(client)
+    real = run_svc._fold
+
+    def late(*args: Any, **kwargs: Any) -> run_fold.RunState:
+        state = real(*args, **kwargs)
+        return dataclasses.replace(state, last_activity_at=state.started_at + run_fold.MAX_RUN_MS + 60 * S)
+
+    monkeypatch.setattr(run_svc, "_fold", late)
+    assert await tick(8 * DAY) == 0
+    assert (await run.get())["status"] == "running"
+    assert f"automatic end of run {run.id} skipped" in caplog.text

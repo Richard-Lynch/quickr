@@ -311,6 +311,11 @@ async def auto_end(db: AsyncSession, run_id: UUID, *, at: datetime | None = None
     start = await db.get(RunEvent, run.id)
     started_at = run_fold.to_ms(run.started_at if start is None else start.at)
     due_at = min(due_at, started_at + run_fold.MAX_RUN_MS)
+    if state.last_activity_at is not None and due_at < state.last_activity_at:
+        # The fold lets nothing happen past the maximum length, so this can't be reached; if it
+        # is, a stop before the run's last activity would undo that activity on the next fold.
+        log.warning("automatic end of run %s skipped: its last activity is past the run's limit", run.id)
+        return None
     return await record_server_stop(db, run.id, run_fold.from_ms(due_at))  # joins this transaction
 
 
@@ -720,7 +725,9 @@ async def _apply_folded(db: AsyncSession, run: Run, body: RunEventIn) -> None:
         await _discard(db, run)
     elif before == RunStatus.stopped:
         await _merge_into_entry(db, run, version, state)
-    else:  # finishing: the run item changed
+    else:  # finishing: the run item changed, and its end follows a moved stop (run-epic.md §1.5)
+        if state.ended_at is not None:
+            run.ended_at = run_fold.from_ms(state.ended_at)
         await log_change(db, FeedKind.run, FeedOp.upsert, run.id, run.topic_id)
 
 

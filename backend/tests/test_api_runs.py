@@ -1419,3 +1419,18 @@ async def test_edit_times_keeps_the_marks_inside_the_new_range(client: httpx.Asy
     timing = r.json()["timing"]
     assert [(m["id"], m["label"]) for m in timing["marks"]] == [(early, "early")]
     assert (timing["edited"], timing["auto_ended"]) == (True, False)
+
+
+async def test_move_stop_of_a_finishing_run_updates_its_end(client: httpx.AsyncClient) -> None:
+    """§1.5: with required answers outstanding there is no entry yet; the run's own end follows."""
+    run = Driver(client, await timed(client, questions=REQUIRED))
+    await run.start()
+    stop = str(uuid4())
+    stopped = await run.tap("stop", 120, id=stop)
+    assert (stopped["run"]["status"], stopped["run"]["ended_at"]) == ("finishing", "2026-10-23T08:02:00Z")
+    before = await head()
+    out = await run.tap("move", 200, target=stop, to=at(150))
+    assert (out["event"]["effect"], out["run"]["status"]) == ("applied", "finishing")
+    assert (out["run"]["ended_at"], out["run"]["state"]["ended_at"]) == ("2026-10-23T08:02:30Z",) * 2
+    assert (await run.get())["ended_at"] == "2026-10-23T08:02:30Z"
+    assert await log_rows(before) == [("run", "upsert", run.id)]
