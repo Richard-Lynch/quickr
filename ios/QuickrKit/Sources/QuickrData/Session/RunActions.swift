@@ -143,7 +143,7 @@ public final class RunActions {
     /// When each topic's controls were last tapped.
     @ObservationIgnored private var lastTap: [String: ContinuousClock.Instant] = [:]
     /// The hold pad's write chains, by topic id: the latest `pad` call of each (run-epic.md §2.9).
-    @ObservationIgnored private var padChains: [String: Task<PadWriteResult, Never>] = [:]
+    @ObservationIgnored private var padChains: [String: Task<PadChainResult, Never>] = [:]
     /// Now on the server's clock, epoch ms: what `prepare` stamps with. The device clock until the
     /// app sets it to the device clock plus the bound store's offset (`RunTicker.offsetMs`).
     @ObservationIgnored public var serverNow: () -> Int = { RunInstant.milliseconds(Date()) }
@@ -366,7 +366,9 @@ public final class RunActions {
     ///
     /// - **Serialised**, one chain per topic (so per run: a topic has one open run, and a `.start`
     ///   has no run yet): a call waits for the one before it.
-    /// - `.start` starts a run at the topic's current version; the events after it go to that run.
+    /// - `.start` starts a run at the topic's current version; the events after it go to that run,
+    ///   and so do the events of a later call that passes no `run` while this one is still being
+    ///   written (a slide during the start): the run id is carried along the chain.
     /// - `.lap` is a typed lap and `.remove` a remove, each stamped at its `at` (server clock) and
     ///   kept strictly after the run's latest `at` (`RunWrites.tap(stamp:)`).
     /// - The topic is busy while the chain writes, so Stop, Discard and Resume wait.
@@ -374,20 +376,31 @@ public final class RunActions {
         guard let writer = writer() else { return PadWriteResult(written: 0, failed: events.first) }
         let key = topic.id.lowercased()
         let previous = padChains[key]
-        let runId = run?.id
-        let task = Task { @MainActor [weak self] () -> PadWriteResult in
-            _ = await previous?.value
-            guard let self else { return PadWriteResult(written: 0, failed: events.first) }
+        let given = run?.id
+        let task = Task { @MainActor [weak self] () -> PadChainResult in
+            // The caller's run wins; with none, the run the call before this one wrote to (its
+            // `.start` may not have been written when this call was made).
+            let inherited = await previous?.value.runId
+            let runId = given ?? inherited
+            guard let self else {
+                return PadChainResult(result: PadWriteResult(written: 0, failed: events.first), runId: runId)
+            }
             return await self.padWrite(events, topic: topic, runId: runId, writer: writer)
         }
         padChains[key] = task
         let result = await task.value
         if padChains[key] == task { padChains[key] = nil }
-        return result
+        return result.result
+    }
+
+    /// A pad call's result with the run it wrote to, for the call chained after it.
+    private struct PadChainResult: Sendable {
+        var result: PadWriteResult
+        var runId: String?
     }
 
     private func padWrite(_ events: [PadEvent], topic: TopicRef, runId: String?, writer: Writer) async
-        -> PadWriteResult
+        -> PadChainResult
     {
         var runId = runId
         var written = 0
@@ -406,10 +419,12 @@ public final class RunActions {
                     return try await writer.event(.remove, runId, .event(target), TapExtras(stamp: at)) != nil
                 }
             }
-            guard done == true else { return PadWriteResult(written: written, failed: event) }
+            guard done == true else {
+                return PadChainResult(result: PadWriteResult(written: written, failed: event), runId: runId)
+            }
             written += 1
         }
-        return PadWriteResult(written: written, failed: nil)
+        return PadChainResult(result: PadWriteResult(written: written, failed: nil), runId: runId)
     }
 
     /// The first, synchronous half of a tap (run-epic.md §3.2): the guards (a writer, the busy
