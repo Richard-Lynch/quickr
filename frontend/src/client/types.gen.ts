@@ -4786,6 +4786,12 @@ export type ListEntriesData = {
          * Channel
          */
         channel?: Channel | null;
+        /**
+         * Excluded
+         *
+         * true: bad data only; false: none of it; absent: both.
+         */
+        excluded?: boolean | null;
     };
     url: '/api/v1/topics/{ref}/entries';
 };
@@ -4927,6 +4933,12 @@ export type ExportEntriesCsvData = {
          * Channel
          */
         channel?: Channel | null;
+        /**
+         * Excluded
+         *
+         * true: bad data only; false: none of it; absent: both.
+         */
+        excluded?: boolean | null;
     };
     url: '/api/v1/topics/{ref}/entries.csv';
 };
@@ -5392,6 +5404,12 @@ export type GetTopicStatsData = {
          * Channel
          */
         channel?: Channel | null;
+        /**
+         * Excluded
+         *
+         * true: bad data only; false: none of it; absent: both.
+         */
+        excluded?: boolean | null;
     };
     url: '/api/v1/topics/{ref}/stats';
 };
@@ -5465,6 +5483,12 @@ export type GetTopicTimingData = {
          * Channel
          */
         channel?: Channel | null;
+        /**
+         * Excluded
+         *
+         * true: bad data only; false: none of it; absent: both.
+         */
+        excluded?: boolean | null;
     };
     url: '/api/v1/topics/{ref}/timing';
 };
@@ -5552,6 +5576,12 @@ export type GetQuestionSeriesData = {
          * Channel
          */
         channel?: Channel | null;
+        /**
+         * Excluded
+         *
+         * true: bad data only; false: none of it; absent: both.
+         */
+        excluded?: boolean | null;
     };
     url: '/api/v1/topics/{ref}/questions/{key}/series';
 };

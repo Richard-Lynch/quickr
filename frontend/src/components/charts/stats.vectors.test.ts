@@ -46,6 +46,8 @@ import {
   localMidnight,
   sparkline,
   stepsByBucket,
+  durationTrend,
+  runsByBucket,
 } from './timingModels';
 
 // No @types/node in the app's tsconfig: reach Node through narrow local types.
@@ -381,6 +383,92 @@ function sparkCase(name: string, points: readonly SeriesPoint[], width: number, 
 const TIMING_TZ = 'Europe/London';
 const TIMING_BUCKETS: Bucket[] = ['day', 'week', 'month'];
 
+// Runs over time and the duration trend (run-epic.md §2.11) over the timing-stats-vectors.json
+// `cases_v4` series (bad data, counted_ms) and over the points below, per bucket in TIMING_TZ.
+type RunPoint = [captured_at: string, counted_ms: number, excluded?: boolean];
+const RUN_CHART_SYNTHETIC: { name: string; points: RunPoint[] }[] = [
+  { name: 'no runs', points: [] },
+  { name: 'one run', points: [['2026-03-04T12:00:00Z', 90_000]] },
+  { name: 'only bad data', points: [['2026-03-04T12:00:00Z', 90_000, true]] },
+  {
+    // Quartiles by linear interpolation, floored: 2, 3, 4 and 5 runs in a day.
+    name: 'quartiles',
+    points: [
+      ['2026-03-02T09:00:00Z', 1001],
+      ['2026-03-02T10:00:00Z', 2000],
+      ['2026-03-03T09:00:00Z', 4000],
+      ['2026-03-03T10:00:00Z', 1000],
+      ['2026-03-03T11:00:00Z', 2001],
+      ['2026-03-04T09:00:00Z', 10],
+      ['2026-03-04T10:00:00Z', 40],
+      ['2026-03-04T11:00:00Z', 20],
+      ['2026-03-04T12:00:00Z', 31],
+      ['2026-03-05T09:00:00Z', 5],
+      ['2026-03-05T10:00:00Z', 1],
+      ['2026-03-05T11:00:00Z', 4],
+      ['2026-03-05T12:00:00Z', 2],
+      ['2026-03-05T13:00:00Z', 3],
+      ['2026-03-05T14:00:00Z', 1_000_000, true], // bad data: counted as a run, off the trend
+    ],
+  },
+  {
+    // Europe/London: 23:30Z in summer is the next local day; the clocks go back on 25 Oct
+    // 2026 (a 25-hour Sunday) and forward on 29 Mar (23 hours); weeks start on Monday.
+    name: 'local days, weeks and months',
+    points: [
+      ['2026-03-28T23:30:00Z', 60_000],
+      ['2026-03-29T00:30:00Z', 70_000],
+      ['2026-03-29T22:59:59Z', 80_000],
+      ['2026-03-29T23:00:00Z', 90_000],
+      ['2026-06-30T22:59:59Z', 100_000],
+      ['2026-06-30T23:00:00Z', 110_000],
+      ['2026-10-24T23:00:00Z', 120_000],
+      ['2026-10-25T00:30:00Z', 130_000, true],
+      ['2026-10-25T23:59:59Z', 140_000],
+      ['2026-10-26T00:00:00Z', 150_000],
+    ],
+  },
+  {
+    // The ISO week of Monday 29 Dec 2025 holds New Year: one week, two months, two years.
+    name: 'new year week',
+    points: [
+      ['2025-12-28T23:59:59Z', 10_000],
+      ['2025-12-29T00:00:00Z', 20_000],
+      ['2025-12-31T23:59:59Z', 30_000],
+      ['2026-01-01T00:00:00Z', 40_000],
+      ['2026-01-04T23:59:59Z', 50_000],
+      ['2026-01-05T00:00:00Z', 60_000],
+    ],
+  },
+];
+
+function runPoint([captured_at, counted_ms, excluded = false]: RunPoint, i: number) {
+  return {
+    entry_id: `0d000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    captured_at,
+    started_at: captured_at,
+    active_ms: counted_ms,
+    paused_ms: 0,
+    complete: true,
+    steps: {},
+    lap_types: {},
+    excluded,
+    counted_ms,
+    cycles: 0,
+  };
+}
+
+function runChartCases(name: string, series: TopicTiming['series'], inline: boolean) {
+  return TIMING_BUCKETS.map((bucket) => ({
+    name,
+    tz: TIMING_TZ,
+    bucket,
+    ...(inline ? { series } : {}),
+    runs_by_bucket: inZone(TIMING_TZ, () => runsByBucket(series, bucket)),
+    duration_trend: inZone(TIMING_TZ, () => durationTrend(series, bucket)),
+  }));
+}
+
 // The lap-type cards and chart (content-display.md §4.1) over the timing-stats-vectors.json
 // cases with lap types, and `laps` (untyped laps only: no cards, the v1 tiles).
 const isLapTypeCase = (c: { name: string; expected: TopicTiming }) =>
@@ -547,7 +635,10 @@ function statsCase(c: InputCase) {
 
 function build(
   input: { cases: InputCase[] },
-  timing: { cases: { name: string; expected: TopicTiming }[] },
+  timing: {
+    cases: { name: string; expected: TopicTiming }[];
+    cases_v4: { name: string; expected: TopicTiming }[];
+  },
 ) {
   const statsByTopic = new Map<string, TopicStats>();
   for (const c of input.cases) {
@@ -575,7 +666,17 @@ function build(
         "'Time per lap type' chart per bucket (charts: stackedModel(lapTypesByBucket(series, " +
         'bucket), lap types as options) for the timing-stats-vectors.json case of the same name; ' +
         "no cards means the v1 lap tiles, and a chart is 'empty' when there are no lap types or " +
-        'no runs.',
+        'no runs. run_charts[i] (run-epic.md §2.11; added without a generator bump, since it ' +
+        'changes nothing above) is runsByBucket(series, bucket) and durationTrend(series, bucket) ' +
+        "in 'tz', where series is the expected.series of the timing-stats-vectors.json cases_v4 " +
+        "case of the same name, or the case's inline 'series'. Buckets are by captured_at in " +
+        "'tz' (day; week from Monday; month), 'start' as elsewhere, buckets without a run left " +
+        'out. runs_by_bucket: runs counts every point, excluded those with excluded true. ' +
+        'duration_trend: over the points that are not excluded (a bucket with none is left ' +
+        'out), runs is their count and, with their counted_ms sorted ascending as x[0..n-1], ' +
+        'the value at k quarters is floor((x[lo]*(4-r) + x[min(lo+1,n-1)]*r)/4) for ' +
+        'lo = floor((n-1)*k/4), r = (n-1)*k mod 4: q1_ms at k=1, median_ms at k=2, q3_ms at k=3; ' +
+        'q1_ms and q3_ms are null when runs is 1.',
       spark_width: SPARK_WIDTH,
     },
     default_bucket: RANGE_PRESETS.map((r) => [r.value, defaultBucket(r.value)]),
@@ -620,6 +721,10 @@ function build(
       })),
     ),
     lap_types: timing.cases.filter(isLapTypeCase).map(lapTypesCase),
+    run_charts: [
+      ...timing.cases_v4.flatMap((c) => runChartCases(c.name, c.expected.series, false)),
+      ...RUN_CHART_SYNTHETIC.flatMap((c) => runChartCases(c.name, c.points.map(runPoint), true)),
+    ],
   };
 }
 
@@ -668,6 +773,7 @@ describe('stats chart vectors (shared with iOS)', () => {
     const input = JSON.parse(fs.readFileSync(INPUT, 'utf8')) as { cases: InputCase[] };
     const timing = JSON.parse(fs.readFileSync(TIMING_INPUT, 'utf8')) as {
       cases: { name: string; expected: TopicTiming }[];
+      cases_v4: { name: string; expected: TopicTiming }[];
     };
     const content = dumpCases(build(input, timing));
     if (nodeProcess.env.QUICKR_UPDATE_VECTORS === '1') {

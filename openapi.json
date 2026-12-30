@@ -1667,6 +1667,24 @@
               ],
               "title": "Channel"
             }
+          },
+          {
+            "name": "excluded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: bad data only; false: none of it; absent: both.",
+              "title": "Excluded"
+            },
+            "description": "true: bad data only; false: none of it; absent: both."
           }
         ],
         "responses": {
@@ -1991,6 +2009,24 @@
               ],
               "title": "Channel"
             }
+          },
+          {
+            "name": "excluded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: bad data only; false: none of it; absent: both.",
+              "title": "Excluded"
+            },
+            "description": "true: bad data only; false: none of it; absent: both."
           }
         ],
         "responses": {
@@ -2949,6 +2985,24 @@
               ],
               "title": "Channel"
             }
+          },
+          {
+            "name": "excluded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: bad data only; false: none of it; absent: both.",
+              "title": "Excluded"
+            },
+            "description": "true: bad data only; false: none of it; absent: both."
           }
         ],
         "responses": {
@@ -3125,6 +3179,24 @@
               ],
               "title": "Channel"
             }
+          },
+          {
+            "name": "excluded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: bad data only; false: none of it; absent: both.",
+              "title": "Excluded"
+            },
+            "description": "true: bad data only; false: none of it; absent: both."
           }
         ],
         "responses": {
@@ -3337,6 +3409,24 @@
               ],
               "title": "Channel"
             }
+          },
+          {
+            "name": "excluded",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true: bad data only; false: none of it; absent: both.",
+              "title": "Excluded"
+            },
+            "description": "true: bad data only; false: none of it; absent: both."
           }
         ],
         "responses": {

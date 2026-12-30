@@ -7,6 +7,7 @@ entries with the vector's ``timing``; the endpoint must answer the vector's ``ex
 from __future__ import annotations
 
 import copy
+import dataclasses
 import json
 from typing import Any
 from uuid import UUID
@@ -78,10 +79,16 @@ async def timing(client: httpx.AsyncClient, ref: str = SLUG, **params: Any) -> d
     return body
 
 
-def expected(case: dict[str, Any], indices: list[int]) -> dict[str, Any]:
-    """The reference stats over a subset of the case's entries, with every version."""
+def expected(
+    case: dict[str, Any], indices: list[int], versions_of: dict[int, int] | None = None
+) -> dict[str, Any]:
+    """The reference stats over a subset of the case's entries, with every version; entry ``i``
+    is of version ``versions_of[i]`` when the seed recorded it on that one (its cycles are
+    counted under its own version's lap types)."""
     versions = {int(n): to_timer(t) for n, t in case["versions"].items()}
-    entries = [to_entry(case["entries"][i]) for i in indices]
+    entries = [
+        dataclasses.replace(to_entry(case["entries"][i]), version=(versions_of or {}).get(i)) for i in indices
+    ]
     return stats_json(timing_stats.timing_stats(entries, versions, case["current_version"]))
 
 
@@ -122,7 +129,7 @@ async def test_lap_types_follow_the_version_filter(db: AsyncSession, client: htt
     await seed(db, case, versions_of=of)
     for number in versions:
         indices = [i for i, v in of.items() if v == number]
-        assert await timing(client, version=number) == expected(case, indices)
+        assert await timing(client, version=number) == expected(case, indices, of)
 
 
 async def test_untimed_entries_are_sql_null(db: AsyncSession, client: httpx.AsyncClient) -> None:
@@ -159,9 +166,10 @@ async def test_from_and_to_filter_on_captured_at(db: AsyncSession, client: httpx
 
 async def test_version_filter_keeps_the_latest_labels(db: AsyncSession, client: httpx.AsyncClient) -> None:
     case = CASES["renamed-and-removed-steps"]
-    await seed(db, case, versions_of={0: 1, 1: 2, 2: 3, 3: 3})
+    of = {0: 1, 1: 2, 2: 3, 3: 3}
+    await seed(db, case, versions_of=of)
     body = await timing(client, version=1)
-    assert body == expected(case, [0])
+    assert body == expected(case, [0], of)
     assert [(s["key"], s["label"], s["current"]) for s in body["steps"]] == [
         ("shower", "Wash", True),
         ("brekkie", "Breakfast", True),
@@ -176,11 +184,12 @@ async def test_a_removed_step_keeps_its_last_versions_label(
     renamed in v2 and removed in v3, and its only run was on v1."""
     case = copy.deepcopy(CASES["renamed-and-removed-steps"])
     case["versions"]["2"]["steps"].append({"key": "teeth", "label": "Brush teeth"})
-    await seed(db, case, versions_of={0: 1, 1: 2, 2: 3, 3: 3})
+    of = {0: 1, 1: 2, 2: 3, 3: 3}
+    await seed(db, case, versions_of=of)
     body = await timing(client)
-    assert body == expected(case, [0, 1, 2, 3])
+    assert body == expected(case, [0, 1, 2, 3], of)
     assert {s["key"]: s["label"] for s in body["steps"]}["teeth"] == "Brush teeth"
-    assert await timing(client, version=1) == expected(case, [0])
+    assert await timing(client, version=1) == expected(case, [0], of)
 
 
 async def test_untimed_topic_answers_zero_counts(client: httpx.AsyncClient) -> None:

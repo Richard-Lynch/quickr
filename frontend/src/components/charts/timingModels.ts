@@ -106,6 +106,73 @@ export function lapTypesByBucket(
   return meanPerRunByBucket(series, bucket, (p) => p.lap_types);
 }
 
+/** One bar of "runs over time" (run-epic.md §2.11). */
+export interface RunsBucket {
+  start: string;
+  /** Every run that ended in the bucket, bad data included. */
+  runs: number;
+  /** How many of them are bad data: the bar's lighter cap. */
+  excluded: number;
+}
+
+/**
+ * Runs per bucket (day; ISO week, Monday first; month) in the browser's zone, by when each
+ * run ended. Excluded runs count, and are counted apart. Buckets without a run are left out.
+ */
+export function runsByBucket(series: readonly TimingSeriesPoint[], bucket: Bucket): RunsBucket[] {
+  return groupByBucket(series, bucket).map(([start, points]) => ({
+    start,
+    runs: points.length,
+    excluded: points.filter((p) => p.excluded).length,
+  }));
+}
+
+/**
+ * The value at `quarters`/4 of the way through `sorted` (ascending, not empty), by linear
+ * interpolation between the two nearest values, floored: position `(n - 1) * quarters / 4`.
+ * In whole numbers, so every port gets the same millisecond. At 2/4 it is `median`.
+ */
+export function quartile(sorted: readonly number[], quarters: 1 | 2 | 3): number {
+  const position = (sorted.length - 1) * quarters;
+  const lo = Math.floor(position / 4);
+  const rest = position % 4;
+  const a = sorted[lo] ?? 0;
+  const b = sorted[Math.min(lo + 1, sorted.length - 1)] ?? a;
+  return Math.floor((a * (4 - rest) + b * rest) / 4);
+}
+
+/** One bucket of the duration trend (run-epic.md §2.11). */
+export interface TrendBucket {
+  start: string;
+  /** The runs the line and the band are over: those that aren't bad data. */
+  runs: number;
+  median_ms: number;
+  /** The band, 25% to 75%; null with one run (a dot and no band). */
+  q1_ms: number | null;
+  q3_ms: number | null;
+}
+
+/**
+ * The duration trend: per bucket, the median and the quartiles of `counted_ms` over the runs
+ * that aren't bad data. A bucket holding only bad data is left out.
+ */
+export function durationTrend(series: readonly TimingSeriesPoint[], bucket: Bucket): TrendBucket[] {
+  return groupByBucket(
+    series.filter((p) => !p.excluded),
+    bucket,
+  ).map(([start, points]) => {
+    const ms = points.map((p) => p.counted_ms).sort((a, b) => a - b);
+    const band = ms.length > 1;
+    return {
+      start,
+      runs: ms.length,
+      median_ms: quartile(ms, 2),
+      q1_ms: band ? quartile(ms, 1) : null,
+      q3_ms: band ? quartile(ms, 3) : null,
+    };
+  });
+}
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;

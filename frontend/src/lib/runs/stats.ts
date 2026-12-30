@@ -10,6 +10,14 @@
  * buckets are keyed separately: the shared key namespace of timers2.md §1.1 is per timer,
  * not per topic, so a lap type whose key equals a historic step's never joins that step's
  * bucket, nor the other way round.
+ *
+ * Stats v4 (run-epic.md §1.4, §1.6, §1.7). An excluded entry is counted (`runs`,
+ * `excluded_runs`) and has its point in the series, and feeds nothing else. An excluded
+ * segment of any other entry is left out of its step's and its lap type's numbers, the run's
+ * lap sum, the point's `steps` and `lap_types` and `counted_ms`; run totals are over
+ * `counted_ms`. `cycles` is the run's cycle count under its own version's lap types;
+ * `target_ms` is the current version's, and `runs_met` counts the runs that reached the
+ * target of their own version.
  */
 import type {
   FoldTimer,
@@ -31,6 +39,31 @@ export interface TimedEntry {
   entry_id: string;
   captured_at: number; // epoch milliseconds
   timing: Timing | null;
+  /** The entry is bad data (run-epic.md §1.4); absent: false. */
+  excluded?: boolean;
+  /** The entry's topic version; absent: the current one. */
+  version?: number | null;
+}
+
+/**
+ * How many cycles a run's segments make under `laps` (run-epic.md §1.6): one starts at every
+ * lap of the first lap type, and at the first lap. Steps start none; with fewer than two lap
+ * types there are no cycles.
+ */
+function cycleCount(
+  segments: readonly { kind: string; lap_type: string | null }[],
+  laps: readonly { key: string }[],
+): number {
+  const first = laps[0]?.key;
+  if (laps.length < 2 || first === undefined) return 0;
+  let count = 0;
+  let seenLap = false;
+  for (const s of segments) {
+    if (s.kind !== 'lap') continue;
+    if (s.lap_type === first || !seenLap) count += 1;
+    seenLap = true;
+  }
+  return count;
 }
 
 /** The middle value; `floor((a + b) / 2)` of the two middle ones for an even count. */
@@ -117,31 +150,30 @@ export function timingStats(
   const segmentLabels = new Map<string, string>(); // a key in no version: its latest segment's label
 
   const done = new Map<string, number[]>();
+  const seenSteps = new Set<string>();
   const skipped = new Map<string, number>();
   const typed = new Map<string, number[]>();
+  const met = new Map<string, number>();
   const lapTotals: number[] = [];
   const paused: number[] = [];
+  const totals: number[] = [];
   const series: SeriesPoint[] = [];
   for (const e of timed) {
     const t = e.timing;
+    const own = versions.get(e.version ?? currentVersion) ?? null;
+    const counted = t.segments.filter((s) => !s.excluded);
     const steps: Record<string, number> = {};
     const byType: Record<string, number> = {};
-    for (const s of t.segments) {
-      if (s.step !== null) {
-        steps[s.step] = s.active_ms;
-        push(done, s.step, s.active_ms);
-        segmentLabels.set(s.step, s.label);
-      } else if (s.lap_type !== null) {
-        push(typed, s.lap_type, s.active_ms);
+    for (const s of counted) {
+      if (s.step !== null) steps[s.step] = s.active_ms;
+      else if (s.lap_type !== null) {
         // Own keys only: a lap type may be called `constructor`.
         const sum = Object.hasOwn(byType, s.lap_type) ? (byType[s.lap_type] ?? 0) : 0;
         byType[s.lap_type] = sum + s.active_ms;
       }
     }
-    for (const key of t.skipped) skipped.set(key, (skipped.get(key) ?? 0) + 1);
-    const laps = t.segments.filter((s) => s.kind === 'lap').map((s) => s.active_ms);
-    if (laps.length) lapTotals.push(laps.reduce((a, b) => a + b, 0));
-    if (t.paused_ms > 0) paused.push(t.paused_ms); // a zero-length pause doesn't count
+    const countedMs =
+      t.active_ms - t.segments.filter((s) => s.excluded).reduce((sum, s) => sum + s.active_ms, 0);
     series.push({
       entry_id: e.entry_id,
       captured_at: e.captured_at,
@@ -151,20 +183,42 @@ export function timingStats(
       complete: t.complete,
       steps,
       lap_types: byType,
-      excluded: false,
-      counted_ms:
-        t.active_ms - t.segments.filter((s) => s.excluded).reduce((sum, s) => sum + s.active_ms, 0),
-      cycles: 0,
+      excluded: e.excluded ?? false,
+      counted_ms: countedMs,
+      cycles: own ? cycleCount(t.segments, own.laps ?? []) : 0,
     });
+    if (e.excluded) continue; // counted as a run, and nothing else
+    for (const s of t.segments) {
+      if (s.step !== null) {
+        seenSteps.add(s.step);
+        segmentLabels.set(s.step, s.label);
+        if (!s.excluded) push(done, s.step, s.active_ms);
+      } else if (s.lap_type !== null) {
+        if (!typed.has(s.lap_type)) typed.set(s.lap_type, []);
+        if (!s.excluded) push(typed, s.lap_type, s.active_ms);
+      }
+    }
+    for (const key of t.skipped) skipped.set(key, (skipped.get(key) ?? 0) + 1);
+    for (const lapType of own?.laps ?? []) {
+      const target = lapType.target_ms ?? null;
+      const sum = Object.hasOwn(byType, lapType.key) ? (byType[lapType.key] ?? 0) : 0;
+      if (target !== null && sum >= target) met.set(lapType.key, (met.get(lapType.key) ?? 0) + 1);
+    }
+    const laps = counted.filter((s) => s.kind === 'lap').map((s) => s.active_ms);
+    if (laps.length) lapTotals.push(laps.reduce((a, b) => a + b, 0));
+    if (t.paused_ms > 0) paused.push(t.paused_ms); // a zero-length pause doesn't count
+    if (t.complete) totals.push(countedMs);
   }
+  const targets = new Map(
+    (currentTimer?.laps ?? []).map((t) => [t.key, t.target_ms ?? null] as const),
+  );
 
-  const order = ordered(current, new Set([...done.keys(), ...skipped.keys()]));
-  const complete = timed.filter((e) => e.timing.complete).map((e) => e.timing.active_ms);
+  const order = ordered(current, new Set([...seenSteps, ...skipped.keys()]));
   return {
     runs: timed.length,
-    excluded_runs: 0,
-    complete_runs: complete.length,
-    total: summary(complete),
+    excluded_runs: timed.filter((e) => e.excluded).length,
+    complete_runs: totals.length,
+    total: summary(totals),
     steps: order.map((key): StepStats => ({
       key,
       label: labels.get(key) || (segmentLabels.get(key) ?? key),
@@ -180,8 +234,8 @@ export function timingStats(
         label: typeLabels.get(key) ?? key,
         laps: durations.length,
         ...summary(durations),
-        target_ms: null,
-        runs_met: 0,
+        target_ms: targets.get(key) ?? null,
+        runs_met: met.get(key) ?? 0,
       };
     }),
     laps: {

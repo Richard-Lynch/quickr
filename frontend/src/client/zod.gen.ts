@@ -2026,7 +2026,8 @@ export const zListEntriesQuery = z.object({
     captured_to: z.iso.datetime({ offset: true }).nullish(),
     version: z.int().gte(1).nullish(),
     source: z.string().max(100).nullish(),
-    channel: zChannel.nullish()
+    channel: zChannel.nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**
@@ -2060,7 +2061,8 @@ export const zExportEntriesCsvQuery = z.object({
     captured_to: z.iso.datetime({ offset: true }).nullish(),
     version: z.int().gte(1).nullish(),
     source: z.string().max(100).nullish(),
-    channel: zChannel.nullish()
+    channel: zChannel.nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**
@@ -2164,7 +2166,8 @@ export const zGetTopicStatsQuery = z.object({
     captured_to: z.iso.datetime({ offset: true }).nullish(),
     version: z.int().gte(1).nullish(),
     source: z.string().max(100).nullish(),
-    channel: zChannel.nullish()
+    channel: zChannel.nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**
@@ -2181,7 +2184,8 @@ export const zGetTopicTimingQuery = z.object({
     captured_to: z.iso.datetime({ offset: true }).nullish(),
     version: z.int().gte(1).nullish(),
     source: z.string().max(100).nullish(),
-    channel: zChannel.nullish()
+    channel: zChannel.nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**
@@ -2205,7 +2209,8 @@ export const zGetQuestionSeriesQuery = z.object({
     captured_to: z.iso.datetime({ offset: true }).nullish(),
     version: z.int().gte(1).nullish(),
     source: z.string().max(100).nullish(),
-    channel: zChannel.nullish()
+    channel: zChannel.nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**

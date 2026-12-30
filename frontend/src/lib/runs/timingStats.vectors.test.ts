@@ -1,8 +1,9 @@
 /**
  * TS/Python parity for the timing stats (the timing chart models): every case in
  * shared/fixtures/timing-stats-vectors.json (generated from
- * backend/app/services/timing_stats.py by `make vectors`; stats v3, timers2.md §7.4 lap types)
- * must give the same answer here.
+ * backend/app/services/timing_stats.py by `make vectors`; stats v4: timers2.md §7.4 lap types,
+ * and run-epic.md §1.4, §1.6, §1.7 bad data, cycles and targets in `cases_v4`) must give the
+ * same answer here.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -16,11 +17,22 @@ interface Case {
   name: string;
   versions: Record<string, FoldTimer | null>;
   current_version: number;
-  entries: { entry_id: string; captured_at: string; timing: TimingWire | null }[];
+  entries: {
+    entry_id: string;
+    captured_at: string;
+    timing: TimingWire | null;
+    excluded?: boolean;
+    version?: number;
+  }[];
   expected: TopicTimingWire;
 }
 
-const vectors = JSON.parse(raw) as { meta: { generator_version: number }; cases: Case[] };
+const file = JSON.parse(raw) as {
+  meta: { generator_version: number };
+  cases: Case[];
+  cases_v4: Case[];
+};
+const vectors = { meta: file.meta, cases: [...file.cases, ...file.cases_v4] };
 const ran = new Set<string>();
 
 // A case that is skipped, filtered out or lost from the table fails the file.
@@ -39,9 +51,10 @@ const toWire = (t: TopicTiming): TopicTimingWire => ({
 });
 
 describe('timing stats vectors (shared with the backend and iOS)', () => {
-  it('is stats v3, with cases with unique names', () => {
-    expect(vectors.meta.generator_version).toBe(3);
-    expect(vectors.cases.length).toBeGreaterThanOrEqual(21);
+  it('is stats v4, with cases with unique names', () => {
+    expect(vectors.meta.generator_version).toBe(4);
+    expect(file.cases.length).toBeGreaterThanOrEqual(21);
+    expect(file.cases_v4.length).toBeGreaterThanOrEqual(9);
     expect(new Set(vectors.cases.map((c) => c.name)).size).toBe(vectors.cases.length);
   });
 
@@ -57,6 +70,8 @@ describe('timing stats vectors (shared with the backend and iOS)', () => {
       entry_id: e.entry_id,
       captured_at: parseInstant(e.captured_at),
       timing: e.timing === null ? null : timingFromWire(e.timing),
+      excluded: e.excluded ?? false,
+      version: e.version ?? null,
     }));
     expect(toWire(timingStats(entries, versions, c.current_version))).toEqual(c.expected);
     ran.add(name);
