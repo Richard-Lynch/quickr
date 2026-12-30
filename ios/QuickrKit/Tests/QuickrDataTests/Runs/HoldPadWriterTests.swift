@@ -40,6 +40,7 @@ extension RunActionsTests {
 
         mutating func press(_ seconds: Double) async throws {
             let run = try h.localRuns().first { $0.isOpen }
+            model.tick(ms(seconds))
             if model.graceToken == nil { writer.press(run: run?.id) }
             await send(model.press(at: at, time: ms(seconds), open: run?.state.open?.lapType))
         }

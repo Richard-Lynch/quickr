@@ -14,7 +14,7 @@ import Foundation
 ///   new cycle.
 /// - **A wrong slide** can be undone for `undoMs`: a remove of the lap the slide opened.
 public struct HoldPadModel: Sendable, Hashable {
-    /// A point in the pad's own coordinates.
+    /// A point, in any one coordinate space (the app uses the screen's).
     public struct Point: Sendable, Hashable {
         public var x: Double
         public var y: Double

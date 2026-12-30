@@ -169,6 +169,19 @@ final class AppEnvironment {
                         let result = try await base.move(runId, target, to)
                         await activities.reconcile(after: result)
                         return result
+                    },
+                    // The hold pad's writes (run-epic.md §2.9) and the level-4 taps: a typed lap,
+                    // a remove at a stamp, a mark, a flag, and the pad's start.
+                    event: { type, runId, target, extras in
+                        let result = try await base.event(type, runId, target, extras)
+                        await activities.reconcile(after: result)
+                        return result
+                    },
+                    mark: base.mark, exclude: base.exclude,
+                    startCurrent: { topic in
+                        let result = try await base.startCurrent(topic)
+                        await activities.reconcile(startFor: UUID(uuidString: topic.id))
+                        return result
                     })
             }, now: runClock)
         quickLogModels = QuickLogModels(writer: entryWriter, toasts: entryToasts, drafts: quickLogDrafts)

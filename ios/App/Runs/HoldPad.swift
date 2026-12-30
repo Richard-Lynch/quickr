@@ -129,15 +129,18 @@ struct HoldPad: View {
     private var pad: some View {
         GeometryReader { geometry in
             let size = geometry.size
+            // The finger is tracked on the screen, not in the pad: the press that starts a run
+            // changes the header above, and the pad moves under a finger that didn't.
+            let origin = geometry.frame(in: .global).origin
             // Redrawn every frame inside the window (once a second with Reduce Motion): the
             // countdown. Paused otherwise.
             TimelineView(.animation(minimumInterval: reduceMotion ? 1 : nil, paused: model.graceToken == nil)) { context in
-                disc(size: size, now: serverMs(context.date))
+                disc(size: size, origin: origin, now: serverMs(context.date))
             }
             .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($down) { _, down, _ in down = true }
                     .onChanged { value in touch(value.location) }
                     .onEnded { _ in lift() }
@@ -163,10 +166,10 @@ struct HoldPad: View {
 
     /// The circle, the ring or the countdown, and its words.
     @ViewBuilder
-    private func disc(size: CGSize, now: Int) -> some View {
+    private func disc(size: CGSize, origin: CGPoint, now: Int) -> some View {
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         let full = min(size.width, size.height)
-        let shape = shape(full: full, middle: middle, now: now)
+        let shape = shape(full: full, middle: middle, origin: origin, now: now)
         ZStack {
             Circle()
                 .fill(shape.fill)
@@ -226,12 +229,14 @@ struct HoldPad: View {
 
     private func secondsLeft(_ now: Int) -> Int { ((model.graceLeft(at: now) ?? 0) + 999) / 1000 }
 
-    private func shape(full: CGFloat, middle: CGPoint, now: Int) -> (diameter: CGFloat, centre: CGPoint, fill: Color) {
+    private func shape(
+        full: CGFloat, middle: CGPoint, origin: CGPoint, now: Int
+    ) -> (diameter: CGFloat, centre: CGPoint, fill: Color) {
         switch model.phase {
         case .rest:
             return (full, middle, theme.tintSoft)
         case .pressed(let stage):
-            let centre = model.centre.map { CGPoint(x: $0.x, y: $0.y) } ?? middle
+            let centre = model.centre.map { CGPoint(x: $0.x - origin.x, y: $0.y - origin.y) } ?? middle
             return (Self.ring, centre, Self.colour(stage: stage))
         case .grace(let stage, _, _):
             // Grows back over the window; with Reduce Motion, in one step a second.
@@ -284,7 +289,7 @@ struct HoldPad: View {
 
     // MARK: - The gesture
 
-    /// A finger came down, or moved.
+    /// A finger came down, or moved; `location` is on the screen.
     private func touch(_ location: CGPoint) {
         let point = HoldPadModel.Point(x: location.x, y: location.y)
         if model.isPressed {
@@ -300,6 +305,7 @@ struct HoldPad: View {
         notSaved = false
         let open = run.flatMap { $0.isOpen ? $0 : nil }
         // A re-press inside the window stays with the lift's run; any other press binds anew.
+        model.tick(serverNow)
         if model.graceToken == nil { writer.press(run: open?.id) }
         send(model.press(at: point, time: serverNow, open: open?.state.open?.lapType))
     }
@@ -328,6 +334,6 @@ struct HoldPad: View {
         guard !events.isEmpty else { return }
         writer.send(
             events, topic: ref, actions: environment.runActions,
-            reader: environment.session.map { HoldPadWriter.Reader(store: $0.store) })
+            reader: (environment.session?.store).map { HoldPadWriter.Reader(store: $0) })
     }
 }
