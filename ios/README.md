@@ -112,7 +112,9 @@ first (`IOS_RESULT_BUNDLE=<new path>` picks it instead); read one with
 `scripts/watchdog.sh`, in a process group of its own. It is killed, with
 everything it started, after `IOS_WATCHDOG_SILENCE_MIN` minutes without any
 output, even part of a line (default 20; 40 for package resolution and a first
-build; exit 124), or 60 s (`IOS_WATCHDOG_GRACE_SECS`) after xcodebuild's final
+build; exit 124), after `IOS_WATCHDOG_TEST_SILENCE_MIN` minutes without output once
+the tests are running, when that is set (from a test process's first line; CI sets 5,
+with 8 before it, so a hung test is not left to the step's time limit), or 60 s (`IOS_WATCHDOG_GRACE_SECS`) after xcodebuild's final
 `** … SUCCEEDED/FAILED **` line if it hasn't exited (the status that line
 reports). `IOS_WATCHDOG=0` turns it off. Every 60 s
 (`IOS_WATCHDOG_HEARTBEAT_SECS`) it prints `ios: still running …` with the output so far
@@ -576,27 +578,57 @@ close and reopen the PR to run its required checks.
 `.github/workflows/ios.yml` runs on `xcode-27` with Xcode 27.1 pinned through
 `DEVELOPER_DIR`, and downloads a pinned, checksummed xcodegen release. It runs
 on a push to `main` or `feat/ios-app`, on a pull request (opened, reopened,
-ready for review, new commits) and on a manual dispatch. Three jobs:
+ready for review, new commits) and on a manual dispatch. Four jobs:
 
 - `ios changes` decides whether a PR touched `ios/`, `shared/fixtures/`, the
   `Makefile` or the workflow itself. A push or a dispatch always counts as a
   change, so every commit on `main` gets a gate of its own (a `v*` tag deploys
   only from a commit whose gates passed).
-- `swift test` (host): `make ios-script-test`, then `ios/scripts/swift-test.sh`
+- `script tests`: `make ios-script-test`, beside the two jobs below. On a PR it
+  runs only when `ios/scripts/`, `ios/project.yml`, the `Makefile` or the
+  workflow changed.
+- `swift test` (host): `ios/scripts/swift-test.sh`
   (QuickrKit under a strict one-thread cooperative pool), `timing-test.sh`
   (TimingTests and MultiProcessTests, alone and one at a time) and the
   lifecycle tests (`QUICKR_LIFECYCLE_TESTS=1`, GRDB suspension, in a `swift
   test` process of their own).
-- `build + Unit plan`: `make ios-script-test`, then
-  `make ios-check-ci`: xcodegen, then the build and the
-  Unit plan on the deployment floor, using the configured model.
+- `build + Unit plan`: `make ios-check-ci`: xcodegen, then the build and the
+  Unit plan, using the configured model. It should run on the deployment floor,
+  and does when `IOS_CI_RUNTIME` is unset; `ios.yml` sets it to 27.2 while the
+  runner image's iOS 27.0 runtime is broken
+  (https://github.com/Richard-Lynch/quickr/issues/475). The named runtime must
+  be installed: nothing is downloaded and nothing else is tried. A cold
+  package fetch runs first, in a call of its own, and the simulator boots in
+  the background while the build runs (`IOS_SIM_PREBOOT=1`). When the watchdog
+  kills a test run for silence, `scripts/hang-evidence.sh` first writes what the
+  hang looks like next to the result bundle (`hang-evidence-<attempt>/`: the tests
+  that started and never finished, stack samples of xcodebuild and the test host,
+  the simulator's log, the Mac's load), and the tests are retried once on the same
+  build (`IOS_TEST_HANG_RETRIES=1`); the job summary says so, and the evidence is
+  uploaded either way. A second hang fails the job, and a hang after a test
+  had failed is not retried. While CI is on iOS 27.2, a run whose every failure
+  is a test that ran out of its time limit is retried once too
+  (`IOS_TEST_TIME_LIMIT_RETRIES=1`); any other failure or a crash beside them, or
+  a restart of the test host that no time limit preceded, is final (the rule is
+  in `scripts/unfinished-tests.py`), and the two retries share one count. A
+  retry counts only if it executed at least as many tests as had started
+  before it, and any attempt that ends with status 0 and no test's result
+  fails the plan. `IOS_CI_DIAG=1` prints the runner's size and, every
+  30 s, its load (`ios-diag:` lines); the job summary gets a table of how long
+  each phase took.
+
+`.github/workflows/ios-diag.yml` is a short loop for looking at the Unit
+plan on the runner, not a gate, and only on a manual dispatch (`gh workflow run
+ios-diag.yml`): it builds the plan once (cached by the iOS sources), then runs
+only the tests on two runners side by side, on the deployment floor and on
+iOS 27.2, each with the diagnostics above and within 24 minutes.
   The xcresult is uploaded when it fails.
 
-Both slow jobs are skipped on a draft PR and on a PR without iOS changes.
-`ios gate` always runs and is the check branch protection requires on `main`
-(with `backend`, `frontend`, `docker` and `compat gate`): it
-fails on a draft-time run, when the path check failed, or when either job
-failed, and passes when the path check skipped them. The required checks and
+All three are skipped on a draft PR; the two slow jobs also on a PR without
+iOS changes. `ios gate` always runs and is the check branch protection requires
+on `main` (with `backend`, `frontend`, `docker` and `compat gate`): it
+fails on a draft-time run, when the path check failed, or when a job
+failed, and passes a skipped job only when the path check said to skip it. The required checks and
 the compat gate are in docs/ios/specs/compatibility.md §4.
 
 ## Interactive loop

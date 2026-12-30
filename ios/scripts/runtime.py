@@ -91,8 +91,26 @@ def download(target):
     return selected
 
 
-def ensure(target, model, suffix=""):
-    selected = runtime(target) or download(target)
+def installed(target, model):
+    """The installed iOS `target` runtime that simulates `model`. Nothing is downloaded."""
+    selected = next(
+        (
+            r
+            for r in inventory("list", "runtimes")["runtimes"]
+            if ".SimRuntime.iOS-" in r["identifier"]
+            and r["isAvailable"]
+            and version(r["version"]) == version(target)
+            and model_for(r, model)
+        ),
+        None,
+    )
+    if not selected:
+        raise ValueError(f"IOS_CI_RUNTIME: no installed iOS {target} runtime simulates {model}")
+    return selected
+
+
+def ensure(target, model, suffix="", selected=None):
+    selected = selected or runtime(target) or download(target)
     device_type = model_for(selected, model)
     if not device_type:
         raise ValueError(f"iOS {target} cannot simulate {model}")
@@ -188,7 +206,17 @@ def main(command, *args):
         return
     if command == "ci":
         current(floor)
-        print(ensure(floor, args[0] or MODEL))
+        model = args[0] or MODEL
+        # ios.yml's way around a runner image whose floor runtime is broken: an installed, newer
+        # runtime, named exactly. Unset, CI tests on the floor.
+        override = os.environ.get("IOS_CI_RUNTIME", "")
+        if not override:
+            print(ensure(floor, model))
+        elif version(override) < version(floor):
+            raise ValueError(f"IOS_CI_RUNTIME {override} is below the deployment floor {floor}")
+        else:
+            print(f"ios: IOS_CI_RUNTIME: testing on iOS {override}, not the floor {floor}", file=sys.stderr)
+            print(ensure(override, model, selected=installed(override, model)))
         return
     if command not in ("ensure", "name") or args[0] not in ("@minimum", "@current"):
         raise ValueError("expected check, audit, ci MODEL or ensure/name @minimum|@current")

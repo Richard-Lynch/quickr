@@ -6,7 +6,8 @@ ROOT_DIR="$(cd "$IOS_DIR/.." && pwd)"
 PROJECT="$IOS_DIR/quickR.xcodeproj"
 SCHEME="QuickR"
 BUNDLE_ID="com.bahumia.quickr"
-BUILD_DIR="$IOS_DIR/build"
+# IOS_BUILD_DIR moves it (the script tests build nothing in the real one).
+BUILD_DIR="${IOS_BUILD_DIR:-$IOS_DIR/build}"
 DERIVED="$BUILD_DIR/dd"
 SPM_DIR="$BUILD_DIR/spm"
 APP_PATH="$DERIVED/Build/Products/Debug-iphonesimulator/QuickR.app"
@@ -443,6 +444,76 @@ sim_release() {
   return 0
 }
 
+# Starts booting simulator $1 in the background and returns at once, so the boot overlaps the
+# build instead of following it; xcodebuild still waits for the device itself, so a boot that
+# fails or is slow here costs nothing. For CI, where sim_hold does not boot (see sim_boot).
+# Prints how long the boot took, or that it did not finish within IOS_SIM_BOOT_TIMEOUT seconds
+# (default 300). sim_preboot_stop ends the wait if it is still going.
+# With IOS_PHASE_MARKS set (test.sh), the boot's end is marked there for the phase table.
+_sim_preboot_pid=""
+sim_preboot() {
+  local udid="$1" limit="${IOS_SIM_BOOT_TIMEOUT:-300}"
+  (
+    started=$SECONDS
+    if perl -e 'alarm shift; exec @ARGV' "$limit" xcrun simctl bootstatus "$udid" -b >/dev/null 2>&1; then
+      echo "ios: simulator $udid finished booting in the background after $((SECONDS - started))s" >&2
+      [[ -z "${IOS_PHASE_MARKS:-}" ]] || echo "$(date +%s) simulator-booted" >>"$IOS_PHASE_MARKS"
+    else
+      echo "ios: simulator $udid did not finish booting in the background within ${limit}s; xcodebuild waits for it itself" >&2
+    fi
+  ) </dev/null >&2 &
+  _sim_preboot_pid=$!
+  echo "ios: booting simulator $udid in the background while the build runs" >&2
+}
+
+# The same boot, waited for (IOS_SIM_PREBOOT=wait): xcodebuild then starts on a booted device,
+# and the boot's time is a number of its own. A boot that does not finish is only reported.
+sim_preboot_wait() {
+  sim_preboot "$1"
+  wait "$_sim_preboot_pid" 2>/dev/null || true
+  _sim_preboot_pid=""
+}
+
+sim_preboot_stop() {
+  [[ -n "$_sim_preboot_pid" ]] || return 0
+  pkill -P "$_sim_preboot_pid" 2>/dev/null || true
+  kill "$_sim_preboot_pid" 2>/dev/null || true
+  wait "$_sim_preboot_pid" 2>/dev/null || true
+  _sim_preboot_pid=""
+}
+
+# CI diagnostics (IOS_CI_DIAG=1, https://github.com/Richard-Lynch/quickr/issues/429): what the
+# runner is, once, and how loaded it is, every IOS_CI_DIAG_SECS seconds (default 30) until
+# diag_stop, one "ios-diag:" line each: load, free memory, pages swapped out, and the five
+# busiest processes. Each probe is bounded, so a starved Mac shows as late or missing lines.
+_diag_pid=""
+diag_host() {
+  echo "ios-diag: host: $(sysctl -n hw.ncpu 2>/dev/null) CPUs, $(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 )) GB memory, $(sw_vers -productVersion 2>/dev/null), free disk $(df -h / | awk 'NR == 2 { print $4 }')" >&2
+  { echo "ios-diag: simulator runtimes:"; xcrun simctl list runtimes; echo "ios-diag: simulator devices:"; xcrun simctl list devices; } 2>&1 \
+    | grep -v '^$' | sed 's/^/ios-diag:   /' >&2 || true
+  echo "ios-diag: Spotlight: $(mdutil -s / 2>&1 | tr '\n' ' ')" >&2
+}
+diag_line() {
+  # Every reading is bounded and may fail: on a starved machine a slow one must not end the loop.
+  local limit='alarm 10; exec @ARGV' free swap busy load
+  free="$(perl -e "$limit" sysctl -n kern.memorystatus_level 2>/dev/null || true)"
+  swap="$(perl -e "$limit" sysctl -n vm.swapusage 2>/dev/null | awk '{ print $6 }' || true)"
+  busy="$(perl -e "$limit" ps -Aro %cpu,rss,comm 2>/dev/null | awk 'NR > 1 && NR <= 9 { n = split($3, p, "/"); printf "%s%s %s%% %dMB; ", p[n], ($3 ~ /CoreSimulator|RuntimeRoot/ ? "(sim)" : ""), $1, $2 / 1024 }' || true)"
+  load="$(perl -e "$limit" sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ print $1 }' || true)"
+  echo "ios-diag: $(date -u +%H:%M:%S) load ${load:-?}, memory free ${free:-?}%, swap used ${swap:-?}, busiest: ${busy:-?}" >&2
+}
+diag_start() {
+  # The sleep is waited for, so the TERM from diag_stop ends the loop at once.
+  ( trap 'exit 0' TERM; while :; do diag_line; sleep "${IOS_CI_DIAG_SECS:-30}" & wait $!; done ) </dev/null >&2 &
+  _diag_pid=$!
+}
+diag_stop() {
+  [[ -n "$_diag_pid" ]] || return 0
+  kill "$_diag_pid" 2>/dev/null || true
+  wait "$_diag_pid" 2>/dev/null || true
+  _diag_pid=""
+}
+
 # sim_hold's traps: EXIT releases, then runs the caller's own EXIT handler with `$?` and errexit
 # as they were (as _sim_trap_ticket does); INT, TERM and HUP end the run through EXIT unless the
 # caller traps them itself.
@@ -505,13 +576,36 @@ xcb() {
   [[ "$IOS_JOBS" != 0 ]] && args+=(-jobs "$IOS_JOBS")
   args+=("$@")
   # The first build fetches the packages, which can be quiet for a long time: at least 40 min
-  # then, even when IOS_WATCHDOG_SILENCE_MIN is lower (CI sets 5 for the test step).
+  # then, even when IOS_WATCHDOG_SILENCE_MIN is lower (CI sets 8 for the test step). Only that
+  # limit is raised: IOS_WATCHDOG_TEST_SILENCE_MIN, which holds once the tests are running, stays
+  # as set, so a hung test is still killed on time after a cold fetch. test.sh fetches first
+  # (xcb_fetch_packages), so there the lower limit holds for its build too.
   local silence="${IOS_WATCHDOG_SILENCE_MIN:-20}"
   [[ -d "$SPM_DIR/checkouts" ]] || (( silence >= 40 )) || silence=40
   if command -v xcbeautify >/dev/null; then
     IOS_WATCHDOG_SILENCE_MIN="$silence" watchdog "${XCODEBUILD:-xcodebuild}" "${args[@]}" | "$IOS_DIR/scripts/linebuffered.py" xcbeautify --quiet
   else
     IOS_WATCHDOG_SILENCE_MIN="$silence" watchdog "${XCODEBUILD:-xcodebuild}" "${args[@]}"
+  fi
+}
+
+# Fetches the package checkouts when there are none yet (a fresh clone, CI without its cache),
+# in an xcodebuild call of its own with the long silence limit a fetch needs, so the build and
+# test call after it runs under the caller's own limits. Does nothing once they are there, or
+# when no remote package is pinned. Its output goes to build/fetch-packages.log, shown if it fails.
+xcb_fetch_packages() {
+  [[ -f "$RESOLVED" && ! -d "$SPM_DIR/checkouts" ]] || return 0
+  local args=(-resolvePackageDependencies -project "$PROJECT" -scheme "$SCHEME" -clonedSourcePackagesDirPath "$SPM_DIR"
+    -onlyUsePackageVersionsFromResolvedFile)
+  local silence="${IOS_WATCHDOG_SILENCE_MIN:-20}" log="$BUILD_DIR/fetch-packages.log"
+  (( silence >= 40 )) || silence=40
+  mkdir -p "$BUILD_DIR"
+  echo "ios: fetching the package checkouts into $SPM_DIR" >&2
+  # No test runs here, so no test-phase limit.
+  if ! IOS_WATCHDOG_SILENCE_MIN="$silence" IOS_WATCHDOG_TEST_SILENCE_MIN="" IOS_WATCHDOG_TEST_SILENCE_SECS="" \
+    watchdog xcodebuild "${args[@]}" >"$log"; then
+    tail -n 40 "$log" >&2
+    die "could not fetch the package checkouts (xcodebuild -resolvePackageDependencies; all of it: $log)"
   fi
 }
 

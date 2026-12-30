@@ -146,4 +146,134 @@ out="$(IOS_WATCHDOG_HEARTBEAT_SECS=2 "$wd" bash -c 'printf 12345; sleep 5' 2>&1)
 check "a heartbeat while it runs" 0 $? "ios: still running bash:"
 [[ "$out" == *"KB of output, last output"* ]] || fail "the heartbeat names output and last activity: $out"
 
+# The test-phase limit (IOS_WATCHDOG_TEST_SILENCE_*): it holds from a test process's first line,
+# whatever the limit before it. The hang CI saw: the tests start, then nothing, under a 40 min
+# limit (https://github.com/Richard-Lynch/quickr/issues/429).
+start=$SECONDS
+out="$(IOS_WATCHDOG_SILENCE_MIN=40 IOS_WATCHDOG_TEST_SILENCE_SECS=3 "$wd" bash -c \
+  'echo Compiling; echo "◇ Test run started."; sleep 60' 2>&1)"
+check "a hang once the tests run is killed on the test limit, under a 40 min build limit" 124 $? \
+  "no output for 3s with the tests running (IOS_WATCHDOG_TEST_SILENCE_MIN)"
+(( SECONDS - start < 20 )) || fail "the test-phase kill took $((SECONDS - start))s"
+
+out="$(IOS_WATCHDOG_SILENCE_MIN=40 IOS_WATCHDOG_TEST_SILENCE_SECS=3 "$wd" bash -c \
+  "echo \"Test Suite 'All tests' started at 2026-12-29 22:13:57.976.\"; sleep 60" 2>&1)"
+check "XCTest's first line starts the test phase too" 124 $? "with the tests running"
+
+# Before the tests the build's limit holds, not the shorter test one: 5 s of quiet (a fetch, the
+# simulator's boot) passes under a 2 s test limit.
+out="$(IOS_WATCHDOG_SILENCE_SECS=20 IOS_WATCHDOG_TEST_SILENCE_SECS=2 "$wd" bash -c \
+  'echo "Resolve Package Graph"; sleep 5; echo "◇ Test run started."; echo "** TEST SUCCEEDED **"' 2>&1)"
+check "quiet before the tests is under the build limit, not the test limit" 0 $? "TEST SUCCEEDED"
+
+out="$(IOS_WATCHDOG_SILENCE_SECS=3 IOS_WATCHDOG_TEST_SILENCE_SECS=60 "$wd" bash -c 'echo "Resolve Package Graph"; sleep 60' 2>&1)"
+check "a hang before the tests is still killed on the build limit" 124 $? "no output for 3s (IOS_WATCHDOG_SILENCE_MIN)"
+
+# Once the tests run only the test limit counts, also when it is the longer one.
+out="$(IOS_WATCHDOG_SILENCE_SECS=2 IOS_WATCHDOG_TEST_SILENCE_SECS=20 "$wd" bash -c \
+  'echo "◇ Test run started."; sleep 5; echo "Suite A passed"' 2>&1)"
+check "with the tests running the build limit no longer applies" 0 $? "Suite A passed"
+
+# Output keeps a test run alive: a line every second for 6 s under a 3 s test limit.
+out="$(IOS_WATCHDOG_TEST_SILENCE_SECS=3 "$wd" bash -c \
+  'echo "◇ Test run started."; for i in 1 2 3 4 5 6; do echo "Suite $i passed"; sleep 1; done' 2>&1)"
+check "a test run that keeps printing is left alone" 0 $? "Suite 6 passed"
+
+out="$(IOS_WATCHDOG_SILENCE_SECS=60 IOS_WATCHDOG_TEST_SILENCE_SECS=3 IOS_WATCHDOG_POLL_SECS=0.5 "$wd" bash -c \
+  'printf "◇ Test run "; sleep 1.2; printf "started.\n"; sleep 60' 2>&1)"
+check "a first test line split across polls starts the test phase" 124 $? "with the tests running"
+
+# The first test line early in a large burst of output (more than a pipe holds) is still seen.
+out="$(IOS_WATCHDOG_SILENCE_SECS=60 IOS_WATCHDOG_TEST_SILENCE_SECS=3 "$wd" bash -c \
+  'echo "◇ Test run started."; head -c 300000 /dev/zero | tr "\0" "x"; echo; sleep 60' 2>&1)"
+check "a first test line at the head of 300 KB of output starts the test phase" 124 $? "with the tests running"
+
+# Without the test limit nothing changes: one limit throughout.
+out="$(IOS_WATCHDOG_SILENCE_SECS=3 "$wd" bash -c 'echo "◇ Test run started."; sleep 60' 2>&1)"
+check "no test limit set: the one limit holds throughout" 124 $? "no output for 3s (IOS_WATCHDOG_SILENCE_MIN)"
+
+out="$(IOS_WATCHDOG_TEST_SILENCE_MIN=five "$wd" bash -c 'echo ran' 2>&1)"
+check "a limit that is not a number is refused, naming it" 2 $? "IOS_WATCHDOG_TEST_SILENCE_MIN must be a whole number, not 'five'"
+[[ "$out" != *ran* ]] || fail "the command ran despite a bad limit"
+
+# The hang hook (IOS_WATCHDOG_ON_HANG) runs before a silence kill, while the command is still
+# there, and is told the phase and where the output so far is; IOS_WATCHDOG_KILL_FILE gets why.
+rm -f "$tmp/hook" "$tmp/why"
+out="$(IOS_WATCHDOG_SILENCE_SECS=60 IOS_WATCHDOG_TEST_SILENCE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" \
+  IOS_WATCHDOG_ON_HANG="kill -0 \$IOS_WATCHDOG_PID && echo \"\$IOS_WATCHDOG_PHASE alive \$(grep -c started \"\$IOS_WATCHDOG_LOG\")\" >$tmp/hook; echo hook-ran" \
+  "$wd" bash -c 'echo "◇ Test run started."; sleep 60' 2>&1)"
+check "the hang hook runs before a test-phase kill" 124 $? "hook-ran"
+[[ "$(cat "$tmp/hook" 2>/dev/null)" == "test alive 1" ]] || fail "the hook did not see the live command and its output: $(cat "$tmp/hook" 2>&1)"
+[[ "$(cat "$tmp/why" 2>/dev/null)" == test-silence ]] || fail "the kill file does not say test-silence: $(cat "$tmp/why" 2>&1)"
+out="$(IOS_WATCHDOG_SILENCE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" IOS_WATCHDOG_ON_HANG='echo "phase=$IOS_WATCHDOG_PHASE"' \
+  "$wd" bash -c 'echo Compiling; sleep 60' 2>&1)"
+check "a hang before the tests: the hook is told build" 124 $? "phase=build"
+[[ "$(cat "$tmp/why")" == silence ]] || fail "the kill file does not say silence: $(cat "$tmp/why")"
+start=$SECONDS
+out="$(IOS_WATCHDOG_SILENCE_SECS=2 IOS_WATCHDOG_ON_HANG_SECS=2 IOS_LIMIT_GRACE_SECS=1 IOS_WATCHDOG_ON_HANG='sleep 60' \
+  "$wd" bash -c 'echo Compiling; sleep 60' 2>&1)"
+check "a hook that hangs itself is stopped and the kill goes ahead" 124 $? "the hang hook ended with status 124 (ignored)"
+(( SECONDS - start < 25 )) || fail "a hung hook held the kill for $((SECONDS - start))s"
+rm -f "$tmp/why"
+out="$(IOS_WATCHDOG_GRACE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" IOS_WATCHDOG_ON_HANG='echo hook-ran' \
+  "$wd" bash -c 'echo "** TEST SUCCEEDED **"; sleep 30' 2>&1)"
+check "a kill after the final line runs no hook" 0 $?
+[[ "$out" != *hook-ran* && "$(cat "$tmp/why")" == final ]] || fail "final-line kill: hook ran or kill file wrong: $out / $(cat "$tmp/why" 2>&1)"
+out="$(IOS_WATCHDOG_KILL_FILE="$tmp/none" IOS_WATCHDOG_ON_HANG='echo hook-ran' "$wd" bash -c 'echo fine' 2>&1)"
+check "no kill: no hook and no kill file" 0 $?
+[[ "$out" != *hook-ran* && ! -e "$tmp/none" ]] || fail "a clean run ran the hook or wrote the kill file: $out"
+
+# xcb (common.sh) raises the build limit to 40 min when the package checkouts are missing. That
+# must not reach the test limit: the fake xcodebuild starts its tests and hangs, and has to be
+# killed within seconds although the checkouts are missing.
+common="$(cd "$(dirname "$0")/.." && pwd)/common.sh"
+mkdir -p "$tmp/fake" "$tmp/build"
+cat >"$tmp/fake/xcodebuild" <<EOF
+#!/usr/bin/env bash
+echo "\$IOS_WATCHDOG_SILENCE_MIN/\${IOS_WATCHDOG_TEST_SILENCE_MIN:-}/\${IOS_WATCHDOG_TEST_SILENCE_SECS:-} \$*" >>"$tmp/xcodebuild.calls"
+case " \$* " in
+  *" -resolvePackageDependencies "*) [[ -e "$tmp/fetch-fails" ]] && { echo "error: no network"; exit 74; }
+    mkdir -p "$tmp/build/spm/checkouts"; echo "resolved source packages" ;;
+  *) echo "Compiling"; echo "◇ Test run started."; sleep 60 ;;
+esac
+EOF
+chmod +x "$tmp/fake/xcodebuild"
+# xcb_run <function and args...>: runs it from common.sh with the fake xcodebuild, no xcbeautify
+# on the PATH, and the build directory in $tmp.
+xcb_run() {
+  PATH="$tmp/fake:/usr/bin:/bin:/usr/sbin:/sbin" bash -c 'source "$1"; BUILD_DIR="$2/build"; SPM_DIR="$BUILD_DIR/spm"
+RESOLVED="$2/Package.resolved"; shift 2; "$@"' _ "$common" "$tmp" "$@"
+}
+: >"$tmp/Package.resolved"
+start=$SECONDS
+out="$(IOS_WATCHDOG_SILENCE_MIN=8 IOS_WATCHDOG_TEST_SILENCE_SECS=3 xcb_run xcb test 2>&1)"
+check "xcb without package checkouts: a hung test is killed on the test limit" 124 $? "with the tests running"
+(( SECONDS - start < 20 )) || fail "xcb's test-phase kill took $((SECONDS - start))s"
+grep -q '^40//3 ' "$tmp/xcodebuild.calls" || fail "xcb did not keep 40 min for a cold build: $(cat "$tmp/xcodebuild.calls")"
+
+# xcb_fetch_packages (test.sh runs it first): one fetch under the long limit with no test limit,
+# then nothing to do, so the build after it runs under the caller's own limits.
+: >"$tmp/xcodebuild.calls"
+out="$(IOS_WATCHDOG_SILENCE_MIN=8 IOS_WATCHDOG_TEST_SILENCE_MIN=5 xcb_run xcb_fetch_packages 2>&1)"
+check "xcb_fetch_packages fetches the missing checkouts" 0 $? "fetching the package checkouts"
+grep -q '^40// -resolvePackageDependencies .*-onlyUsePackageVersionsFromResolvedFile' "$tmp/xcodebuild.calls" \
+  || fail "the fetch was not a resolve under 40 min with no test limit: $(cat "$tmp/xcodebuild.calls")"
+out="$(xcb_run xcb_fetch_packages 2>&1)"
+check "xcb_fetch_packages does nothing once the checkouts are there" 0 $?
+(( $(wc -l <"$tmp/xcodebuild.calls") == 1 )) || fail "a second fetch ran: $(cat "$tmp/xcodebuild.calls")"
+start=$SECONDS
+out="$(IOS_WATCHDOG_SILENCE_MIN=8 IOS_WATCHDOG_TEST_SILENCE_SECS=3 xcb_run xcb test 2>&1)"
+check "xcb with the checkouts there: still killed on the test limit" 124 $? "with the tests running"
+grep -q '^8//3 ' "$tmp/xcodebuild.calls" || fail "xcb raised the build limit with the checkouts there: $(cat "$tmp/xcodebuild.calls")"
+rm -rf "$tmp/build/spm"
+: >"$tmp/fetch-fails"
+out="$(xcb_run xcb_fetch_packages 2>&1)"
+check "a failed fetch stops the run and shows xcodebuild's error" 1 $? "error: no network"
+[[ "$out" == *"could not fetch the package checkouts"* ]] || fail "a failed fetch does not say what failed: $out"
+rm -f "$tmp/fetch-fails" "$tmp/Package.resolved"
+: >"$tmp/xcodebuild.calls"
+out="$(xcb_run xcb_fetch_packages 2>&1)"
+check "xcb_fetch_packages does nothing without pinned packages" 0 $?
+[[ ! -s "$tmp/xcodebuild.calls" ]] || fail "a fetch ran with no pinned packages: $(cat "$tmp/xcodebuild.calls")"
+
 (( fails == 0 )) && echo "watchdog: all passed" || { echo "watchdog: $fails failed"; exit 1; }

@@ -1,0 +1,154 @@
+name: iOS diag
+
+# A short loop for looking at the Unit plan on the runner
+# (https://github.com/Richard-Lynch/quickr/issues/429, https://github.com/Richard-Lynch/quickr/issues/254).
+# - `build` makes the Unit plan's test build once per state of the iOS sources and caches it.
+# - `tests` restores it and runs only the tests (`test-without-building`), on the deployment
+#   floor and on iOS 27.2, each on a runner of its own, with the host and load diagnostics on
+#   and no retry. A round is a boot, an install and the tests, not a build.
+# It is not a gate and nothing requires it: it runs only on a manual dispatch. The floor leg
+# passing again is how https://github.com/Richard-Lynch/quickr/issues/475 is known to be done.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-diag-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # As ios.yml.
+  DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
+  XCODEGEN_VERSION: 2.46.0
+  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+
+jobs:
+  build:
+    name: test build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Everything the build reads: the iOS tree and what it generates from. The scripts are
+      # left out on purpose, so a change to them reuses the build.
+      - id: key
+        run: echo "key=ios-diag-build-${{ runner.arch }}-${{ hashFiles('ios/**', '!ios/scripts/**', '!ios/README.md', 'shared/**') }}" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - name: Install xcodegen ${{ env.XCODEGEN_VERSION }}
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Build the Unit plan for testing
+        if: steps.cache.outputs.cache-hit != 'true'
+        timeout-minutes: 20
+        env:
+          IOS_WATCHDOG_SILENCE_MIN: 8
+          IOS_TEST_ACTION: build-for-testing
+        run: |
+          set -euo pipefail
+          udid="$(python3 ios/scripts/runtime.py ci "")"
+          ios/scripts/gen.sh
+          ios/scripts/test.sh Unit "$udid" CODE_SIGNING_ALLOWED=NO
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ steps.key.outputs.key }}
+
+  tests:
+    name: tests (${{ matrix.variant }})
+    needs: build
+    runs-on: xcode-27
+    # A leg that starves must free its runner. A healthy leg takes about 14 minutes.
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      # macOS runners are shared with every pull request's iOS run.
+      max-parallel: 2
+      matrix:
+        include:
+          # The deployment floor, as ios.yml runs it once the runner image is fixed.
+          - variant: floor
+            runtime: ""
+          # As ios.yml runs it meanwhile (https://github.com/actions/runner-images/issues/15553).
+          - variant: runtime-27-2
+            runtime: "27.2"
+    steps:
+      - name: Host at job start
+        run: |
+          uptime
+          sysctl -n kern.memorystatus_level vm.swapusage || true
+          ps -Aro %cpu,rss,comm | head -11
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install xcodegen ${{ env.XCODEGEN_VERSION }}
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ios/build/dd/Build/Products
+            ios/build/spm
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+      - name: Unit plan, tests only
+        timeout-minutes: 20
+        env:
+          IOS_WATCHDOG_SILENCE_MIN: 8
+          IOS_WATCHDOG_TEST_SILENCE_MIN: 5
+          IOS_WATCHDOG_ON_HANG_SECS: 100
+          IOS_TEST_ACTION: test-without-building
+          IOS_TEST_PARALLEL_WIDTH: 4
+          IOS_SIM_PREBOOT: 1
+          IOS_CI_DIAG: 1
+          IOS_CI_RUNTIME: ${{ matrix.runtime }}
+        run: |
+          set -euo pipefail
+          udid="$(python3 ios/scripts/runtime.py ci "")"
+          ios/scripts/gen.sh
+          ios/scripts/test.sh Unit "$udid" CODE_SIGNING_ALLOWED=NO
+      # As ios.yml: a job that runs into its limit keeps no log.
+      - name: Stop the simulator and the build services
+        if: always()
+        timeout-minutes: 1
+        run: |
+          perl -e 'alarm 30; exec @ARGV' xcrun simctl shutdown all || echo "simctl shutdown all: status $?"
+          killall -9 xcodebuild SWBBuildService DTServiceHub launchd_sim com.apple.CoreSimulator.CoreSimulatorService 2>&1 || true
+          uptime; memory_pressure -Q || true
+      - name: Upload results and hang evidence
+        if: always()
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-diag-${{ matrix.variant }}
+          path: |
+            ios/build/results/*/hang-evidence-*
+            ios/build/results/*/phase-marks
+            ios/build/results/*/xcodebuild-output.log
+          retention-days: 7

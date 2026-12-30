@@ -534,4 +534,24 @@ guarded g FAKE_FREE_KB=$((1 * 1048576)) IOS_SIM_MEM_WAIT=3
 expect "a device already booted is reused whatever the disk and memory" 0
 echo 60 >"$FAKE_FREE_PCT_FILE"
 
+# sim_preboot (test.sh under IOS_SIM_PREBOOT=1, CI): the boot runs in the background, so the
+# caller goes on at once; it reports how long the boot took, and a boot that never finishes is
+# only reported. sim_preboot_stop ends a wait that is still going.
+devices "p:Shutdown:$A"
+start=$SECONDS
+out="$(FAKE_BOOT_SECS=3 bash -c 'source "$1/../common.sh"; sim_preboot p; echo "returned after ${SECONDS}s"; [[ -n "$_sim_preboot_pid" ]] || exit 9
+  wait "$_sim_preboot_pid"; sim_preboot_stop' _ "$here" 2>&1)"; status=$?
+expect "sim_preboot returns before the boot is done" 0 "returned after 0s"
+[[ "$out" == *"booting simulator p in the background"* && "$out" == *"simulator p finished booting in the background after "* ]] \
+  || fail "sim_preboot did not report the boot: $out"
+[[ "$(state p)" == Booted ]] || fail "sim_preboot did not boot the device"
+devices "p:Shutdown:$A"
+out="$(FAKE_BOOT_SECS=30 IOS_SIM_BOOT_TIMEOUT=2 bash -c 'source "$1/../common.sh"; sim_preboot p; wait "$_sim_preboot_pid"' _ "$here" 2>&1)"; status=$?
+expect "a background boot that never finishes is reported, not fatal" 0 "did not finish booting in the background within 2s"
+start=$SECONDS
+out="$(FAKE_BOOT_SECS=30 bash -c 'source "$1/../common.sh"; sim_preboot p; sleep 1; sim_preboot_stop; sim_preboot_stop; echo stopped' _ "$here" 2>&1)"; status=$?
+expect "sim_preboot_stop ends a boot wait that is still going (and is safe to repeat)" 0 "stopped"
+(( SECONDS - start < 15 )) || fail "sim_preboot_stop waited $((SECONDS - start))s for the boot"
+[[ "$(state p)" == Shutdown ]] || fail "the stopped fake boot still finished"
+
 (( fails == 0 )) && echo "sim cap: all passed" || { echo "sim cap: $fails failed"; exit 1; }
