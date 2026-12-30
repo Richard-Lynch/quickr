@@ -33,6 +33,7 @@ Push work (Live Activities, T-LAPUSH) never runs in the writer: the route schedu
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -90,6 +91,8 @@ from app.services.answers import validate_answers
 from app.services.feed import is_deleted, log_change, tombstone, writer
 from app.services.push import live_activity
 from app.services.topics import parse_questions, resolve_topic
+
+log = logging.getLogger(__name__)
 
 OPEN = (RunStatus.running, RunStatus.paused)
 type Effect = tuple[Literal["applied", "void"], str | None]
@@ -245,8 +248,10 @@ async def _record(
     db: AsyncSession, run: Run, body: RunEventIn, at: datetime, channel: Channel, *, auto: bool = False
 ) -> Recorded:
     """Store one new event of ``run`` and apply it. ``auto`` marks a stop the server made
-    (run-epic.md §1.6)."""
-    await _check_capacity(db, run)
+    (run-epic.md §1.6): it is the run's terminal event and is stored even when the run is at its
+    event limit, so a full run can still be ended (one event over, once per stop)."""
+    if not auto:
+        await _check_capacity(db, run)
     if body.lap_type is not None:
         await _check_lap_type(db, run, body.lap_type)
     target = body.target
@@ -291,7 +296,9 @@ async def auto_end(db: AsyncSession, run_id: UUID, *, at: datetime | None = None
     """End ``run_id`` if it is due (run-epic.md §1.6): under the feed lock, refold it, and when
     its timer has ``auto_end_ms``, it is running (never paused) and ``at`` (the server clock) has
     reached ``last_activity_at + auto_end_ms``, store the automatic stop, backdated to that
-    instant. None when it isn't due."""
+    instant. The stop is never later than the run's maximum length after its start event (the
+    bound ``_check_stop_at`` and the fold put on any stop), so it can always be stored. None when
+    it isn't due."""
     run = await _resolve(db, run_id)
     if run is None or run.status not in OPEN:
         return None
@@ -301,6 +308,9 @@ async def auto_end(db: AsyncSession, run_id: UUID, *, at: datetime | None = None
     due_at = run_fold.auto_end_at(state, timer)
     if due_at is None or due_at > run_fold.to_ms(at or now()):
         return None
+    start = await db.get(RunEvent, run.id)
+    started_at = run_fold.to_ms(run.started_at if start is None else start.at)
+    due_at = min(due_at, started_at + run_fold.MAX_RUN_MS)
     return await record_server_stop(db, run.id, run_fold.from_ms(due_at))  # joins this transaction
 
 
@@ -321,13 +331,27 @@ async def auto_end_candidates(db: AsyncSession) -> list[UUID]:
 async def auto_end_tick(db: AsyncSession, *, at: datetime | None = None) -> int:
     """One pass of the automatic end (run-epic.md §1.6), for the scheduler: every due run is
     stopped in its own transaction, then gets the pushes any stop gets. Returns how many
-    ended."""
+    ended.
+
+    One run's failure never stops the others: it is logged (the run id and the error's type
+    only: a database error's text carries the statement's values), the session is rolled back,
+    and the pass carries on; the run is tried again on the next tick. A failed push leaves the
+    run ended. Cancellation is not caught."""
     ended = 0
     for run_id in await auto_end_candidates(db):
-        recorded = await auto_end(db, run_id, at=at)
-        if recorded is not None:
-            ended += 1
+        try:
+            recorded = await auto_end(db, run_id, at=at)
+        except Exception as exc:
+            log.error("automatic end of run %s failed: %s", run_id, type(exc).__name__)
+            await db.rollback()
+            continue
+        if recorded is None:
+            continue
+        ended += 1
+        try:
             await after_run_event(run_id, recorded, None)
+        except Exception as exc:
+            log.error("pushes after the automatic end of run %s failed: %s", run_id, type(exc).__name__)
     return ended
 
 

@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from sqlalchemy import text
 
 from app.db import get_sessionmaker
 from app.services import run_fold, scheduler
@@ -329,3 +330,98 @@ async def test_the_scheduler_loop_ends_due_runs_even_when_reminders_fail(
         with pytest.raises(asyncio.CancelledError):
             await task
     assert (await entry_of(client, run))["timing"]["auto_ended"] is True
+
+
+# --- one run can't hold the pass up -----------------------------------------------------------
+
+
+async def two_due_runs(client: httpx.AsyncClient) -> tuple[Driver, Driver]:
+    first = await smoke_run(client)
+    second = Driver(client, await timed(client, "Smoke two", timer=SMOKE))
+    await second.start()
+    return first, second
+
+
+async def test_a_failing_run_does_not_stop_the_others(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A run whose end raises is logged and skipped, on every tick, and the rest still end."""
+    first, second = await two_due_runs(client)
+    real = run_svc.auto_end
+
+    async def poisoned(db: Any, run_id: UUID, **kwargs: Any) -> Any:
+        if str(run_id) == first.id:
+            await db.execute(text("SELECT 1"))  # leaves a transaction open, as a real failure would
+            raise RuntimeError("secret payload text")
+        return await real(db, run_id, **kwargs)
+
+    monkeypatch.setattr(run_svc, "auto_end", poisoned)
+    assert await tick(300) == 1
+    assert ((await first.get())["status"], (await second.get())["status"]) == ("running", "stopped")
+    assert f"automatic end of run {first.id} failed: RuntimeError" in caplog.text
+    assert "secret payload text" not in caplog.text  # the type only: an error's text can carry values
+    assert await tick(400) == 0  # still failing, still not in the way
+    monkeypatch.setattr(run_svc, "auto_end", real)
+    assert await tick(500) == 1
+    assert (await first.get())["ended_at"] == at(300).replace("+00:00", "Z")
+
+
+async def test_a_failing_push_leaves_the_run_ended_and_the_pass_running(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    first, second = await two_due_runs(client)
+
+    async def boom(*_: Any, **__: Any) -> None:
+        raise RuntimeError("push failed")
+
+    monkeypatch.setattr(run_svc, "after_run_event", boom)
+    assert await tick(300) == 2
+    assert ((await first.get())["status"], (await second.get())["status"]) == ("stopped", "stopped")
+    assert caplog.text.count("pushes after the automatic end of run") == 2
+
+
+async def test_the_pass_does_not_swallow_cancellation(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await smoke_run(client)
+
+    async def cancelled(*_: Any, **__: Any) -> None:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(run_svc, "auto_end", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await tick(300)
+
+
+async def test_an_automatic_stop_is_stored_on_a_run_at_its_event_limit(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit refuses a client's event; the server's stop is the terminal one and is exempt,
+    or a full run could never end by itself."""
+    monkeypatch.setattr(run_svc, "MAX_RUN_EVENTS", 3)
+    run = await smoke_run(client)
+    await run.tap("lap", 10, seg=0)
+    await run.tap("lap", 20, seg=1)
+    refused = await run.tap("lap", 30, seg=2, status=422)
+    assert refused["code"] == "run_too_many_events"
+    assert await tick(320) == 1
+    out = await run.get()
+    assert (out["status"], len(out["events"]), out["events"][-1]["auto"]) == ("stopped", 4, True)
+    assert out["ended_at"] == at(320).replace("+00:00", "Z")
+
+
+async def test_the_automatic_stop_is_never_past_the_runs_maximum_length(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Activity just before the 7-day limit puts the due instant past it: the stop is stored at
+    the limit, where any stop is still accepted, not refused on every tick."""
+    week = run_fold.MAX_RUN_MS // S
+    run = await smoke_run(client)
+    pause = str(uuid4())
+    await run.tap("pause", 10, id=pause)
+    frozen_clock(monkeypatch, T0_DT + timedelta(days=8))
+    await run.tap("resume", week - 100, pause_id=pause)
+    assert await tick(week + 199) == 0  # due at the resume plus five minutes
+    assert await tick(week + 200) == 1
+    out = await run.get()
+    assert (out["status"], out["ended_at"]) == ("stopped", at(week).replace("+00:00", "Z"))
