@@ -303,21 +303,17 @@ describe('EditQuestionsPage timer v2 (timers2.md §1)', () => {
               key: 'run',
               label: 'Jog',
               alerts: [{ key: 'half', label: 'Half', at: 't/2', at_ms: 30_000 }],
-              target_ms: null,
             },
             {
               key: 'rest',
               label: 'Rest',
               alerts: [{ key: 'go', label: 'Go', at: 'rest', at_ms: 30_000 }],
-              target_ms: null,
             },
           ],
           variables: [
             { name: 't', ms: 60_000 },
             { name: 'rest', ms: 30_000 },
           ],
-          auto_end_ms: null,
-          run_noun: null,
         },
       }),
     );

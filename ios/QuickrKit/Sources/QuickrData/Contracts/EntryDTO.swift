@@ -85,8 +85,8 @@ public struct EntryDTO: Codable, Sendable, Hashable, WireResponse {
     public var answers: [AnswerDTO]
     /// A finished run's times; `nil` for an untimed entry (timers.md §2.3).
     @RequiredKey public var timing: TimingDTO?
-    /// Bad data (run-epic.md §1.4).
-    public var excluded: Bool
+    /// Bad data (run-epic.md §1.4); false from a level-3 server, which sends no such key.
+    @AddedKey public var excluded: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, version, revision, source, channel, notes, meta, answers, timing, excluded

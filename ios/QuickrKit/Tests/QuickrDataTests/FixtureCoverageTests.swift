@@ -118,7 +118,78 @@ import Testing
             #"/timing/terminal_id$"#,
             #"/timer/(laps|variables)$"#, #"/timer/(steps|laps)/\d+/alerts$"#, #"/source_data/.+"#,
         ]
-        return patterns.contains { path.range(of: $0, options: .regularExpression) != nil }
+        return (patterns + level4Keys).contains { path.range(of: $0, options: .regularExpression) != nil }
+    }
+
+    /// The response keys API level 4 added (run-epic.md §1.1). The app ships before the server
+    /// (§1.9), so a level-3 server's response, which has none of them, must still decode: each
+    /// reads as its default (false, 0, none, null).
+    static let level4Keys = [
+        #"/excluded$"#, #"/events/\d+/(lap_type|label|kind|gap|auto)$"#, #"/open/(event_id|opened_by)$"#,
+        #"/state/(marks|last_activity_at)$"#, #"/timing/(marks|auto_ended)$"#,
+        #"/timer/(auto_end_ms|run_noun)$"#, #"/timer/laps/\d+/target_ms$"#,
+        #"/lap_types/\d+/(target_ms|runs_met)$"#, #"/series/\d+/(counted_ms|cycles)$"#, #"/excluded_runs$"#,
+    ]
+
+    /// `value` as a level-3 server would have sent it: every level-4 key removed.
+    static func asLevel3(_ value: Any, path: String = "") -> Any {
+        if let object = value as? [String: Any] {
+            var out: [String: Any] = [:]
+            for (key, child) in object {
+                let childPath = "\(path)/\(key)"
+                if level4Keys.contains(where: { childPath.range(of: $0, options: .regularExpression) != nil }) {
+                    continue
+                }
+                out[key] = freeFormMaps.contains(key) ? child : asLevel3(child, path: childPath)
+            }
+            return out
+        }
+        if let array = value as? [Any] {
+            return array.enumerated().map { asLevel3($1, path: "\(path)/\($0)") }
+        }
+        return value
+    }
+
+    /// F1 of the review of https://github.com/Richard-Lynch/quickr/pull/472: every success fixture
+    /// (entries, runs, topics, stats, the feed), stripped to what a level-3 server sends, decodes.
+    @Test(arguments: try Fixtures.apiNames().filter { $0 != "health" })
+    func level3ResponseDecodes(name: String) throws {
+        let fixture = try Fixtures.api(name)
+        guard fixture.isSuccess, let body = fixture.body else { return }
+        let endpoint = try #require(Endpoints.named(fixture.operationId))
+        let root = try JSONSerialization.jsonObject(with: body, options: .fragmentsAllowed)
+        let data = try JSONSerialization.data(withJSONObject: Self.asLevel3(root), options: .fragmentsAllowed)
+        #expect(throws: Never.self, "\(name) as a level-3 server sends it") {
+            _ = try endpoint.decodeResponse(data)
+        }
+    }
+
+    @Test func level3DefaultsAreTheDocumentedOnes() throws {
+        func level3(_ name: String) throws -> Data {
+            let body = try #require(try Fixtures.api(name).body)
+            let root = try JSONSerialization.jsonObject(with: body)
+            return try JSONSerialization.data(withJSONObject: Self.asLevel3(root))
+        }
+        let entry = try #require(try Endpoints.getEntry.erased.decodeResponse(level3("getEntry.v1_timing")) as? Entry)
+        #expect(!entry.excluded)
+        #expect(entry.timing?.marks == [])
+        #expect(entry.timing?.autoEnded == false)
+        #expect(entry.timing?.segments.allSatisfy { !$0.excluded } == true)
+        let run = try #require(try Endpoints.getRun.erased.decodeResponse(level3("getRun")) as? Run)
+        #expect(run.state.marks == [])
+        #expect(run.state.lastActivityAt == nil)
+        #expect(run.events.allSatisfy { $0.event.lapType == nil && $0.event.gap == nil && $0.event.auto == nil })
+        let topic = try #require(try Endpoints.getTopic.erased.decodeResponse(level3("getTopic")) as? Topic)
+        #expect(topic.timer != nil)
+        #expect(topic.timer?.autoEndMs == nil)
+        #expect(topic.timer?.runNoun == nil)
+        let lap = try JSONDecoder().decode(
+            TopicTimerDTO.LapTypeDTO.self, from: Data(#"{"key": "run", "label": "Run", "alerts": []}"#.utf8))
+        #expect(lap.targetMs == nil)
+        let stats = try JSONDecoder().decode(TopicTimingDTO.self, from: level3("getTopicTiming.lap_types"))
+        #expect(stats.excludedRuns == 0)
+        #expect(stats.lapTypes.allSatisfy { $0.targetMs == nil && $0.runsMet == 0 })
+        #expect(stats.series.allSatisfy { !$0.excluded && $0.cycles == 0 && $0.counted == $0.activeMs })
     }
 
     @Test func theOptionalKeysAreOnlyTheListedOnes() {

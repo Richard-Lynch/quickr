@@ -16,14 +16,15 @@ import QuickrCore
 // Fold v6's keys (docs/specs/run-epic.md §1.1: an event's `lap_type`, `label`, `kind`, `excluded`,
 // `gap` and `auto`; a segment's `excluded`; the open segment's `excluded`, `event_id` and
 // `opened_by`; a state's `marks` and `last_activity_at`; a timing's `marks` and `auto_ended`) are
-// required on the wire and read as absent (false, none, null) from a run or timing this app
-// stored before they existed (`KeyedDecodingContainer.added`).
+// read as absent (false, none, null) when missing: from a run or timing this app stored before
+// they existed, and from a server still at API level 3, which the app must keep reading until
+// that server is updated (run-epic.md §1.9; `KeyedDecodingContainer.added`).
 
 extension KeyedDecodingContainer {
-    /// A key added to the wire after stores existed: required off the wire; `fallback` when the
-    /// app's own stored JSON lacks it.
+    /// A key added at API level 4: `fallback` when it is missing, whether from the app's own
+    /// stored JSON or from an older server's response.
     func added<T: Decodable>(_ key: Key, _ decoder: any Decoder, default fallback: T) throws -> T {
-        decoder.isStoredJSON && !contains(key) ? fallback : try decode(T.self, forKey: key)
+        contains(key) ? try decode(T.self, forKey: key) : fallback
     }
 
     func added<T>(_ key: Key, _ decoder: any Decoder) throws -> RequiredKey<T> {

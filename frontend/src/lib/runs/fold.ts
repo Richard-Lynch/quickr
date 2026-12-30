@@ -958,9 +958,22 @@ export function projectTiming(state: RunState, timer: FoldTimer): Timing {
 
 // --- wire --------------------------------------------------------------------------------
 
+/** An event as served. A level-3 server sends none of fold v6's fields (run-epic.md §1.1):
+ * they read null, as a level-4 server sends them for an event that has none. */
 export function eventFromWire(e: RunEventWire): RunEvent {
   const { to, ...rest } = e;
-  return { ...rest, at: parseInstant(e.at), ...(to != null ? { to: parseInstant(to) } : {}) };
+  const old: Partial<RunEventWire> = e;
+  return {
+    ...rest,
+    lap_type: old.lap_type ?? null,
+    label: old.label ?? null,
+    kind: old.kind ?? null,
+    excluded: old.excluded ?? null,
+    gap: old.gap ?? null,
+    auto: old.auto ?? null,
+    at: parseInstant(e.at),
+    ...(to != null ? { to: parseInstant(to) } : {}),
+  };
 }
 
 const segmentToWire = (s: Segment): SegmentWire => ({
@@ -1025,6 +1038,10 @@ export function stateToWire(state: RunState): RunStateWire {
  * fold (the server decides `finishing`, §3.5).
  */
 export function stateFromWire(state: RunStateWire): RunState {
+  // A level-3 server's state has none of fold v6's fields (run-epic.md §1.1): no marks, no
+  // last activity, and an open segment without its flag and opener.
+  const old: Partial<RunStateWire> = state;
+  const openOld: Partial<NonNullable<RunStateWire['open']>> = state.open ?? {};
   return {
     ...state,
     status: state.status === 'finishing' ? 'stopped' : state.status,
@@ -1033,14 +1050,20 @@ export function stateFromWire(state: RunStateWire): RunState {
     open:
       state.open === null
         ? null
-        : { ...state.open, started_at: parseInstant(state.open.started_at) },
+        : {
+            ...state.open,
+            started_at: parseInstant(state.open.started_at),
+            excluded: openOld.excluded ?? false,
+            event_id: openOld.event_id ?? null,
+            opened_by: openOld.opened_by ?? null,
+          },
     paused_since: state.paused_since === null ? null : parseInstant(state.paused_since),
     segments: state.segments.map(segmentFromWire),
     skipped: [...state.skipped],
     pauses: state.pauses.map(pauseFromWire),
     effects: { ...state.effects },
-    marks: state.marks.map(markFromWire),
-    last_activity_at: state.last_activity_at === null ? null : parseInstant(state.last_activity_at),
+    marks: (old.marks ?? []).map(markFromWire),
+    last_activity_at: old.last_activity_at == null ? null : parseInstant(old.last_activity_at),
   };
 }
 

@@ -1141,7 +1141,7 @@ export function timerIssues(draft: TimerDraftFields, limits: Limits = FALLBACK_L
 export function timerFromDraft(
   draft: TimerDraftFields,
   limits: Limits = FALLBACK_LIMITS,
-): { ok: true; timer: TimerOutput | null } | { ok: false; issues: Issue[] } {
+): { ok: true; timer: SentTimer | null } | { ok: false; issues: Issue[] } {
   if (!draft.timed) return { ok: true, timer: null };
   const issues = timerIssues(draft, limits);
   if (issues.length > 0) return { ok: false, issues };
@@ -1370,11 +1370,18 @@ export function makeTopicDraftSchema(limits: Limits = FALLBACK_LIMITS) {
     );
 }
 
+/** The timer a draft sends: the normalised timer, its level-4 fields present only when set. */
+export type SentTimer = Omit<TimerOutput, 'laps' | 'auto_end_ms' | 'run_noun'> & {
+  laps: (Omit<TimerOutput['laps'][number], 'target_ms'> & { target_ms?: number })[];
+  auto_end_ms?: number;
+  run_noun?: string;
+};
+
 /** A valid timer draft ({@link timerIssues} passed) as the API's normalised timer. */
 function draftTimer(
   d: Pick<TimerDraftFields, 'steps' | 'laps' | 'variables' | 'auto_end_ms' | 'run_noun'>,
   limits: Limits,
-): TimerOutput {
+): SentTimer {
   const vars = usableVariables(d.variables, limits);
   const alerts = (list: readonly DraftAlert[]) =>
     list.map((a) => {
@@ -1396,11 +1403,13 @@ function draftTimer(
       key: builderStrip(l.key),
       label: builderStrip(l.label),
       alerts: alerts(l.alerts),
-      target_ms: l.target_ms ?? null,
+      // The level-4 fields (run-epic.md §1.6, §1.7) are sent only when set: a server still at
+      // level 3 refuses a key it doesn't know, and an unset one reads null either way.
+      ...(l.target_ms != null ? { target_ms: l.target_ms } : {}),
     })),
     variables: [...vars].map(([name, ms]) => ({ name, ms })),
-    auto_end_ms: d.auto_end_ms ?? null,
-    run_noun: d.run_noun ?? null,
+    ...(d.auto_end_ms != null ? { auto_end_ms: d.auto_end_ms } : {}),
+    ...(d.run_noun != null ? { run_noun: d.run_noun } : {}),
   };
 }
 

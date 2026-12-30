@@ -233,8 +233,9 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
         @RequiredKey public var meanMs: Int?
         /// run-epic.md §1.7: the current version's target, and the non-excluded runs in range
         /// whose sum reached the target of their own version.
-        @RequiredKey public var targetMs: Int?
-        public var runsMet: Int
+        /// Absent from a level-3 server (§1.9): no target, none met.
+        public var targetMs: Int?
+        @AddedKey public var runsMet: Int
 
         enum CodingKeys: String, CodingKey {
             case key, label, laps
@@ -283,9 +284,15 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
         public var lapTypes: [String: Int]
         /// run-epic.md §1.4, §1.6: the entry is bad data; its active time less its excluded
         /// segments'; its cycles.
-        public var excluded: Bool
-        public var countedMs: Int
-        public var cycles: Int
+        /// Absent from a level-3 server (§1.9): not excluded, no cycles, and `countedMs` nil,
+        /// which reads as `activeMs` (`counted`).
+        @AddedKey public var excluded: Bool
+        public var countedMs: Int?
+        @AddedKey public var cycles: Int
+
+        /// The time that counts in trends: `countedMs`, or all of `activeMs` when the server
+        /// sent none.
+        public var counted: Int { countedMs ?? activeMs }
 
         enum CodingKeys: String, CodingKey {
             case complete, steps, excluded, cycles
@@ -307,8 +314,8 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
     public var laps: Laps
     public var paused: Paused
     public var series: [Point]
-    /// How many of `runs` are bad data (run-epic.md §1.4).
-    public var excludedRuns: Int
+    /// How many of `runs` are bad data (run-epic.md §1.4); 0 from a level-3 server.
+    @AddedKey public var excludedRuns: Int
 
     enum CodingKeys: String, CodingKey {
         case runs, total, steps, laps, paused, series

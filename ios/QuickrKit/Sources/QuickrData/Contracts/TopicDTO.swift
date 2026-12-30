@@ -26,9 +26,10 @@ public struct TopicTimerDTO: Codable, Sendable, Hashable, DomainConvertible {
     public var steps: [StepDTO]
     public var laps: [LapTypeDTO]
     public var variables: [VariableDTO]
-    /// run-epic.md §1.6: the automatic end's limit and the run's noun; null when unset.
-    @RequiredKey public var autoEndMs: Int?
-    @RequiredKey public var runNoun: String?
+    /// run-epic.md §1.6: the automatic end's limit and the run's noun; null when unset. Plain
+    /// optionals: a level-3 server sends neither key (§1.9), and neither is written when unset.
+    public var autoEndMs: Int?
+    public var runNoun: String?
 
     enum CodingKeys: String, CodingKey {
         case steps, laps, variables
@@ -46,8 +47,9 @@ public struct TopicTimerDTO: Codable, Sendable, Hashable, DomainConvertible {
         public var key: String
         public var label: String
         public var alerts: [AlertDTO]
-        /// run-epic.md §1.7: the type's target per run; null when unset.
-        @RequiredKey public var targetMs: Int?
+        /// run-epic.md §1.7: the type's target per run; null when unset. A plain optional, as
+        /// the timer's own level-4 fields are.
+        public var targetMs: Int?
 
         enum CodingKeys: String, CodingKey {
             case key, label, alerts

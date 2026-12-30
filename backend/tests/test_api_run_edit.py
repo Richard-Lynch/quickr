@@ -194,6 +194,22 @@ INVALID: list[tuple[str, dict[str, Any], int, str, list[str | int]]] = [
         "invalid_request",
         ["timing", "segments", 0, "step"],
     ),
+    # run-epic.md §1.2: a lap type is a lap's, and a key of the run version's lap types (it has none).
+    (
+        "lap type on a step",
+        edit(0, [("shower", 50)])
+        | {"segments": [{"kind": "step", "step": "shower", "ended_at": at(50), "lap_type": "run"}]},
+        422,
+        "invalid_request",
+        ["timing", "segments", 0, "lap_type"],
+    ),
+    (
+        "lap type the version doesn't have",
+        edit(0, [("shower", 50)]) | {"segments": [{"kind": "lap", "ended_at": at(50), "lap_type": "run"}]},
+        422,
+        "invalid_request",
+        ["timing", "segments", 0, "lap_type"],
+    ),
     # T3: pauses sorted, disjoint, within [started_at, ended_at].
     (
         "pause before the start",

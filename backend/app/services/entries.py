@@ -312,8 +312,10 @@ def edited_timing(
 ) -> run_fold.Timing:
     """The entry's ``Timing`` rebuilt from an edit (timers.md §3.8), or 422 at the first field
     that breaks a rule: step keys of the run's version, each at most once (T4); segments of
-    non-negative length (T2); sorted, disjoint pauses within the run (T3); at most 7 days."""
+    non-negative length (T2); sorted, disjoint pauses within the run (T3); at most 7 days. A
+    ``lap_type`` is a lap's only, and a key of the version's lap types (run-epic.md §1.2)."""
     by_key = {step.key: step for step in timer.steps}
+    lap_keys = {lap.key for lap in timer.laps}
     seen: set[str] = set()
 
     def bad(loc: list[str | int], message: str) -> InvalidRequest:
@@ -336,6 +338,10 @@ def edited_timing(
             raise bad(["segments", i, "step"], "a step segment names its step, a lap names none")
         if seg.step is not None:
             claim(seg.step, ["segments", i, "step"])
+        if seg.lap_type is not None and seg.kind == "step":
+            raise bad(["segments", i, "lap_type"], "a step segment has no lap type")
+        if seg.lap_type is not None and seg.lap_type not in lap_keys:
+            raise bad(["segments", i, "lap_type"], f"'{seg.lap_type}' is not a lap type of the run's version")
         ended_at = run_fold.to_ms(seg.ended_at)
         if ended_at < previous:
             raise bad(["segments", i, "ended_at"], "before the segment's start")

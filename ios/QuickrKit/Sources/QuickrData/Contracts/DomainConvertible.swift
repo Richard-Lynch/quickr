@@ -128,3 +128,47 @@ public struct RequiredKey<Value: Codable & Sendable & Hashable>: Codable, Sendab
         if let wrappedValue { try container.encode(wrappedValue) } else { try container.encodeNil() }
     }
 }
+
+/// The value a response field added at a later API level reads as when an older server leaves it
+/// out (docs/specs/run-epic.md §1.9: the app ships before the server).
+public protocol WireDefault {
+    static var wireDefault: Self { get }
+}
+
+extension Bool: WireDefault {
+    public static var wireDefault: Bool { false }
+}
+
+extension Int: WireDefault {
+    public static var wireDefault: Int { 0 }
+}
+
+/// A response field **added at a later API level** (run-epic.md §1.1): required in today's
+/// `openapi.json`, but an older server's response has no such key, and that must still decode.
+/// Missing reads as the type's `wireDefault`; present, it decodes as usual (a wrong type still
+/// fails). Encoding always writes it. For an added nullable field use a plain optional.
+@propertyWrapper
+public struct AddedKey<Value: Codable & Sendable & Hashable & WireDefault>: Codable, Sendable, Hashable {
+    public var wrappedValue: Value
+
+    public init(wrappedValue: Value) {
+        self.wrappedValue = wrappedValue
+    }
+
+    public init(from decoder: any Decoder) throws {
+        wrappedValue = try decoder.singleValueContainer().decode(Value.self)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// Synthesised `Decodable` conformances call this for an `@AddedKey` property: a missing key is
+    /// the default, not an error.
+    public func decode<T>(_ type: AddedKey<T>.Type, forKey key: Key) throws -> AddedKey<T> {
+        contains(key) ? try AddedKey(wrappedValue: decode(T.self, forKey: key)) : AddedKey(wrappedValue: .wireDefault)
+    }
+}
