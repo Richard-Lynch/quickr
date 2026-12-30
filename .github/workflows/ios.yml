@@ -89,13 +89,13 @@ jobs:
       needs.changes.outputs.scripts == 'true' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: xcode-27
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Script tests (watchdog, simulator cap)
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: make ios-script-test
 
   package:
@@ -143,7 +143,9 @@ jobs:
       needs.changes.outputs.ios == 'true' &&
       (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: xcode-27
-    timeout-minutes: 35
+    # The main step's budget, 5 min for the upload, and room for the runner to clean up after a
+    # hang: a job ended by this limit is cancelled and keeps no log.
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,13 +170,18 @@ jobs:
       # The watchdog's two limits come from the longest healthy silences seen: 270 s before the
       # tests start (so 8 min there) and about 210 s once they run (so 5 min there; a hung test
       # is killed on that one). A cold package fetch runs first with 40 min of its own (test.sh).
+      # A test run killed for silence leaves its evidence (hang-evidence.sh) and is retried once,
+      # tests only, on the same build; a second hang fails the step
+      # (https://github.com/Richard-Lynch/quickr/issues/254).
       - name: Build + Unit plan (no signing)
         # Green runs take 18 to 21 min on xcode-27 (Dec 2026), and one overran 15 min by 75 ms after
-        # "Test Succeeded" (#230). The watchdog catches hangs sooner; this is only the budget.
-        timeout-minutes: 22
+        # "Test Succeeded" (#230). The watchdog catches hangs sooner; this is only the budget: a
+        # first attempt that hangs is over by about 20 min, and the retry is a boot and the tests.
+        timeout-minutes: 40
         env:
           IOS_WATCHDOG_SILENCE_MIN: 8
           IOS_WATCHDOG_TEST_SILENCE_MIN: 5
+          IOS_TEST_HANG_RETRIES: 1
           # Boot the simulator while the build runs (test.sh).
           IOS_SIM_PREBOOT: 1
         run: make ios-check-ci
@@ -188,6 +195,15 @@ jobs:
           name: ios-xcresult
           path: ios/build/results
           retention-days: 7
+      # A hang that the retry got past: the run is green, and what the hang looked like is kept.
+      - name: Upload hang evidence
+        if: success() && hashFiles('ios/build/results/*/hang-evidence-*/collect.log') != ''
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-hang-evidence
+          path: ios/build/results/*/hang-evidence-*
+          retention-days: 14
 
   ios:
     name: ios gate

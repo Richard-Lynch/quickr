@@ -24,6 +24,13 @@
 # limit that is not a whole number is refused before the command starts (exit 2).
 # Interrupted: 130 (INT) or 143 (TERM), after passing that signal on.
 #
+# Before a kill for silence, IOS_WATCHDOG_ON_HANG (a command line, run by bash) gets up to
+# IOS_WATCHDOG_ON_HANG_SECS seconds (default 240) while the hung processes are still there to
+# be sampled; it sees IOS_WATCHDOG_PHASE (test or build), IOS_WATCHDOG_LOG (the output so far,
+# a file) and IOS_WATCHDOG_PID. Its own output goes to stderr and its status is ignored.
+# IOS_WATCHDOG_KILL_FILE, when set, is written on a kill with why: `test-silence`, `silence`
+# or `final`. The caller reads it to tell a hung test from a hung build (test.sh retries one).
+#
 # Every IOS_WATCHDOG_HEARTBEAT_SECS (default 60; 0 = off) it prints a liveness line to stderr,
 # "ios: still running xcodebuild: 120s, 3.4 MB of output, last output 2s ago", whatever the
 # output: xcbeautify --quiet hides nearly all of a healthy run, so a CI log would otherwise
@@ -118,6 +125,20 @@ finish() {
   exit "$1"
 }
 
+# Records why the command is being killed ($1), then, for a silence kill, lets the caller's
+# hook look at the hung processes before they go.
+killing() {
+  [[ -n "${IOS_WATCHDOG_KILL_FILE:-}" ]] && echo "$1" >"$IOS_WATCHDOG_KILL_FILE"
+  [[ "$1" != final && -n "${IOS_WATCHDOG_ON_HANG:-}" ]] || return 0
+  local phase=build
+  [[ "$1" == test-silence ]] && phase="test"
+  pump || true
+  echo "ios: watchdog: running the hang hook before the kill (at most ${IOS_WATCHDOG_ON_HANG_SECS:-240}s)" >&2
+  IOS_WATCHDOG_PHASE="$phase" IOS_WATCHDOG_LOG="$log" IOS_WATCHDOG_PID="$pid" \
+    perl "$(dirname "$0")/limit.pl" "${IOS_WATCHDOG_ON_HANG_SECS:-240}" bash -c "$IOS_WATCHDOG_ON_HANG" </dev/null >&2 \
+    || echo "ios: watchdog: the hang hook ended with status $? (ignored)" >&2
+}
+
 # A background job ignores SIGINT, so a Ctrl-C (or a CI cancel's TERM) is passed on.
 trap 'stop_group INT; finish 130' INT
 trap 'stop_group TERM; finish 143' TERM
@@ -136,15 +157,18 @@ while kill -0 "$pid" 2>/dev/null; do
   # The final line's deadline holds even while output continues.
   if [[ -n "$final" ]] && (( SECONDS - final_at >= grace )); then
     echo "ios: watchdog killed $name: still running ${grace}s after its final line (** … $final **)" >&2
+    killing final
     [[ "$final" == SUCCEEDED ]] && finish 0 || finish 65
   fi
   if (( testing )); then
     if (( SECONDS - last >= test_silence )); then
       echo "ios: watchdog killed $name: no output for ${test_silence}s with the tests running (IOS_WATCHDOG_TEST_SILENCE_MIN)" >&2
+      killing test-silence
       finish 124
     fi
   elif (( SECONDS - last >= silence )); then
     echo "ios: watchdog killed $name: no output for ${silence}s (IOS_WATCHDOG_SILENCE_MIN)" >&2
+    killing silence
     finish 124
   fi
 done

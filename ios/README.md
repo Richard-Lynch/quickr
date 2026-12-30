@@ -595,7 +595,13 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
 - `build + Unit plan`: `make ios-check-ci`: xcodegen, then the build and the
   Unit plan on the deployment floor, using the configured model. A cold
   package fetch runs first, in a call of its own, and the simulator boots in
-  the background while the build runs (`IOS_SIM_PREBOOT=1`).
+  the background while the build runs (`IOS_SIM_PREBOOT=1`). When the watchdog
+  kills a test run for silence, `scripts/hang-evidence.sh` first writes what the
+  hang looks like next to the result bundle (`hang-evidence-<attempt>/`: the tests
+  that started and never finished, stack samples of xcodebuild and the test host,
+  the simulator's log, the Mac's load), and the tests are retried once on the same
+  build (`IOS_TEST_HANG_RETRIES=1`); the job summary says so, and the evidence is
+  uploaded either way. A second hang fails the job.
   The xcresult is uploaded when it fails.
 
 All three are skipped on a draft PR; the two slow jobs also on a PR without

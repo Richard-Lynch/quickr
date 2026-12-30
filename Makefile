@@ -256,6 +256,7 @@ ios-script-test: ## iOS: tests for the shell tooling (xcodebuild watchdog, simul
 	@python3 $(IOS_SCRIPTS)/runtime.py check
 	@python3 -B $(IOS_SCRIPTS)/tests/runtime_test.py
 	@$(IOS_SCRIPTS)/tests/watchdog-test.sh
+	@$(IOS_SCRIPTS)/tests/test-hang-test.sh
 	@$(IOS_SCRIPTS)/tests/sim-cap-test.sh
 	@$(IOS_SCRIPTS)/tests/run-limited-test.sh
 	@$(IOS_SCRIPTS)/tests/prune-test.sh

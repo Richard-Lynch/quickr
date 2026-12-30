@@ -12,6 +12,7 @@ here="$(dirname "$0")"
 python3 "$here/runtime.py" check
 python3 -B "$here/tests/runtime_test.py"
 "$here/tests/watchdog-test.sh"
+"$here/tests/test-hang-test.sh"
 "$here/tests/sim-cap-test.sh"
 "$here/tests/run-limited-test.sh"
 "$here/tests/prune-test.sh"

@@ -40,8 +40,50 @@ xcb_fetch_packages
 [[ "${IOS_SIM_PREBOOT:-0}" == 1 ]] && sim_preboot "$udid"
 # A hung test fails after IOS_TEST_ALLOWANCE seconds (default 300; a test may raise its own
 # executionTimeAllowance up to IOS_TEST_MAX_ALLOWANCE, default 600) instead of stalling the run.
-xcb -destination "id=$udid" -testPlan "$plan" -resultBundlePath "$result" \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance "${IOS_TEST_ALLOWANCE:-300}" \
-  -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" test || status=$?
+#
+# When the watchdog has to kill a run for silence, hang-evidence.sh first collects what the
+# hang looks like into <result's directory>/hang-evidence-<attempt> (IOS_HANG_EVIDENCE picks
+# another collector; empty = none).
+# run_plan <attempt> <result bundle> <xcodebuild action> [extra args...]
+run_plan() {
+  local attempt="$1" bundle="$2" action="$3"; shift 3
+  local evidence="${IOS_HANG_EVIDENCE-$(dirname "$0")/hang-evidence.sh}" hook=""
+  [[ -n "$evidence" ]] && hook="$(printf '%q %q %q' "$evidence" "$udid" "$(dirname "$result")/hang-evidence-$attempt")"
+  rm -f "$kill_file"
+  IOS_WATCHDOG_KILL_FILE="$kill_file" IOS_WATCHDOG_ON_HANG="$hook" IOS_WATCHDOG_ON_HANG_SECS="${IOS_WATCHDOG_ON_HANG_SECS:-300}" \
+    xcb -destination "id=$udid" -testPlan "$plan" -resultBundlePath "$bundle" \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance "${IOS_TEST_ALLOWANCE:-300}" \
+    -maximum-test-execution-time-allowance "${IOS_TEST_MAX_ALLOWANCE:-600}" "$@" "$action"
+}
+# Under CI the simulator is this run's alone, and a hung test host keeps running in it after
+# xcodebuild is gone (it is not in xcodebuild's process group), holding the runner's CPU: shut
+# the device down, bounded. Elsewhere sim_release decides.
+ci_sim_down() {
+  [[ -n "${CI:-}" ]] || return 0
+  echo "ios: shutting down simulator $udid after the hang" >&2
+  perl -e 'alarm shift; exec @ARGV' "${IOS_SIM_SHUTDOWN_TIMEOUT:-120}" xcrun simctl shutdown "$udid" >&2 \
+    || warn "simulator $udid did not shut down; what the hung run left in it may still be running"
+}
+kill_file="$(dirname "$result")/watchdog-kill"
+status=0
+run_plan 1 "$result" test "$@" || status=$?
 sim_preboot_stop
-exit "${status:-0}"
+# A run killed for silence with its tests running is retried, IOS_TEST_HANG_RETRIES times (default
+# 0; CI sets 1): the tests only, on the build that is there, into a result bundle of its own. A
+# hang that is a flake then costs minutes instead of the run. Any other failure is final.
+tries=0
+while (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silence ]]; do
+  ci_sim_down
+  (( tries < ${IOS_TEST_HANG_RETRIES:-0} )) || break
+  tries=$((tries + 1))
+  note="the $plan plan hung with its tests running and was killed by the watchdog; retry $tries of ${IOS_TEST_HANG_RETRIES} (tests only, same build). Evidence: $(dirname "$result")/hang-evidence-$tries"
+  echo "ios: $note" >&2
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::warning title=iOS tests hung::$note"
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && printf '### iOS tests hung and were retried\n\n%s\n\n' "$note" >>"$GITHUB_STEP_SUMMARY"
+  status=0
+  run_plan $((tries + 1)) "${result%.xcresult}-retry$tries.xcresult" test-without-building "$@" || status=$?
+  if (( status == 0 )) && [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf 'The retry passed.\n\n' >>"$GITHUB_STEP_SUMMARY"
+  fi
+done
+exit "$status"

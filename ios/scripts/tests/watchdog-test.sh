@@ -196,6 +196,33 @@ out="$(IOS_WATCHDOG_TEST_SILENCE_MIN=five "$wd" bash -c 'echo ran' 2>&1)"
 check "a limit that is not a number is refused, naming it" 2 $? "IOS_WATCHDOG_TEST_SILENCE_MIN must be a whole number, not 'five'"
 [[ "$out" != *ran* ]] || fail "the command ran despite a bad limit"
 
+# The hang hook (IOS_WATCHDOG_ON_HANG) runs before a silence kill, while the command is still
+# there, and is told the phase and where the output so far is; IOS_WATCHDOG_KILL_FILE gets why.
+rm -f "$tmp/hook" "$tmp/why"
+out="$(IOS_WATCHDOG_SILENCE_SECS=60 IOS_WATCHDOG_TEST_SILENCE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" \
+  IOS_WATCHDOG_ON_HANG="kill -0 \$IOS_WATCHDOG_PID && echo \"\$IOS_WATCHDOG_PHASE alive \$(grep -c started \"\$IOS_WATCHDOG_LOG\")\" >$tmp/hook; echo hook-ran" \
+  "$wd" bash -c 'echo "◇ Test run started."; sleep 60' 2>&1)"
+check "the hang hook runs before a test-phase kill" 124 $? "hook-ran"
+[[ "$(cat "$tmp/hook" 2>/dev/null)" == "test alive 1" ]] || fail "the hook did not see the live command and its output: $(cat "$tmp/hook" 2>&1)"
+[[ "$(cat "$tmp/why" 2>/dev/null)" == test-silence ]] || fail "the kill file does not say test-silence: $(cat "$tmp/why" 2>&1)"
+out="$(IOS_WATCHDOG_SILENCE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" IOS_WATCHDOG_ON_HANG='echo "phase=$IOS_WATCHDOG_PHASE"' \
+  "$wd" bash -c 'echo Compiling; sleep 60' 2>&1)"
+check "a hang before the tests: the hook is told build" 124 $? "phase=build"
+[[ "$(cat "$tmp/why")" == silence ]] || fail "the kill file does not say silence: $(cat "$tmp/why")"
+start=$SECONDS
+out="$(IOS_WATCHDOG_SILENCE_SECS=2 IOS_WATCHDOG_ON_HANG_SECS=2 IOS_LIMIT_GRACE_SECS=1 IOS_WATCHDOG_ON_HANG='sleep 60' \
+  "$wd" bash -c 'echo Compiling; sleep 60' 2>&1)"
+check "a hook that hangs itself is stopped and the kill goes ahead" 124 $? "the hang hook ended with status 124 (ignored)"
+(( SECONDS - start < 25 )) || fail "a hung hook held the kill for $((SECONDS - start))s"
+rm -f "$tmp/why"
+out="$(IOS_WATCHDOG_GRACE_SECS=2 IOS_WATCHDOG_KILL_FILE="$tmp/why" IOS_WATCHDOG_ON_HANG='echo hook-ran' \
+  "$wd" bash -c 'echo "** TEST SUCCEEDED **"; sleep 30' 2>&1)"
+check "a kill after the final line runs no hook" 0 $?
+[[ "$out" != *hook-ran* && "$(cat "$tmp/why")" == final ]] || fail "final-line kill: hook ran or kill file wrong: $out / $(cat "$tmp/why" 2>&1)"
+out="$(IOS_WATCHDOG_KILL_FILE="$tmp/none" IOS_WATCHDOG_ON_HANG='echo hook-ran' "$wd" bash -c 'echo fine' 2>&1)"
+check "no kill: no hook and no kill file" 0 $?
+[[ "$out" != *hook-ran* && ! -e "$tmp/none" ]] || fail "a clean run ran the hook or wrote the kill file: $out"
+
 # xcb (common.sh) raises the build limit to 40 min when the package checkouts are missing. That
 # must not reach the test limit: the fake xcodebuild starts its tests and hangs, and has to be
 # killed within seconds although the checkouts are missing.
