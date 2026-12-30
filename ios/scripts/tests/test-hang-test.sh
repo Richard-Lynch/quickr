@@ -37,6 +37,14 @@ case "\$action:\${FAKE_TEST:-hang}" in
     echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; hang ;;
   test:late-fail) (sleep 4; echo "Test Case '-[LegacyTests testLate]' failed (0.3 seconds).") & hang ;;
   test:limits | test:limits-twice | test-without-building:limits-twice) limits; echo "** TEST FAILED **"; exit 65 ;;
+  test:crash-then-hang) echo "◇ Test run started."; echo "◇ Test boom() started."
+    echo "Restarting after unexpected exit, crash, or test timeout; summary will include totals from previous launches."; hang ;;
+  test:program-crash-then-hang) echo "QuickR (4242) encountered an error (Crash: QuickR at boom())"; hang ;;
+  test:limits-and-crash) limits; echo "Test crashed with signal trap."; echo "** TEST FAILED **"; exit 65 ;;
+  test:quoted-limit) echo "◇ Test run started."; echo '◇ Test "Time limit was exceeded: 300.000 seconds" started.'
+    echo '✘ Test "Time limit was exceeded: 300.000 seconds" recorded an issue at A.swift:3:5: Expectation failed: (message → "Time limit was exceeded: 300.000 seconds") == "x"'
+    echo '✘ Test "Time limit was exceeded: 300.000 seconds" recorded an issue at A.swift:4:5: Expectation failed: Time limit was exceeded: 300.000 seconds'
+    echo "** TEST FAILED **"; exit 65 ;;
   test:limits-and-fail) limits; echo "✘ Test broken() recorded an issue at A.swift:3:5: Expectation failed"
     echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; echo "** TEST FAILED **"; exit 65 ;;
   *) echo "◇ Test run started."; echo "** TEST SUCCEEDED **" ;;
@@ -139,6 +147,22 @@ run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-and-f
 check "a time limit and a real failure: not retried" 65 "$status"
 (( $(wc -l <"$tmp/calls") == 1 )) || fail "a real failure beside time limits was retried: $(cat "$tmp/calls")"
 grep -q "retried" "$tmp/summary" && fail "the summary mentions a retry: $(cat "$tmp/summary")"
+# Only Swift Testing's own time-limit issue counts: the phrase in a name or a message does not.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=quoted-limit
+check "an expectation that quotes the time-limit text: not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a failure quoting the time-limit text was retried: $(cat "$tmp/calls")"
+grep -q "retried" "$tmp/summary" && fail "the summary mentions a retry: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-and-crash
+check "time limits and a crash: not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a crash beside time limits was retried: $(cat "$tmp/calls")"
+# A dead test process, then a hang: a passing retry must not hide it.
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=crash-then-hang
+check "the test host restarted, then a hang: not retried, the run fails" 65 "$status" "test process: Restarting after unexpected exit"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a hang after a restarted test host was retried: $(cat "$tmp/calls")"
+grep -q "The retry passed" "$tmp/summary" && fail "the summary claims a retry passed: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=program-crash-then-hang
+check "a crash, then a hang: not retried, the run fails" 65 "$status" "test process: QuickR (4242) encountered an error (Crash"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a hang after a crash was retried: $(cat "$tmp/calls")"
 run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-twice
 check "time limits twice: the run fails" 65 "$status"
 (( $(wc -l <"$tmp/calls") == 2 )) || fail "time limits twice made $(wc -l <"$tmp/calls") calls, not 2"

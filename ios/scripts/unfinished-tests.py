@@ -62,12 +62,45 @@ def unfinished(lines):
 
 
 SWIFT_TESTING_ISSUE = re.compile(r"(Test|Suite) (.+?) recorded an issue\b")
+# A test process that died, in any of xcodebuild's wordings. Lines that report a test's own
+# event are not read for it: a test may be named "…ThenCrashRemovesTheCreate…".
+CRASH = re.compile(
+    r"crash|unexpected(?:ly)? exit|exited (?:with|before)|fatal error|terminated"
+    r"|signal (?:kill|abrt|segv|trap|ill|bus)|lost connection to the test",
+    re.I,
+)
+# Printed when xcodebuild starts the test host again. It is all three at once, so on its own
+# it proves no crash: the host is also restarted after a time limit.
+RESTART = "Restarting after unexpected exit, crash, or test timeout"
+# Swift Testing's own issue for a time limit, whole: the location, then exactly this text to
+# the end of the line. An expectation's issue says "Expectation failed" there first, and a
+# display name comes before "recorded an issue", so neither can match by quoting the phrase.
+TIME_LIMIT_ISSUE = re.compile(
+    r"(Test) (.+) recorded an issue at [^\s:]+:\d+:\d+: Time limit was exceeded: \d+(?:\.\d+)? seconds\s*$"
+)
+
+
+def crash(line):
+    """The line, when it reports a dead test process and is no test's own event line."""
+    if (
+        SWIFT_TESTING.search(line)
+        or XCTEST.search(line)
+        or SWIFT_TESTING_ISSUE.search(line)
+    ):
+        return None
+    return line.strip() if CRASH.search(line) else None
 
 
 def failed(lines):
-    """Returns the tests and suites that reported a failure, in the order they did."""
+    """Returns what reported a failure, in order: tests, suites, and a dead test process.
+
+    A restarted test host counts: whatever ended it, the run is not one a retry may turn green.
+    """
     names = []
     for line in lines:
+        if crash(line):
+            names.append("test process: " + crash(line)[:200])
+            continue
         match = XCTEST.search(line)
         if match:
             if match.group(2) == "failed":
@@ -85,24 +118,20 @@ def failed(lines):
     return list(dict.fromkeys(names))
 
 
-TIME_LIMIT = "Time limit was exceeded"
-# A test process that died. Not "Restarting after unexpected exit, crash, or test timeout": the
-# test host is also restarted after a time limit.
-CRASH = re.compile(r"Test crashed|crashed with signal|Program crashed")
-
-
 def only_time_limits(lines):
     """Returns the tests that ran out of time, or [] when any other failure was reported.
 
-    A Swift Testing test that runs out of time records one issue naming the limit; its suite
-    and the run then report a failure of their own, which says nothing more. Everything else
-    counts as another failure: an issue of any other kind, a failed XCTest case, a test or
-    suite reported failed with no issue recorded, a crash.
+    Only what is positively a time limit counts as one: Swift Testing's issue for it, whole
+    (TIME_LIMIT_ISSUE). Its suite and the run then report a failure of their own, and the test
+    host is restarted (RESTART), which say nothing more. Everything else is another failure:
+    an issue of any other wording, a failed XCTest case, a test reported failed with no
+    time-limit issue, a suite or run reported failed with none at all, a dead test process.
     """
     limited, other, failed_lines = [], [], []
     for line in lines:
-        if CRASH.search(line):
-            other.append(line.strip())
+        if crash(line):
+            if RESTART not in line:
+                other.append(crash(line))
             continue
         match = XCTEST.search(line)
         if match:
@@ -111,10 +140,13 @@ def only_time_limits(lines):
             continue
         if line.lstrip().startswith("Test Suite"):
             continue
+        match = TIME_LIMIT_ISSUE.search(line)
+        if match:
+            limited.append("Test " + match.group(2))
+            continue
         match = SWIFT_TESTING_ISSUE.search(line)
         if match:
-            name = match.group(1) + " " + match.group(2)
-            (limited if TIME_LIMIT in line else other).append(name)
+            other.append(match.group(1) + " " + match.group(2))
             continue
         match = SWIFT_TESTING.search(line)
         if match and what_of(match) == "failed":
