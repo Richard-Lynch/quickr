@@ -148,6 +148,7 @@ class Step:
 class LapType:
     key: str
     label: str
+    target_ms: int | None = None  # run-epic.md §1.7: not a fold input; the timing stats read it
 
 
 @dataclass(frozen=True, slots=True)
@@ -1004,9 +1005,11 @@ class _Retime:
         if mark is None:  # a stale or void tap, a resume that ended nothing, a gap's edge
             return Effect("void", "no_target")
         lo, hi = self.window(mark)
-        # Nothing happens later than 7 days after the start event, moved or tapped (§5 `too_long`,
-        # run-epic.md §1.6): the automatic stop, like any stop, must fit after every boundary.
-        if not lo < to < hi or to > m.at or to > self.original_start + MAX_RUN_MS:
+        # A boundary is moved to strictly before 7 days after the start event (§5 `too_long`,
+        # run-epic.md §1.6). Exactly 7 days is refused too: the latest stop, the automatic one
+        # included, is at that instant, and a move's window is strict, so a boundary moved there
+        # would go `out_of_range` on the fold after the stop.
+        if not lo < to < hi or to > m.at or to >= self.original_start + MAX_RUN_MS:
             return Effect("void", "out_of_range")
         kind, k = mark
         if kind == "b":

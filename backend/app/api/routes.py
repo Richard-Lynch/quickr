@@ -122,6 +122,9 @@ def entry_filters(
     version: Annotated[int | None, Query(ge=1)] = None,
     source: Annotated[str | None, Query(max_length=100)] = None,
     channel: Channel | None = None,
+    excluded: Annotated[
+        bool | None, Query(description="true: bad data only; false: none of it; absent: both.")
+    ] = None,
 ) -> EntryFilters:
     return EntryFilters(
         captured_from=captured_from,
@@ -129,6 +132,7 @@ def entry_filters(
         version=version,
         source=source,
         channel=channel,
+        excluded=excluded,
     )
 
 

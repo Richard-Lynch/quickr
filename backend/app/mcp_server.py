@@ -36,6 +36,7 @@ from app.schemas.api import (
     Meta,
     QuestionList,
     QuestionSeries,
+    ReopenGap,
     RunEventIn,
     RunEventResult,
     RunListStatus,
@@ -63,7 +64,7 @@ from app.schemas.feedback import (
     FeedbackUpdate,
     expand_include,
 )
-from app.schemas.questions import Timer
+from app.schemas.questions import QuestionKey, ShortLabel, Timer
 from app.services import entries as entry_svc
 from app.services import run_backdate
 from app.services import runs as run_svc
@@ -93,20 +94,38 @@ two or more cycle ("Run 1, Rest 1, Run 2"). An alert fires when a step's or lap'
 time reaches `at`, an expression over the variables (`t/2`, `t+30s`); the server fills
 `at_ms`. `publish_topic_version` requires `timer`: pass the current version's (from
 `list_topic_versions`) to keep it, or null for untimed.
+With two or more lap types a run has cycles: a cycle starts at each lap of the first type.
+A timer's `run_noun` renames "run" for the topic ("Bowl"), and a lap type's `target_ms` is
+the target for that type's counted time in one run. `auto_end_ms` ends a run left on one
+stage that long with no tap (never while paused): the server stores the stop, backdated,
+with `auto` true, and flags the stuck lap as bad data while that stop stands.
 
 Timing: `start_run`, then `run_action` for each tap (next, lap, skip, pause, resume, stop),
-acting on what is open now. A lap, next or pause may carry an earlier `at` ("I forgot to
+acting on what is open now. A lap may name its lap type (`lap_type`); without one the
+types rotate. A lap, next or pause may carry an earlier `at` ("I forgot to
 lap 30 s ago"), after the run's last boundary of that kind; a time that would change an
 existing tap is refused. A stop makes the entry, or leaves the run `finishing` when
 required questions are unanswered: `run_action` finish with the answers then makes it. A
-stopped run can be resumed with `run_action` reopen (the gap becomes a pause); `run_action`
-remove with the id of a pause or lap event deletes it (a lap merges into the previous
+stopped run can be resumed with `run_action` reopen (the gap becomes a pause; with `gap`
+"active", meant for a run that ended automatically, the open lap carries on from its own
+start and the gap is its time); `run_action`
+remove with the id of a pause, lap or mark event deletes it (a lap merges into the previous
 segment); discard after a reopen reverts it. `run_action` move with a lap, next, pause or
 resume event id and `to` retimes that boundary between its neighbours; labels don't change;
-a move into or across a stopped gap is void `out_of_range`. `list_runs` shows open and finishing runs;
+a move into or across a stopped gap is void `out_of_range`. A move may also target the
+run's start (the run id), its terminal stop or a mark; the run stays within 7 days.
+`run_action` mark adds a time marker at `at`, with an optional `label`.
+`list_runs` shows open and finishing runs;
 `get_run` any run. A stopped run's times can also be replaced with `edit_run_timing` on its
 entry (same id as the run), after which late taps are ignored. `update_entry` can't change
 a timed entry's captured_at. `record_entry` on a timed topic records an untimed entry.
+
+Bad data: `excluded` on `record_entry` and `update_entry` flags an entry, and `run_action`
+exclude flags one lap or step of a run (`target`: the lap or next event that opened it, or
+the run id for the first one; `excluded` true or false). Flagged entries and laps are still
+listed and counted (entries, runs, the run's own total), and are left out of every average,
+sum, summary and target. `list_entries` with `excluded` true or false lists only bad data,
+or none of it.
 
 A topic's `appearance` is a colour, one emoji and tags: set them with `color`, `icon`
 and `tags` on `create_topic`/`update_topic` (`clear_color`/`clear_icon` remove them,
@@ -158,13 +177,31 @@ mcp.add_middleware(DomainErrorMiddleware())
 TopicRef = Annotated[str, Field(description="Topic UUID or slug.")]
 
 
+def _hints(*, read_only: bool, destructive: bool, idempotent: bool) -> mt.ToolAnnotations:
+    """All four hints, on every tool. No tool reaches outside this server's own data
+    (feedback is read from what the server already ingested), so ``openWorldHint`` is false."""
+    return mt.ToolAnnotations(
+        read_only_hint=read_only,
+        destructive_hint=destructive,
+        idempotent_hint=idempotent,
+        open_world_hint=False,
+    )
+
+
+READS = _hints(read_only=True, destructive=False, idempotent=True)
+ADDS = _hints(read_only=False, destructive=False, idempotent=False)  # only ever adds
+SETS = _hints(read_only=False, destructive=False, idempotent=True)  # a reversible switch
+REPLACES = _hints(read_only=False, destructive=True, idempotent=True)  # overwrites or deletes
+REWRITES = _hints(read_only=False, destructive=True, idempotent=False)
+
+
 @asynccontextmanager
 async def _db() -> AsyncIterator[AsyncSession]:
     async with get_sessionmaker()() as session:
         yield session
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def list_topics(
     query: Annotated[str | None, Field(description="Search text.")] = None,
     status: StatusFilter = "active",
@@ -183,14 +220,14 @@ async def list_topics(
         )
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def list_due_topics() -> TopicPage:
     """Active topics whose schedule says an entry is due now, longest overdue first."""
     async with _db() as db:
         return await topic_svc.list_topics(db, sort="due", due_only=True, limit=200)
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def get_topic(ref: TopicRef) -> TopicDetail:
     """Get a topic including its current question config."""
     async with _db() as db:
@@ -198,7 +235,7 @@ async def get_topic(ref: TopicRef) -> TopicDetail:
         return await topic_svc.topic_detail(db, topic.id)
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDS)
 async def create_topic(
     name: Annotated[str, Field(min_length=1, max_length=200)],
     questions: QuestionList,
@@ -230,7 +267,7 @@ async def create_topic(
         return await topic_svc.create_topic(db, TopicCreate.model_validate(fields))
 
 
-@mcp.tool
+@mcp.tool(annotations=REPLACES)
 async def update_topic(
     ref: TopicRef,
     name: str | None = None,
@@ -262,14 +299,14 @@ async def update_topic(
         return await topic_svc.update_topic(db, ref, TopicUpdate.model_validate(fields))
 
 
-@mcp.tool
+@mcp.tool(annotations=SETS)
 async def set_topic_archived(ref: TopicRef, archived: bool) -> TopicDetail:
     """Archive (blocks new entries, hidden from default listings) or unarchive a topic."""
     async with _db() as db:
         return await topic_svc.set_archived(db, ref, archived=archived)
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def list_topic_versions(ref: TopicRef) -> list[TopicVersionOut]:
     """All versions of a topic's question config, newest first."""
     async with _db() as db:
@@ -283,7 +320,7 @@ class _Unset:
 _UNSET: Any = _Unset()
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def check_topic_version(
     ref: TopicRef,
     questions: QuestionList,
@@ -306,7 +343,7 @@ async def check_topic_version(
         )
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDS)
 async def publish_topic_version(
     ref: TopicRef,
     questions: QuestionList,
@@ -331,7 +368,7 @@ async def publish_topic_version(
         )
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDS)
 async def record_entry(
     ref: TopicRef,
     answers: AnswerMap,
@@ -343,46 +380,66 @@ async def record_entry(
         UUID | None,
         Field(description="Optional client id: re-sending the same id returns the existing entry."),
     ] = None,
+    excluded: Annotated[
+        bool | None, Field(description="Bad data: listed and counted, left out of every stat.")
+    ] = None,
 ) -> EntryOut:
     """Record one set of answers for a topic against its current version."""
     async with _db() as db:
         body = EntryCreate(
-            id=id, answers=answers, source=source, captured_at=captured_at, notes=notes, meta=meta or {}
+            id=id,
+            answers=answers,
+            source=source,
+            captured_at=captured_at,
+            notes=notes,
+            meta=meta or {},
+            excluded=excluded,
         )
         return await entry_svc.create_entry(db, ref, body, Channel.mcp)
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def list_entries(
     ref: TopicRef,
     captured_from: AwareDatetime | None = None,
     captured_to: AwareDatetime | None = None,
     source: str | None = None,
+    excluded: Annotated[
+        bool | None, Field(description="true: bad data only; false: none of it; default both.")
+    ] = None,
     limit: Annotated[int, Field(ge=1, le=500)] = 50,
     offset: Annotated[int, Field(ge=0)] = 0,
 ) -> EntryPage:
     """List entries for a topic, newest first."""
     async with _db() as db:
-        filters = EntryFilters(captured_from=captured_from, captured_to=captured_to, source=source)
+        filters = EntryFilters(
+            captured_from=captured_from, captured_to=captured_to, source=source, excluded=excluded
+        )
         return await entry_svc.list_entries(db, ref, filters, limit=limit, offset=offset)
 
 
-@mcp.tool
+@mcp.tool(annotations=REPLACES)
 async def update_entry(
     entry_id: UUID,
     answers: AnswerMap | None = None,
     captured_at: AwareDatetime | None = None,
     notes: str | None = None,
+    excluded: Annotated[
+        bool | None, Field(description="Flag (true) or unflag (false) the entry as bad data.")
+    ] = None,
 ) -> EntryOut:
     """Correct an entry. `answers` merges; a null value clears that answer. A timed entry's
-    captured_at is its run's end: change it with edit_run_timing."""
+    captured_at is its run's end: change it with edit_run_timing. `excluded` flags the entry
+    as bad data: still listed and counted, left out of every stat."""
     async with _db() as db:
         return await entry_svc.update_entry(
-            db, entry_id, EntryUpdate(answers=answers, captured_at=captured_at, notes=notes)
+            db,
+            entry_id,
+            EntryUpdate(answers=answers, captured_at=captured_at, notes=notes, excluded=excluded),
         )
 
 
-@mcp.tool
+@mcp.tool(annotations=REPLACES)
 async def delete_entry(entry_id: UUID) -> str:
     """Permanently delete an entry."""
     async with _db() as db:
@@ -390,7 +447,7 @@ async def delete_entry(entry_id: UUID) -> str:
         return "deleted"
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def topic_stats(
     ref: TopicRef,
     captured_from: AwareDatetime | None = None,
@@ -403,7 +460,7 @@ async def topic_stats(
         )
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def question_series(
     ref: TopicRef,
     key: str,
@@ -418,7 +475,19 @@ async def question_series(
 # --- runs (docs/specs/timers.md §11.6) ----------------------------------------------------
 
 RunAction = Literal[
-    "next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove", "move"
+    "next",
+    "lap",
+    "skip",
+    "pause",
+    "resume",
+    "stop",
+    "finish",
+    "discard",
+    "reopen",
+    "remove",
+    "move",
+    "mark",
+    "exclude",
 ]
 TapAt = Annotated[
     AwareDatetime | None,
@@ -432,7 +501,7 @@ async def _record(db: AsyncSession, run_id: UUID, body: RunEventIn) -> RunEventR
     return recorded.result
 
 
-@mcp.tool
+@mcp.tool(annotations=ADDS)
 async def start_run(ref: TopicRef, at: TapAt = None) -> RunEventResult:
     """Start timing a timed topic, on its current version. If the topic already has an open
     run, this start merges into it (effect void, reason merged) and `run` is that run."""
@@ -452,7 +521,7 @@ def _open_pause(run: RunOut) -> UUID | None:
     return None if run.state.paused_since is None or last is None else last.id
 
 
-@mcp.tool
+@mcp.tool(annotations=REWRITES)
 async def run_action(
     run_id: UUID,
     action: RunAction,
@@ -462,23 +531,45 @@ async def run_action(
     target: Annotated[
         UUID | None,
         Field(
-            description="reopen, remove and move only. remove (required): the pause or lap event to "
-            "delete. reopen: the stop to reopen; defaults to the run's terminal stop (state.terminal_id). "
-            "move (required): the lap, next, pause or resume event whose time changes."
+            description="reopen, remove, move and exclude only. remove (required): the pause, lap or "
+            "mark event to delete. reopen: the stop to reopen; defaults to the run's terminal stop "
+            "(state.terminal_id). move (required): the lap, next, pause, resume or mark event whose "
+            "time changes, the run id (its start) or its terminal stop. exclude (required): the lap "
+            "or next event that opened the lap or step, or the run id for the first one."
         ),
     ] = None,
     to: Annotated[
         AwareDatetime | None,
         Field(description="move only (required): the target's new time, between its neighbours."),
     ] = None,
+    lap_type: Annotated[
+        QuestionKey | None,
+        Field(description="lap only: the lap type this lap opens (a key of the run's timer)."),
+    ] = None,
+    label: Annotated[ShortLabel | None, Field(description="mark only: the marker's label.")] = None,
+    excluded: Annotated[
+        bool | None,
+        Field(description="exclude only (required): true flags the target as bad data, false unflags."),
+    ] = None,
+    gap: Annotated[
+        ReopenGap | None,
+        Field(
+            description="reopen only: 'pause' (the default) makes the time since the stop a pause; "
+            "'active' carries the open lap on from its own start, with no pause."
+        ),
+    ] = None,
 ) -> RunEventResult:
     """One tap on a run, against what is open now: next (the next step, or a lap after the
     last), lap, skip (the open step, or the next one during a lap), pause, resume, stop,
     finish (the answers of a stopped or finishing run), discard (after a reopen: reverts it),
-    reopen (resumes a stopped run; the gap becomes a pause), remove (deletes the pause or
-    lap event `target`; a lap merges into the previous segment) or move (retimes the lap,
-    next, pause or resume event `target` to `to`, between its neighbours; on a stopped run
-    the entry's times change). `at` may be earlier than now
+    reopen (resumes a stopped run; the gap becomes a pause, or with `gap` "active" the open
+    lap's own time), remove (deletes the pause, lap or mark event `target`; a lap merges into
+    the previous segment), move (retimes the lap, next, pause, resume or mark event `target`,
+    the run's start or its terminal stop to `to`, between its neighbours; on a stopped run
+    the entry's times change), mark (a time marker at `at`, with an optional `label`) or
+    exclude (flags the lap or step `target` opened as bad data, or unflags it: counted, and
+    left out of the stats). A lap may name its `lap_type`; without one the types rotate.
+    `at` may be earlier than now
     for lap, next and pause, after the run's last boundary of that kind; the tool refuses a
     time that would change an existing tap (docs/specs/lap-move.md §2). A next, lap or skip with
     nothing open, a resume while not paused, or a reopen of a run that isn't stopped, is
@@ -514,7 +605,11 @@ async def run_action(
                 "lap" if action == "lap" else "next" if action == "next" else "pause"
             )
             # Checked and stored under one lock, whatever the run did since the read above.
-            recorded = await run_svc.record_backdated_tap(db, run.id, kind, at, Channel.mcp)
+            if lap_type is not None and action != "lap":
+                raise InvalidRequest("only a lap carries `lap_type`")
+            recorded = await run_svc.record_backdated_tap(
+                db, run.id, kind, at, Channel.mcp, lap_type=lap_type
+            )
             await run_svc.after_run_event(run.id, recorded, None)
             return recorded.result
         if at is None:  # monotonic, as every client stamps its taps (timers.md §5.1)
@@ -531,11 +626,15 @@ async def run_action(
             notes=notes,
             target=target,
             to=to,
+            lap_type=lap_type,
+            label=label,
+            excluded=excluded,
+            gap=gap,
         )
         return await _record(db, run.id, body)
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def list_runs(
     status: Annotated[
         RunListStatus | None,
@@ -547,7 +646,7 @@ async def list_runs(
         return await run_svc.list_runs(db, [status] if status is not None else ["open", "finishing"])
 
 
-@mcp.tool
+@mcp.tool(annotations=READS)
 async def get_run(
     run_id: Annotated[UUID, Field(description="A run id, or the id of a start merged into it.")],
 ) -> RunOut:
@@ -557,7 +656,7 @@ async def get_run(
         return await run_svc.get_run(db, run_id)
 
 
-@mcp.tool
+@mcp.tool(annotations=REWRITES)
 async def edit_run_timing(
     entry_id: UUID,
     timing: Annotated[
@@ -629,7 +728,7 @@ async def _with_images(
     return ToolResult(structured_content=model.model_dump(mode="json"), content=content)
 
 
-@mcp.tool(output_schema=FeedbackPage.model_json_schema(mode="serialization"))
+@mcp.tool(annotations=READS, output_schema=FeedbackPage.model_json_schema(mode="serialization"))
 async def list_feedback(
     status: Annotated[list[FeedbackStatus] | None, Field(description="Any of these statuses.")] = None,
     source: Annotated[FeedbackSourceName | None, Field(description="Only this source (testflight).")] = None,
@@ -669,7 +768,7 @@ async def list_feedback(
         return await _with_images(db, page, page.items)
 
 
-@mcp.tool(output_schema=FeedbackOut.model_json_schema(mode="serialization"))
+@mcp.tool(annotations=READS, output_schema=FeedbackOut.model_json_schema(mode="serialization"))
 async def get_feedback(feedback_id: UUID, include: IncludeParam = []) -> ToolResult:  # noqa: B006
     """One feedback item: the basics, plus the `include` groups (["all"] for everything but source_data,
     screenshots attached as images)."""
@@ -678,7 +777,7 @@ async def get_feedback(feedback_id: UUID, include: IncludeParam = []) -> ToolRes
         return await _with_images(db, item, [item] if "screenshots" in expand_include(include) else [])
 
 
-@mcp.tool
+@mcp.tool(annotations=REPLACES)
 async def update_feedback(
     feedback_id: UUID,
     status: FeedbackStatus | None = None,

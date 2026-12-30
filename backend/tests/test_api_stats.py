@@ -336,3 +336,56 @@ async def test_csv_export_filters_and_pages(client: httpx.AsyncClient) -> None:
     rows = await export(client, captured_to="2026-01-01T00:00:10Z")
     assert len(rows) == 11
     assert (await client.get("/topics/nope/entries.csv")).status_code == 404
+
+
+async def test_excluded_entry_left_out_of_numeric(client: httpx.AsyncClient) -> None:
+    """run-epic.md §1.4: bad data is counted as an entry and feeds no question's numbers."""
+    topic = await make_topic(client)
+    slug = topic["slug"]
+
+    def answers(hours: float, quality: str, dream: str) -> dict[str, Any]:
+        return {"hours": hours, "wakeups": 1, "quality": quality, "dream": dream}
+
+    await record(client, slug, answers(6, "ok", "sea"), captured_at="2026-03-01T08:00:00Z", source="t")
+    await record(client, slug, answers(8, "ok", "sea"), captured_at="2026-03-02T08:00:00Z", source="t")
+    await record(
+        client,
+        slug,
+        answers(24, "poor", "falling"),
+        captured_at="2026-03-03T08:00:00Z",
+        source="t",
+        excluded=True,
+    )
+    stats = (await client.get(f"/topics/{slug}/stats")).json()
+    assert stats["entry_count"] == 3
+    assert stats["last_captured_at"] == "2026-03-03T08:00:00Z"
+    assert stats["sources"] == [{"value": "t", "count": 3}]
+    by_key = {q["key"]: q for q in stats["questions"]}
+    hours = by_key["hours"]
+    assert (hours["count"], hours["missing"], hours["min"], hours["max"], hours["mean"], hours["sum"]) == (
+        2,
+        0,
+        6.0,
+        8.0,
+        7.0,
+        14.0,
+    )
+    assert sum(b["count"] for b in hours["histogram"]) == 2
+    quality = {o["value"]: o["count"] for o in by_key["quality"]["options"]}
+    assert (by_key["quality"]["count"], quality) == (2, {"poor": 0, "ok": 2, "great": 0})
+    dream = by_key["dream"]
+    assert (dream["count"], dream["distinct"], [r["value"] for r in dream["recent"]]) == (
+        2,
+        1,
+        ["sea", "sea"],
+    )
+
+    series = (await client.get(f"/topics/{slug}/questions/hours/series")).json()
+    assert [(p["count"], p["max"]) for p in series["points"]] == [(1, 6.0), (1, 8.0)]
+
+    # Unflagged, it feeds them again.
+    listed = (await client.get(f"/topics/{slug}/entries", params={"excluded": "true"})).json()["items"]
+    r = await client.patch(f"/entries/{listed[0]['id']}", json={"excluded": False})
+    assert r.status_code == 200, r.text
+    again = (await client.get(f"/topics/{slug}/stats")).json()
+    assert {q["key"]: q for q in again["questions"]}["hours"]["max"] == 24.0

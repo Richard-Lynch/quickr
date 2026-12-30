@@ -33,9 +33,11 @@ async def topic_timing(db: AsyncSession, ref: str, filters: EntryFilters) -> Top
         topic = await resolve_topic(db, ref)
         rows = (
             await db.execute(
-                apply_filters(select(Entry.id, Entry.captured_at, Entry.timing), topic.id, filters).where(
-                    Entry.timing.is_not(None)
-                )
+                apply_filters(
+                    select(Entry.id, Entry.captured_at, Entry.timing, Entry.excluded, Entry.version),
+                    topic.id,
+                    filters,
+                ).where(Entry.timing.is_not(None))
             )
         ).all()
         entries = [
@@ -43,8 +45,10 @@ async def topic_timing(db: AsyncSession, ref: str, filters: EntryFilters) -> Top
                 entry_id=str(entry_id),
                 captured_at=run_fold.to_ms(captured_at),
                 timing=None if timing is None else run_fold.timing_from_json(timing),
+                excluded=excluded,
+                version=version,
             )
-            for entry_id, captured_at, timing in rows
+            for entry_id, captured_at, timing, excluded, version in rows
         ]
         # Every version, not only those in range: a step's label is the latest version's.
         versions: dict[int, run_fold.Timer | None] = {}

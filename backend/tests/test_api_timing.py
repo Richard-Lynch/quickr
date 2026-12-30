@@ -23,8 +23,10 @@ from tests.spec_cases import timing_stats_v3_cases
 from tests.test_timing_stats_vectors import stats_json, to_entry, to_timer
 from tests.vectors import FIXTURES_DIR
 
-VECTORS = json.loads((FIXTURES_DIR / "timing-stats-vectors.json").read_text())["cases"]
-CASES = {c["name"]: c for c in VECTORS}
+_FILE = json.loads((FIXTURES_DIR / "timing-stats-vectors.json").read_text())
+VECTORS = _FILE["cases"]
+# Stats v4 (run-epic.md §1.4, §1.6, §1.7): bad data, cycles and targets.
+CASES = {c["name"]: c for c in [*VECTORS, *_FILE["cases_v4"]]}
 SLUG = "routine"
 
 
@@ -35,7 +37,8 @@ async def seed(
     origins: dict[int, tuple[str, Channel]] | None = None,
 ) -> None:
     """The case's topic and entries; entry ``i`` (0-based) is recorded against version
-    ``versions_of[i]``, by default the current one, with source and channel ``origins[i]``,
+    ``versions_of[i]``, by default its own ``version`` or the current one, with its ``excluded``
+    flag and with source and channel ``origins[i]``,
     by default ``("test", api)``. An untimed entry's timing is SQL NULL, as the server stores it."""
     topic = Topic(slug=SLUG, name="Routine", current_version=case["current_version"])
     db.add(topic)
@@ -50,7 +53,7 @@ async def seed(
         db.add(rows[int(number)])
     await db.flush()
     for i, e in enumerate(case["entries"]):
-        version = rows[(versions_of or {}).get(i, case["current_version"])]
+        version = rows[(versions_of or {}).get(i, e.get("version", case["current_version"]))]
         source, channel = (origins or {}).get(i, ("test", Channel.api))
         db.add(
             Entry(
@@ -62,6 +65,7 @@ async def seed(
                 channel=channel,
                 captured_at=run_fold.from_ms(run_fold.parse_instant(e["captured_at"])),
                 timing=null() if e["timing"] is None else e["timing"],
+                excluded=e.get("excluded", False),
             )
         )
     await db.commit()
@@ -189,3 +193,74 @@ async def test_unknown_topic_is_not_found(client: httpx.AsyncClient) -> None:
     r = await client.get("/topics/nope/timing")
     assert r.status_code == 404
     assert r.json()["code"] == "not_found"
+
+
+# --- run-epic.md §1.4, §1.6, §1.7 (stats v4) ------------------------------------------------
+
+
+async def test_excluded_entry_counts_but_feeds_no_summary(
+    db: AsyncSession, client: httpx.AsyncClient
+) -> None:
+    case = CASES["excluded_entry"]
+    await seed(db, case)
+    body = await timing(client)
+    assert body == case["expected"]
+    assert (body["runs"], body["excluded_runs"], body["complete_runs"]) == (3, 1, 2)
+    assert body["total"] == {"best_ms": 80_000, "median_ms": 95_000, "mean_ms": 95_000}
+    assert [p["excluded"] for p in body["series"]] == [False, True, False]
+    assert body["paused"]["runs_with_pauses"] == 0  # the excluded run's pause feeds nothing
+    # The filter narrows the range like any other: bad data only, or none of it.
+    only = await timing(client, excluded="true")
+    assert (only["runs"], only["excluded_runs"], only["total"]["best_ms"]) == (1, 1, None)
+    without = await timing(client, excluded="false")
+    assert (without["runs"], without["excluded_runs"], without["total"]) == (2, 0, body["total"])
+
+
+async def test_excluded_lap_left_out_of_type(db: AsyncSession, client: httpx.AsyncClient) -> None:
+    case = CASES["excluded_lap"]
+    await seed(db, case)
+    body = await timing(client)
+    assert body == case["expected"]
+    run_type = body["lap_types"][0]
+    assert (run_type["key"], run_type["laps"], run_type["best_ms"], run_type["mean_ms"]) == (
+        "run",
+        2,
+        50_000,
+        55_000,
+    )
+    assert body["series"][0]["lap_types"] == {"run": 60_000, "rest": 45_000}
+
+
+async def test_counted_ms(db: AsyncSession, client: httpx.AsyncClient) -> None:
+    case = CASES["counted_ms"]
+    await seed(db, case)
+    body = await timing(client)
+    assert body == case["expected"]
+    assert [(p["active_ms"], p["counted_ms"]) for p in body["series"]] == [
+        (355_000, 55_000),
+        (60_000, 60_000),
+        (415_000, 0),
+    ]
+
+
+async def test_runs_met_uses_each_runs_version(db: AsyncSession, client: httpx.AsyncClient) -> None:
+    case = CASES["target_ms_and_runs_met"]
+    await seed(db, case)
+    body = await timing(client)
+    assert body == case["expected"]
+    assert [(t["key"], t["target_ms"], t["runs_met"]) for t in body["lap_types"]] == [
+        ("inhale", 120_000, 2),
+        ("hold", None, 1),
+        ("rest", None, 0),
+    ]
+
+
+async def test_cycles_are_served_per_point(db: AsyncSession, client: httpx.AsyncClient) -> None:
+    case = CASES["cycles"]
+    await seed(db, case)
+    assert [p["cycles"] for p in (await timing(client))["series"]] == [2, 2, 1, 3, 2, 0, 2]
+
+
+def test_every_v4_case_runs_through_the_endpoint() -> None:
+    assert {c["name"] for c in _FILE["cases_v4"]} <= set(CASES)
+    assert len(CASES) == len(VECTORS) + len(_FILE["cases_v4"])

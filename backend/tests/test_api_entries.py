@@ -263,3 +263,42 @@ async def test_list_entries_filters_order_pagination(client: httpx.AsyncClient) 
     r = await client.get("/topics/sleep-log/entries", params={"captured_from": "2026-05-02T00:00:00"})
     assert r.status_code == 422  # naive datetimes rejected
     assert (await client.get("/topics/nope/entries")).status_code == 404
+
+
+async def test_excluded_filter(client: httpx.AsyncClient) -> None:
+    """run-epic.md §1.4: bad data is listed with its flag; ``excluded`` lists only it, or none of it."""
+    topic = await make_topic(client)
+    answers = {"hours": 7, "wakeups": 0, "quality": "ok"}
+    good = await record(client, topic["slug"], answers)
+    bad = await record(client, topic["slug"], answers, excluded=True)
+    later = await record(client, topic["slug"], answers)
+    r = await client.patch(f"/entries/{later['id']}", json={"excluded": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["excluded"], r.json()["revision"]) == (True, later["revision"] + 1)
+
+    async def ids(**params: str) -> tuple[set[str], int]:
+        r = await client.get(f"/topics/{topic['slug']}/entries", params=params)
+        assert r.status_code == 200, r.text
+        return {e["id"] for e in r.json()["items"]}, r.json()["total"]
+
+    assert await ids() == ({good["id"], bad["id"], later["id"]}, 3)
+    assert await ids(excluded="true") == ({bad["id"], later["id"]}, 2)
+    assert await ids(excluded="false") == ({good["id"]}, 1)
+    assert (
+        await client.get(f"/topics/{topic['slug']}/entries", params={"excluded": "maybe"})
+    ).status_code == 422
+
+
+async def test_export_has_an_excluded_column(client: httpx.AsyncClient) -> None:
+    topic = await make_topic(client)
+    answers = {"hours": 7, "wakeups": 0, "quality": "ok"}
+    await record(client, topic["slug"], answers, captured_at="2026-03-01T08:00:00Z")
+    await record(client, topic["slug"], answers, captured_at="2026-03-02T08:00:00Z", excluded=True)
+    r = await client.get(f"/topics/{topic['slug']}/entries.csv")
+    assert r.status_code == 200, r.text
+    header, first, second = r.text.splitlines()
+    column = header.split(",").index("excluded")
+    assert header.split(",")[column - 1 : column + 2] == ["notes", "excluded", "hours"]
+    assert (first.split(",")[column], second.split(",")[column]) == ("false", "true")
+    only = await client.get(f"/topics/{topic['slug']}/entries.csv", params={"excluded": "true"})
+    assert len(only.text.splitlines()) == 2

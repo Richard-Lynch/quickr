@@ -1524,7 +1524,7 @@ V6: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | None]]
         None,
     ),
     # Nothing is moved past 7 days after the start event, on an open run either: a stop, the
-    # automatic one included, must still fit after it. Up to the limit is fine.
+    # automatic one included, must still fit after it. Up to the limit, but not onto it, is fine.
     "move_past_seven_days_is_out_of_range": (
         "smoke",
         [
@@ -1533,6 +1533,21 @@ V6: dict[str, tuple[str, list[dict[str, Any]], tuple[int, FrozenReason] | None]]
             ev(2, "resume", WEEK - 100, pause=1),
             mv(3, 2, WEEK + 120, WEEK + 60),
             mv(4, 2, WEEK - 10, WEEK - 50),
+        ],
+        None,
+    ),
+    # The limit itself is refused too: the latest stop lands exactly there, and a move's window
+    # is strict, so a boundary moved onto it would turn `out_of_range` once the run is stopped.
+    # One millisecond before is fine, and stays applied under a stop at the limit.
+    "move_to_exactly_seven_days_is_out_of_range": (
+        "smoke",
+        [
+            START,
+            ev(1, "pause", 10),
+            ev(2, "resume", WEEK - 100, pause=1),
+            mv(3, 2, WEEK + 120, WEEK),
+            mv(4, 2, WEEK + 130, WEEK - 0.001),
+            ev(5, "stop", WEEK),
         ],
         None,
     ),

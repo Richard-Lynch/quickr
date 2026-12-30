@@ -300,6 +300,18 @@ def test_move_past_seven_days_is_out_of_range() -> None:
     assert (pauses(name), sec(state(name).last_activity_at)) == ([(10, week - 50)], week - 50)
 
 
+def test_move_to_exactly_seven_days_is_out_of_range() -> None:
+    """The limit itself is refused: the latest stop is at that instant and a move's window is
+    strict, so a boundary moved onto it would be undone by the stop. One millisecond before is
+    applied and stays applied once the run is stopped at the limit."""
+    name = "move_to_exactly_seven_days_is_out_of_range"
+    assert eff(name, 3, 4, 5) == [OUT, OK, OK]
+    week = run_fold.MAX_RUN_MS / S
+    assert pauses(name) == [(10, week - 0.001)]
+    t = timing(name)
+    assert t.ended_at - t.started_at == run_fold.MAX_RUN_MS
+
+
 def test_move_stop_seven_days() -> None:
     assert eff("move_stop_seven_days", 2, 3) == [OUT, OK]
     t = timing("move_stop_seven_days")

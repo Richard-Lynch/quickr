@@ -299,7 +299,7 @@ def fold_timer(timer: StoredTimer | None) -> run_fold.Timer:
         return run_fold.Timer()
     return run_fold.Timer(
         steps=tuple(run_fold.Step(s.key, s.label) for s in timer.steps),
-        laps=tuple(run_fold.LapType(lap.key, lap.label) for lap in timer.laps),
+        laps=tuple(run_fold.LapType(lap.key, lap.label, lap.target_ms) for lap in timer.laps),
         auto_end_ms=timer.auto_end_ms,
     )
 
@@ -436,6 +436,8 @@ def apply_filters[*Ts](stmt: Select[*Ts], topic_id: UUID, f: EntryFilters) -> Se
         stmt = stmt.where(Entry.source == f.source)
     if f.channel is not None:
         stmt = stmt.where(Entry.channel == f.channel)
+    if f.excluded is not None:  # run-epic.md §1.4: bad data only, or none of it
+        stmt = stmt.where(Entry.excluded.is_(f.excluded))
     return stmt
 
 
@@ -489,6 +491,7 @@ async def _export(db: AsyncSession, ref: str, filters: EntryFilters) -> AsyncGen
         "source",
         "channel",
         "notes",
+        "excluded",  # run-epic.md §1.4: bad data is exported, and says so
         *keys,
     ]
 
@@ -507,6 +510,7 @@ async def _export(db: AsyncSession, ref: str, filters: EntryFilters) -> AsyncGen
                 s.source,
                 s.channel.value,
                 s.notes,
+                "true" if s.excluded else "false",
                 *[_csv_value(by_key.get(k, "")) for k in keys],
             ]
         )

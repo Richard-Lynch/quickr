@@ -1,4 +1,10 @@
-"""Aggregation across entries. Numeric work is pushed into Postgres."""
+"""Aggregation across entries. Numeric work is pushed into Postgres.
+
+Bad data (run-epic.md §1.4): an excluded entry is counted (``entry_count``, the first and last
+``captured_at``, ``sources``) and feeds no question's numbers: not its count, its summary, its
+option counts, its text samples or its series. A question's ``missing`` is over the entries
+that feed it, so an excluded entry is never "missing" an answer.
+"""
 
 from __future__ import annotations
 
@@ -43,7 +49,7 @@ def _ordered(agg: Any, v: Any) -> Any:
 def _answers_for(topic_id: Any, key: str, filters: EntryFilters, *cols: Any) -> Select[Any]:
     stmt = select(*cols).select_from(Answer).join(Entry, Entry.id == Answer.entry_id)
     stmt = apply_filters(stmt, topic_id, filters)
-    return stmt.where(Answer.question_key == key)
+    return stmt.where(Answer.question_key == key, Entry.excluded.is_(False))
 
 
 async def _numeric(
@@ -182,10 +188,16 @@ async def _enum(
 
 async def topic_stats(db: AsyncSession, ref: str, filters: EntryFilters) -> TopicStats:
     topic = await resolve_topic(db, ref)
-    total, first, last = (
+    entry_count, total, first, last = (
         await db.execute(
             apply_filters(
-                select(func.count(Entry.id), func.min(Entry.captured_at), func.max(Entry.captured_at)),
+                select(
+                    func.count(Entry.id),
+                    # What the questions are counted over: every entry that isn't bad data.
+                    func.count(Entry.id).filter(Entry.excluded.is_(False)),
+                    func.min(Entry.captured_at),
+                    func.max(Entry.captured_at),
+                ),
                 topic.id,
                 filters,
             )
@@ -224,7 +236,7 @@ async def topic_stats(db: AsyncSession, ref: str, filters: EntryFilters) -> Topi
     ).all()
     return TopicStats(
         topic_id=topic.id,
-        entry_count=total,
+        entry_count=entry_count,
         first_captured_at=first,
         last_captured_at=last,
         sources=[ValueCount(value=s, count=n) for s, n in sources],

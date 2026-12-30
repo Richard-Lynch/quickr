@@ -13,6 +13,16 @@ pauses and the series count every timed run. Untimed entries (``timing`` None) c
 nothing here. Step buckets and lap-type buckets are keyed separately: the shared key namespace
 of timers2.md §1.1 is per timer, not per topic, so a lap type whose key equals a historic
 step's never joins that step's bucket, nor the other way round.
+
+Bad data (run-epic.md §1.4), stats v4. An **excluded entry** is counted (``runs``,
+``excluded_runs``) and has its point in the series (``excluded`` true), and feeds nothing else:
+no total, step, lap type, lap, pause or target. An **excluded segment** of any other entry (a
+lap or a step flagged bad, or the lap an automatic end closed) is left out of its step's and
+its lap type's numbers, of the run's lap sum, of the point's ``steps`` and ``lap_types`` and of
+``counted_ms``; the run's own ``active_ms`` keeps it. Run totals (best, median, mean) are over
+``counted_ms``. A point's ``cycles`` is the run's cycle count under its own version's lap types
+(§1.6); a lap type's ``target_ms`` is the current version's, and ``runs_met`` counts the runs
+whose counted time of the type reached the target of their own version (§1.7).
 """
 
 from __future__ import annotations
@@ -20,7 +30,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from app.services.run_fold import Timer, Timing
+from app.services.run_fold import Timer, Timing, cycles
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +38,8 @@ class TimedEntry:
     entry_id: str
     captured_at: int  # epoch milliseconds
     timing: Timing | None
+    excluded: bool = False  # the entry is bad data (run-epic.md §1.4)
+    version: int | None = None  # the entry's topic version; None: the current one
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +64,9 @@ class StepStats:
 @dataclass(frozen=True, slots=True)
 class LapTypeStats:
     """One lap-type key seen in range (timers2.md §7.4): ``laps`` counts its lap segments over
-    every timed run; best, median and mean are over those segments' ``active_ms``."""
+    every timed run; best, median and mean are over those segments' ``active_ms``. Excluded
+    entries and excluded segments are left out; a type seen only in excluded segments has
+    ``laps`` 0 and no durations."""
 
     key: str
     label: str
@@ -60,9 +74,8 @@ class LapTypeStats:
     best_ms: int | None
     median_ms: int | None
     mean_ms: int | None
-    # run-epic.md §1.7: the wire's fields; the stats stream fills them in.
-    target_ms: int | None = None
-    runs_met: int = 0
+    target_ms: int | None = None  # run-epic.md §1.7: the current version's target
+    runs_met: int = 0  # counted runs that reached the target of their own version
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,8 +101,8 @@ class SeriesPoint:
     complete: bool
     steps: Mapping[str, int]
     lap_types: Mapping[str, int]  # active_ms per lap type; untyped laps are left out
-    # run-epic.md §1.4, §1.6: the wire's fields. ``counted_ms`` is the active time less the
-    # excluded segments'; ``excluded`` and ``cycles`` are the stats stream's to fill in.
+    # run-epic.md §1.4, §1.6: ``counted_ms`` is the active time less the excluded segments';
+    # ``excluded`` is the entry's flag; ``cycles`` the run's cycle count.
     counted_ms: int = 0
     excluded: bool = False
     cycles: int = 0
@@ -105,7 +118,7 @@ class TopicTiming:
     laps: LapStats
     paused: PausedStats
     series: tuple[SeriesPoint, ...]
-    excluded_runs: int = 0  # run-epic.md §1.4: the stats stream fills it in
+    excluded_runs: int = 0  # run-epic.md §1.4: how many of ``runs`` are bad data
 
 
 def median(values: Sequence[int]) -> int | None:
@@ -160,7 +173,8 @@ def timing_stats(
     isn't timed); the current version's steps and lap types come first in ``steps`` and
     ``lap_types``, in their order, then other keys seen in range, by key. Only keys seen in
     range are listed (done or skipped steps; lap types with a lap segment). A key keeps the
-    label of the latest version that has it, else (steps) its latest segment's.
+    label of the latest version that has it, else (steps) its latest segment's. Bad data is
+    handled as the module's docstring says.
     """
     timed = sorted(
         ((e, e.timing) for e in entries if e.timing is not None),
@@ -174,28 +188,23 @@ def timing_stats(
     latest_labels: dict[str, str] = {}  # a key in no version: its latest segment's label
 
     done: dict[str, list[int]] = {}
+    seen_steps: set[str] = set()
     skipped: dict[str, int] = {}
     typed: dict[str, list[int]] = {}
+    met: dict[str, int] = {}
     lap_totals: list[int] = []
     paused: list[int] = []
+    totals: list[int] = []
     series: list[SeriesPoint] = []
     for e, t in timed:
-        steps = {s.step: s.active_ms for s in t.segments if s.step is not None}
+        own = versions.get(current_version if e.version is None else e.version)
+        counted = [s for s in t.segments if not s.excluded]
+        steps = {s.step: s.active_ms for s in counted if s.step is not None}
         by_type: dict[str, int] = {}
-        for s in t.segments:
-            if s.step is not None:
-                done.setdefault(s.step, []).append(s.active_ms)
-                latest_labels[s.step] = s.label
-            elif s.lap_type is not None:
-                typed.setdefault(s.lap_type, []).append(s.active_ms)
+        for s in counted:
+            if s.step is None and s.lap_type is not None:
                 by_type[s.lap_type] = by_type.get(s.lap_type, 0) + s.active_ms
-        for key in t.skipped:
-            skipped[key] = skipped.get(key, 0) + 1
-        laps = [s.active_ms for s in t.segments if s.kind == "lap"]
-        if laps:
-            lap_totals.append(sum(laps))
-        if t.paused_ms > 0:  # a zero-length pause doesn't count
-            paused.append(t.paused_ms)
+        counted_ms = t.active_ms - sum(s.active_ms for s in t.segments if s.excluded)
         series.append(
             SeriesPoint(
                 entry_id=e.entry_id,
@@ -206,15 +215,42 @@ def timing_stats(
                 complete=t.complete,
                 steps=steps,
                 lap_types=by_type,
-                counted_ms=t.active_ms - sum(s.active_ms for s in t.segments if s.excluded),
+                counted_ms=counted_ms,
+                excluded=e.excluded,
+                cycles=len(cycles(t.segments, own.laps)) if own is not None else 0,
             )
         )
+        if e.excluded:  # counted as a run, and nothing else
+            continue
+        for s in t.segments:
+            if s.step is not None:
+                seen_steps.add(s.step)
+                latest_labels[s.step] = s.label
+                if not s.excluded:
+                    done.setdefault(s.step, []).append(s.active_ms)
+            elif s.lap_type is not None:
+                durations = typed.setdefault(s.lap_type, [])
+                if not s.excluded:
+                    durations.append(s.active_ms)
+        for key in t.skipped:
+            skipped[key] = skipped.get(key, 0) + 1
+        for lap_type in own.laps if own is not None else ():
+            if lap_type.target_ms is not None and by_type.get(lap_type.key, 0) >= lap_type.target_ms:
+                met[lap_type.key] = met.get(lap_type.key, 0) + 1
+        laps = [s.active_ms for s in counted if s.kind == "lap"]
+        if laps:
+            lap_totals.append(sum(laps))
+        if t.paused_ms > 0:  # a zero-length pause doesn't count
+            paused.append(t.paused_ms)
+        if t.complete:
+            totals.append(counted_ms)
 
-    complete = [t.active_ms for _, t in timed if t.complete]
+    targets = {lt.key: lt.target_ms for lt in current_timer.laps} if current_timer is not None else {}
     return TopicTiming(
         runs=len(timed),
-        complete_runs=len(complete),
-        total=summary(complete),
+        excluded_runs=sum(1 for e, _ in timed if e.excluded),
+        complete_runs=len(totals),
+        total=summary(totals),
         steps=tuple(
             StepStats(
                 key=key,
@@ -226,16 +262,18 @@ def timing_stats(
                 median_ms=median(done.get(key, [])),
                 mean_ms=mean(done.get(key, [])),
             )
-            for key in _ordered(current, done.keys() | skipped.keys())
+            for key in _ordered(current, seen_steps | skipped.keys())
         ),
         lap_types=tuple(
             LapTypeStats(
                 key=key,
                 label=type_labels.get(key, key),
                 laps=len(typed[key]),
-                best_ms=min(typed[key]),
+                best_ms=min(typed[key], default=None),
                 median_ms=median(typed[key]),
                 mean_ms=mean(typed[key]),
+                target_ms=targets.get(key),
+                runs_met=met.get(key, 0),
             )
             for key in _ordered(current_types, set(typed))
         ),

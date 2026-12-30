@@ -645,14 +645,21 @@ def _fold(run: Run, version: TopicVersion, events: Sequence[RunEvent]) -> run_fo
 
 @writer
 async def record_backdated_tap(
-    db: AsyncSession, run_id: UUID, kind: run_backdate.BackdateKind, at: datetime, channel: Channel
+    db: AsyncSession,
+    run_id: UUID,
+    kind: run_backdate.BackdateKind,
+    at: datetime,
+    channel: Channel,
+    *,
+    lap_type: str | None = None,
 ) -> Recorded:
     """lap-move.md §2.4 (MCP): a ``kind`` tap at an explicit ``at`` earlier than now, checked
     and stored in one transaction under the feed lock, so no tap can land between the check
     and the write; the stored event (its ``seg`` included) is the checked one. A failed check
     stores nothing (``InvalidRequest``). On a run that isn't open, a lap or next is refused (as
     without ``at``) and a pause is stored unchecked, still in this transaction: a late tap on a
-    stopped run, as before (timers2.md §3.6)."""
+    stopped run, as before (timers2.md §3.6). ``lap_type`` (a lap only) is the type the lap
+    names (run-epic.md §1.2); it changes no effect, so the check doesn't read it."""
     run = await _resolve(db, run_id)
     if run is None:
         raise NotFound(f"run '{run_id}' not found")
@@ -671,7 +678,7 @@ async def record_backdated_tap(
     )
     if not check.ok:
         raise InvalidRequest(_backdate_refusal(kind, check, run_backdate.backdate_floor(kind, state, events)))
-    body = RunEventIn(id=UUID(tap.id), type=kind, at=run_fold.from_ms(tap.at), seg=tap.seg)
+    body = RunEventIn(id=UUID(tap.id), type=kind, at=run_fold.from_ms(tap.at), seg=tap.seg, lap_type=lap_type)
     return await record_event(db, run.id, body, channel)  # joins this transaction
 
 

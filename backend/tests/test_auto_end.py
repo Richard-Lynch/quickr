@@ -466,3 +466,174 @@ async def test_no_automatic_stop_before_the_runs_last_activity(
     assert await tick(8 * DAY) == 0
     assert (await run.get())["status"] == "running"
     assert f"automatic end of run {run.id} skipped" in caplog.text
+
+
+# --- run-epic.md §4.4: the stats stream's acceptance, by name ------------------------------------
+
+
+async def timing_of(client: httpx.AsyncClient, run: Driver) -> dict[str, Any]:
+    r = await client.get(f"/topics/{run.topic['slug']}/timing")
+    assert r.status_code == 200, r.text
+    out: dict[str, Any] = r.json()
+    return out
+
+
+async def test_tick_stops_due_run_once(client: httpx.AsyncClient) -> None:
+    run = await smoke_run(client)
+    assert await tick(299) == 0
+    assert await tick(300) == 1
+    events = (await run.get())["events"]
+    assert [e["type"] for e in events] == ["start", "stop"]
+    for later in (300, 301, 10 * DAY):  # the same tick again, and later ones: nothing more
+        assert await tick(later) == 0
+    assert (await run.get())["events"] == events
+
+
+async def test_tick_backdates_the_stop_to_the_due_instant(client: httpx.AsyncClient) -> None:
+    """The tick that finds the run may be hours late (a phone that was offline): the stop, the
+    run's end and the entry's ``captured_at`` are all the due instant."""
+    run = await smoke_run(client)
+    await run.tap("lap", 100, seg=0)
+    assert await tick(6 * 3600) == 1
+    out = await run.get()
+    due = at(400).replace("+00:00", "Z")
+    assert (out["events"][-1]["at"], out["ended_at"]) == (due, due)
+    entry = await entry_of(client, run)
+    assert (entry["captured_at"], entry["timing"]["ended_at"], entry["timing"]["active_ms"]) == (
+        due,
+        due,
+        400_000,
+    )
+
+
+@pytest.mark.parametrize("lap_type", ["inhale", "hold", "exhale", "rest"])
+async def test_any_lap_type_is_due(client: httpx.AsyncClient, lap_type: str) -> None:
+    """The owner's rule (O2): stuck on any stage, not only Rest."""
+    run = await smoke_run(client)
+    await run.tap("lap", 60, seg=0, lap_type=lap_type)
+    assert await tick(359) == 0
+    assert await tick(360) == 1
+    segments = (await entry_of(client, run))["timing"]["segments"]
+    assert (segments[-1]["lap_type"], segments[-1]["active_ms"]) == (lap_type, 300_000)
+
+
+async def test_paused_run_is_not_due(client: httpx.AsyncClient) -> None:
+    run = await smoke_run(client)
+    await run.tap("pause", 10)
+    assert await tick(7 * DAY) == 0
+    out = await run.get()
+    assert (out["status"], out["state"]["last_activity_at"]) == ("paused", at(0).replace("+00:00", "Z"))
+
+
+async def test_auto_stop_excludes_stuck_lap_while_stopped(client: httpx.AsyncClient) -> None:
+    """D7: while the automatic end stands, the stuck lap is bad data (derived, no event): out of
+    its type's numbers and of ``counted_ms``. Carry on clears it; flagging it back is honoured."""
+    run = await smoke_run(client)
+    await run.tap("lap", 60, seg=0, lap_type="rest")
+    assert await tick(360) == 1
+    out = await run.get()
+    assert not [e for e in out["events"] if e["type"] == "exclude"]
+    timing = (await entry_of(client, run))["timing"]
+    assert (timing["auto_ended"], [s["excluded"] for s in timing["segments"]]) == (True, [False, True])
+    stats = await timing_of(client, run)
+    point = stats["series"][0]
+    assert (point["active_ms"], point["counted_ms"], point["lap_types"]) == (
+        360_000,
+        60_000,
+        {"inhale": 60_000},
+    )
+    assert [(t["key"], t["laps"], t["best_ms"]) for t in stats["lap_types"]] == [
+        ("inhale", 1, 60_000),
+        ("rest", 0, None),
+    ]
+    assert (stats["runs"], stats["excluded_runs"], stats["total"]["best_ms"]) == (1, 0, 60_000)
+
+    stop = out["state"]["terminal_id"]
+    await run.tap("reopen", 400, target=stop, gap="active")
+    await run.tap("stop", 420)
+    timing = (await entry_of(client, run))["timing"]
+    assert (timing["auto_ended"], [s["excluded"] for s in timing["segments"]]) == (False, [False, False])
+    stats = await timing_of(client, run)
+    assert (stats["series"][0]["counted_ms"], stats["lap_types"][1]["best_ms"]) == (420_000, 360_000)
+
+
+async def test_reopened_run_gets_a_fresh_limit(client: httpx.AsyncClient) -> None:
+    """D8: after Carry on the limit runs from the reopen, for either kind of gap."""
+    run = await smoke_run(client)
+    assert await tick(300) == 1
+    await run.tap("reopen", 5000, target=(await run.get())["state"]["terminal_id"], gap="active")
+    assert (await run.get())["state"]["last_activity_at"] == at(5000).replace("+00:00", "Z")
+    assert await tick(5299) == 0
+    assert await tick(5300) == 1
+    await run.tap("reopen", 9000, target=(await run.get())["state"]["terminal_id"])  # the gap a pause
+    assert await tick(9299) == 0
+    assert await tick(9300) == 1
+    assert (await run.get())["ended_at"] == at(9300).replace("+00:00", "Z")
+
+
+async def test_stuck_inhale_does_not_meet_target(client: httpx.AsyncClient) -> None:
+    """§1.6, §1.7: five forgotten minutes on Inhale never make its 2:00 target look met."""
+    run = await smoke_run(client)  # the first lap is an Inhale; nothing else is tapped
+    assert await tick(300) == 1
+    stats = await timing_of(client, run)
+    inhale = stats["lap_types"][0]
+    assert (inhale["key"], inhale["target_ms"], inhale["runs_met"], inhale["laps"]) == (
+        "inhale",
+        120_000,
+        0,
+        0,
+    )
+    assert stats["series"][0]["counted_ms"] == 0
+    # Carried on and stopped by hand, the same five minutes are real again, and meet it.
+    await run.tap("reopen", 310, target=(await run.get())["state"]["terminal_id"], gap="active")
+    await run.tap("stop", 320)
+    inhale = (await timing_of(client, run))["lap_types"][0]
+    assert (inhale["runs_met"], inhale["laps"], inhale["best_ms"]) == (1, 1, 320_000)
+
+
+async def test_late_tap_after_auto_stop_is_after_stop_then_applies_after_carry_on(
+    client: httpx.AsyncClient,
+) -> None:
+    """A tap from a device that was offline, stamped after the automatic stop: void ``after_stop``
+    and the run stays stopped. After Carry on there is no terminal there, and the next fold
+    applies it (effects are recomputed on every fold)."""
+    run = await smoke_run(client)
+    assert await tick(300) == 1
+    lap_id = str(uuid4())
+    late = await run.tap("lap", 350, seg=0, id=lap_id, lap_type="hold")
+    assert (late["event"]["effect"], late["event"]["reason"]) == ("void", "after_stop")
+    assert late["run"]["status"] == "stopped"
+    carried = await run.tap("reopen", 400, target=late["run"]["state"]["terminal_id"], gap="active")
+    effects = {e["id"]: e["effect"] for e in carried["run"]["events"]}
+    assert effects[lap_id] == "applied"
+    state = carried["run"]["state"]
+    assert [(s["label"], s["ended_at"]) for s in state["segments"]] == [
+        ("Inhale 1", at(350).replace("+00:00", "Z"))
+    ]
+    assert (state["open"]["label"], state["pauses"]) == ("Hold 1", [])
+
+
+async def test_a_resume_moved_onto_the_limit_is_refused_so_the_stop_never_undoes_it(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One rule for the limit itself (https://github.com/Richard-Lynch/quickr/pull/473#issuecomment-8223161924):
+    a boundary is moved to strictly before start + 7 days, and the automatic stop is at most at
+    start + 7 days, so the stop is always after every moved boundary and no accepted move turns
+    ``out_of_range`` on the fold that follows it."""
+    week = run_fold.MAX_RUN_MS // S
+    run = await smoke_run(client)
+    pause, resume = str(uuid4()), str(uuid4())
+    await run.tap("pause", 10, id=pause)
+    frozen_clock(monkeypatch, T0_DT + timedelta(days=8))
+    await run.tap("resume", week - 100, id=resume, pause_id=pause)
+    onto = await run.tap("move", week + 120, target=resume, to=at(week))
+    assert (onto["event"]["effect"], onto["event"]["reason"]) == ("void", "out_of_range")
+    before = await run.tap("move", week + 130, target=resume, to=at(week - 0.001))
+    assert before["event"]["effect"] == "applied"
+    assert await tick(week + 400) == 1  # due 5 min after the resume: clamped to the limit
+    out = await run.get()
+    assert (out["status"], out["ended_at"]) == ("stopped", at(week).replace("+00:00", "Z"))
+    effects = {e["id"]: (e["effect"], e["reason"]) for e in out["events"]}
+    assert effects[before["event"]["id"]] == ("applied", None)
+    assert effects[onto["event"]["id"]] == ("void", "out_of_range")
+    assert [p["end"] for p in out["state"]["pauses"]] == [at(week - 0.001).replace("+00:00", "Z")]

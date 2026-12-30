@@ -64,6 +64,33 @@ async def test_lists_tools_with_schemas(mcp_client: Client[Any]) -> None:
         assert tool.description
         assert tool.input_schema["type"] == "object"
     assert set(tools["record_entry"].input_schema["required"]) == {"ref", "answers"}
+    # The repo rule: every tool declares all four hints.
+    for tool in tools.values():
+        hints = tool.annotations
+        assert hints is not None, tool.name
+        declared = (
+            hints.read_only_hint,
+            hints.destructive_hint,
+            hints.idempotent_hint,
+            hints.open_world_hint,
+        )
+        assert None not in declared, tool.name
+        assert not (hints.read_only_hint and hints.destructive_hint), tool.name
+    read_only = {name for name, t in tools.items() if t.annotations and t.annotations.read_only_hint}
+    assert read_only == {
+        "list_topics",
+        "get_topic",
+        "list_topic_versions",
+        "check_topic_version",
+        "list_entries",
+        "list_due_topics",
+        "topic_stats",
+        "question_series",
+        "list_runs",
+        "get_run",
+        "list_feedback",
+        "get_feedback",
+    }
     assert tools["create_topic"].output_schema is not None
     assert "questions" in tools["create_topic"].output_schema["properties"]
 
@@ -1028,3 +1055,170 @@ async def test_list_feedback_source_filter(mcp_client: Client[Any], fake_asc: As
     assert [i["source"] for i in page["items"]] == ["testflight", "testflight"]
     with pytest.raises(ToolError):
         await mcp_client.call_tool("list_feedback", {"source": "playstore"})
+
+
+# --- the run epic (docs/specs/run-epic.md §1.2 to §1.7) ------------------------------------------
+
+SMOKE_TIMER = {
+    "steps": [],
+    "laps": [
+        {"key": "inhale", "label": "Inhale", "target_ms": 120_000},
+        {"key": "hold", "label": "Hold"},
+        {"key": "exhale", "label": "Exhale"},
+        {"key": "rest", "label": "Rest"},
+    ],
+    "auto_end_ms": 300_000,
+    "run_noun": "Bowl",
+}
+
+
+@pytest.mark.usefixtures("may_day")
+async def test_run_action_mark_exclude_typed_lap(mcp_client: Client[Any]) -> None:
+    """A lap names its type (also with an earlier `at`), a mark has a label, and exclude flags the
+    lap its target opened; `lap_type`, `label`, `excluded` and `gap` are refused on other actions."""
+    topic = await call(mcp_client, "create_topic", name="Smoke", questions=[], timer=SMOKE_TIMER)
+    timer = topic["timer"]  # the timer fields go through create_topic
+    assert (timer["auto_end_ms"], timer["run_noun"], timer["laps"][0]["target_ms"]) == (
+        300_000,
+        "Bowl",
+        120_000,
+    )
+    run_id = (await call(mcp_client, "start_run", ref="smoke", at="2026-05-01T08:00:00Z"))["run"]["id"]
+
+    async def act(action: str, **args: Any) -> dict[str, Any]:
+        return await call(mcp_client, "run_action", run_id=run_id, action=action, **args)
+
+    rest = await act("lap", lap_type="rest", at="2026-05-01T08:01:00Z")  # backdated: skips Hold, Exhale
+    assert (rest["event"]["effect"], rest["run"]["events"][-1]["lap_type"]) == ("applied", "rest")
+    assert rest["run"]["state"]["open"]["label"] == "Rest 1"
+    inhale = await act("lap", lap_type="inhale")  # now
+    assert inhale["run"]["state"]["open"]["label"] == "Inhale 2"
+    with pytest.raises(ToolError, match="lap_type"):
+        await mcp_client.call_tool("run_action", {"run_id": run_id, "action": "lap", "lap_type": "nope"})
+    for action, extra in (
+        ("pause", {"lap_type": "rest"}),
+        ("pause", {"lap_type": "rest", "at": "2026-05-01T08:02:00Z"}),  # the backdated path too
+        ("lap", {"label": "x"}),
+        ("lap", {"excluded": True}),
+        ("stop", {"gap": "active"}),
+    ):
+        with pytest.raises(ToolError, match=next(iter(extra))):
+            await mcp_client.call_tool("run_action", {"run_id": run_id, "action": action, **extra})
+
+    mark = await act("mark", label="cough", at="2026-05-01T08:00:30Z")
+    assert mark["event"]["effect"] == "applied"
+    assert [(m["at"], m["label"], m["kind"]) for m in mark["run"]["state"]["marks"]] == [
+        ("2026-05-01T08:00:30Z", "cough", "mark")
+    ]
+    plain = await act("mark")
+    assert (plain["event"]["effect"], len(plain["run"]["state"]["marks"])) == ("applied", 2)
+    removed = await act("remove", target=plain["event"]["id"])
+    assert len(removed["run"]["state"]["marks"]) == 1
+
+    with pytest.raises(ToolError, match="excluded"):
+        await mcp_client.call_tool(
+            "run_action", {"run_id": run_id, "action": "exclude", "target": rest["event"]["id"]}
+        )
+    with pytest.raises(ToolError, match="target"):
+        await mcp_client.call_tool("run_action", {"run_id": run_id, "action": "exclude", "excluded": True})
+    flagged = await act("exclude", target=rest["event"]["id"], excluded=True)
+    assert flagged["event"]["effect"] == "applied"
+    assert [s["excluded"] for s in flagged["run"]["state"]["segments"]] == [False, True]
+    first = await act("exclude", target=run_id, excluded=True)  # the run id: the first lap
+    assert [s["excluded"] for s in first["run"]["state"]["segments"]] == [True, True]
+    cleared = await act("exclude", target=run_id, excluded=False)
+    assert [s["excluded"] for s in cleared["run"]["state"]["segments"]] == [False, True]
+
+    stopped = await act("stop")
+    timing = stopped["entry"]["timing"]
+    assert [(s["label"], s["excluded"]) for s in timing["segments"]] == [
+        ("Inhale 1", False),
+        ("Rest 1", True),
+        ("Inhale 2", False),
+    ]
+    assert [m["label"] for m in timing["marks"]] == ["cough"]
+
+
+@pytest.mark.usefixtures("may_day")
+async def test_run_action_reopen_takes_gap(mcp_client: Client[Any]) -> None:
+    """§1.6: reopen with `gap` "active" makes no pause; without it the gap is a pause."""
+    await call(mcp_client, "create_topic", name="Smoke", questions=[], timer=SMOKE_TIMER)
+    run_id = (await call(mcp_client, "start_run", ref="smoke", at="2026-05-01T08:00:00Z"))["run"]["id"]
+
+    async def act(action: str, **args: Any) -> dict[str, Any]:
+        return await call(mcp_client, "run_action", run_id=run_id, action=action, **args)
+
+    await act("stop", at="2026-05-01T08:05:00Z")
+    carried = await act("reopen", gap="active", at="2026-05-01T09:00:00Z")
+    assert (carried["event"]["effect"], carried["run"]["events"][-1]["gap"]) == ("applied", "active")
+    state = carried["run"]["state"]
+    assert (state["pauses"], state["open"]["started_at"]) == ([], "2026-05-01T08:00:00Z")
+    await act("stop", at="2026-05-01T09:10:00Z")
+    resumed = await act("reopen", at="2026-05-01T10:00:00Z")
+    assert resumed["run"]["events"][-1]["gap"] is None
+    assert [(p["start"], p["end"]) for p in resumed["run"]["state"]["pauses"]] == [
+        ("2026-05-01T09:10:00Z", "2026-05-01T10:00:00Z")
+    ]
+    with pytest.raises(ToolError, match="gap"):
+        await mcp_client.call_tool("run_action", {"run_id": run_id, "action": "reopen", "gap": "later"})
+
+
+async def test_update_entry_excluded(mcp_client: Client[Any]) -> None:
+    """§1.4: `excluded` on record_entry and update_entry; list_entries filters on it; the flagged
+    entry is counted and feeds no stat."""
+    questions = [{"key": "n", "label": "Count", "type": "int"}]
+    await call(mcp_client, "create_topic", name="Counts", questions=questions)
+    good = await call(mcp_client, "record_entry", ref="counts", answers={"n": 2})
+    bad = await call(mcp_client, "record_entry", ref="counts", answers={"n": 100}, excluded=True)
+    assert (good["excluded"], bad["excluded"]) == (False, True)
+    flagged = await call(mcp_client, "update_entry", entry_id=good["id"], excluded=True)
+    assert (flagged["excluded"], flagged["revision"]) == (True, good["revision"] + 1)
+    cleared = await call(mcp_client, "update_entry", entry_id=good["id"], excluded=False)
+    assert cleared["excluded"] is False
+    untouched = await call(mcp_client, "update_entry", entry_id=bad["id"], notes="typo")
+    assert untouched["excluded"] is True  # left out: unchanged
+
+    async def listed(**args: Any) -> list[str]:
+        page = await call(mcp_client, "list_entries", ref="counts", **args)
+        return sorted(e["id"] for e in page["items"])
+
+    assert await listed() == sorted([good["id"], bad["id"]])
+    assert await listed(excluded=True) == [bad["id"]]
+    assert await listed(excluded=False) == [good["id"]]
+    stats = await call(mcp_client, "topic_stats", ref="counts")
+    assert (stats["entry_count"], stats["questions"][0]["count"], stats["questions"][0]["max"]) == (2, 1, 2.0)
+
+
+async def test_publish_takes_the_timer_fields(mcp_client: Client[Any]) -> None:
+    """§1.6, §1.7: `auto_end_ms`, `run_noun` and a lap type's `target_ms` through the version tools."""
+    await call(mcp_client, "create_topic", name="Smoke", questions=[], timer={"steps": []})
+    report = await call(mcp_client, "check_topic_version", ref="smoke", questions=[], timer=SMOKE_TIMER)
+    assert report["compatible"] is True
+    published = await call(
+        mcp_client, "publish_topic_version", ref="smoke", questions=[], base_version=1, timer=SMOKE_TIMER
+    )
+    assert published["timer"] == normal_timer(SMOKE_TIMER)
+    with pytest.raises(ToolError, match="auto_end_ms"):
+        await mcp_client.call_tool(
+            "publish_topic_version",
+            {"ref": "smoke", "questions": [], "base_version": 2, "timer": {**SMOKE_TIMER, "auto_end_ms": 1}},
+        )
+
+
+def test_instructions_cover_the_run_epic() -> None:
+    from app.mcp_server import INSTRUCTIONS
+
+    text = " ".join(INSTRUCTIONS.split())
+    for phrase in (
+        "A lap may name its lap type (`lap_type`); without one the types rotate",
+        "a cycle starts at each lap of the first type",
+        '`run_noun` renames "run" for the topic',
+        "`auto_end_ms` ends a run left on one stage that long with no tap (never while paused)",
+        'with `gap` "active"',
+        "A move may also target the run's start (the run id), its terminal stop or a mark",
+        "`run_action` mark adds a time marker at `at`, with an optional `label`",
+        "`run_action` exclude flags one lap or step of a run",
+        "are left out of every average, sum, summary and target",
+        "`list_entries` with `excluded` true or false",
+    ):
+        assert phrase in text, phrase
