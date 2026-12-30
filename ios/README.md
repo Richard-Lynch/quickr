@@ -593,7 +593,11 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
   lifecycle tests (`QUICKR_LIFECYCLE_TESTS=1`, GRDB suspension, in a `swift
   test` process of their own).
 - `build + Unit plan`: `make ios-check-ci`: xcodegen, then the build and the
-  Unit plan on the deployment floor, using the configured model. A cold
+  Unit plan, using the configured model. It should run on the deployment floor,
+  and does when `IOS_CI_RUNTIME` is unset; `ios.yml` sets it to 27.2 while the
+  runner image's iOS 27.0 runtime is broken
+  (https://github.com/Richard-Lynch/quickr/issues/475). The named runtime must
+  be installed: nothing is downloaded and nothing else is tried. A cold
   package fetch runs first, in a call of its own, and the simulator boots in
   the background while the build runs (`IOS_SIM_PREBOOT=1`). When the watchdog
   kills a test run for silence, `scripts/hang-evidence.sh` first writes what the
@@ -607,10 +611,10 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
   each phase took.
 
 `.github/workflows/ios-diag.yml` is a short loop for looking at the Unit
-plan's slow start on the runner, not a gate: on a manual dispatch or a push to a
-`ci-diag/**` branch it builds the plan once (cached by the iOS sources), then
-runs only the tests in several variants side by side (boot first, fewer tests
-at a time, Spotlight off, a smaller device), each with the diagnostics above.
+plan on the runner, not a gate, and only on a manual dispatch (`gh workflow run
+ios-diag.yml`): it builds the plan once (cached by the iOS sources), then runs
+only the tests on two runners side by side, on the deployment floor and on
+iOS 27.2, each with the diagnostics above and within 24 minutes.
   The xcresult is uploaded when it fails.
 
 All three are skipped on a draft PR; the two slow jobs also on a PR without

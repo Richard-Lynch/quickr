@@ -186,6 +186,13 @@ jobs:
           IOS_CI_DIAG: 1
           # Boot the simulator while the build runs (test.sh).
           IOS_SIM_PREBOOT: 1
+          # Not the deployment floor (27.0), until the runner image is fixed: on image
+          # xcode-27-arm64 20261216.0451 a booted iOS 27.0 simulator keeps the runner at a load
+          # of 400+ and the tests never get to run
+          # (https://github.com/actions/runner-images/issues/15553). Same model; the job fails
+          # if this runtime is not installed. Deleting this line returns CI to the floor:
+          # https://github.com/Richard-Lynch/quickr/issues/475
+          IOS_CI_RUNTIME: "27.2"
         run: make ios-check-ci
       # After a hang the test host, the simulator and the build service have kept the runner too
       # busy to upload anything or to finish the job, which then ran into its limit, was cancelled

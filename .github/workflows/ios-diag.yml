@@ -1,18 +1,15 @@
 name: iOS diag
 
-# A short loop for the slow start of the Unit plan on the runner
-# (https://github.com/Richard-Lynch/quickr/issues/429, https://github.com/Richard-Lynch/quickr/issues/254):
-# the time between the end of the build and the first test, and the tests that then hang.
+# A short loop for looking at the Unit plan on the runner
+# (https://github.com/Richard-Lynch/quickr/issues/429, https://github.com/Richard-Lynch/quickr/issues/254).
 # - `build` makes the Unit plan's test build once per state of the iOS sources and caches it.
-# - `tests` restores it and runs only the tests (`test-without-building`), once per variant,
-#   each on a runner of its own, with the host and load diagnostics on and no retry, so each
-#   variant's numbers are its own. A round is a boot, an install and the tests, not a build.
-# It is not a gate and nothing requires it: it runs on a manual dispatch and on a push to a
-# `ci-diag/**` branch (push one to try a change; delete the branch afterwards).
+# - `tests` restores it and runs only the tests (`test-without-building`), on the deployment
+#   floor and on iOS 27.2, each on a runner of its own, with the host and load diagnostics on
+#   and no retry. A round is a boot, an install and the tests, not a build.
+# It is not a gate and nothing requires it: it runs only on a manual dispatch. The floor leg
+# passing again is how https://github.com/Richard-Lynch/quickr/issues/475 is known to be done.
 on:
   workflow_dispatch:
-  push:
-    branches: ["ci-diag/**"]
 
 concurrency:
   group: ios-diag-${{ github.ref }}
@@ -87,14 +84,14 @@ jobs:
     strategy:
       fail-fast: false
       # macOS runners are shared with every pull request's iOS run.
-      max-parallel: 3
+      max-parallel: 2
       matrix:
         include:
-          - variant: runtime-27-2-a
-            runtime: "27.2"
-          - variant: runtime-27-2-b
-            runtime: "27.2"
-          - variant: runtime-27-2-c
+          # The deployment floor, as ios.yml runs it once the runner image is fixed.
+          - variant: floor
+            runtime: ""
+          # As ios.yml runs it meanwhile (https://github.com/actions/runner-images/issues/15553).
+          - variant: runtime-27-2
             runtime: "27.2"
     steps:
       - name: Host at job start
