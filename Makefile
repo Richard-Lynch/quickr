@@ -164,6 +164,15 @@ up: ## Build and run the full stack in docker (web on :8080)
 down: ## Stop the docker stack
 	docker compose down
 
+.PHONY: cleanup
+cleanup: ## Stop what this worktree started: its iOS simulator clone and the docker stack (see the agent-cleanup skill)
+	@$(IOS_SCRIPTS)/sim-clone.sh --delete "$(IOS_SIM_MIN)" || echo "cleanup: no simulator clone removed for this worktree (none, or no Xcode here)"
+	@first="$$(docker compose ps -q 2>/dev/null | head -1)"; \
+	if [ -z "$$first" ]; then echo "cleanup: no docker stack running"; exit 0; fi; \
+	owner="$$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' "$$first")"; \
+	if [ "$$owner" = "$(CURDIR)" ]; then docker compose down; \
+	else echo "cleanup: the docker stack was started from $$owner, not this worktree; left running"; fi
+
 .PHONY: seed-docker
 seed-docker: ## Load demo data into the docker stack
 	docker compose exec backend python scripts/seed.py
