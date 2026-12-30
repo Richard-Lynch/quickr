@@ -85,35 +85,56 @@ run_plan 1 "$result" "${IOS_TEST_ACTION:-test}" "$@" || status=$?
 sim_preboot_stop
 # A run killed for silence with its tests running is retried, IOS_TEST_HANG_RETRIES times (default
 # 0; CI sets 1): the tests only, on the build that is there, into a result bundle of its own. A
-# hang that is a flake then costs minutes instead of the run. Any other failure is final, and so
-# is a hang in a run where a test had already failed: a passing retry would hide that failure
-# (xcodebuild's whole output is read for it, also what came while the evidence was collected).
+# hang that is a flake then costs minutes instead of the run. A hang in a run where a test had
+# already failed is final: a passing retry would hide that failure (xcodebuild's whole output is
+# read for it, also what came while the evidence was collected).
+#
+# A run whose every failure is a test that ran out of its time limit is retried the same way,
+# IOS_TEST_TIME_LIMIT_RETRIES times (default 0; ios.yml sets 1 while its runner is starved,
+# https://github.com/Richard-Lynch/quickr/issues/475). Any other failure with them is final.
+# Both kinds share the count: with each at 1, the tests run twice at most.
+summary() { [[ -z "${GITHUB_STEP_SUMMARY:-}" ]] || printf "$@" >>"$GITHUB_STEP_SUMMARY"; }
 tries=0
-while (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silence ]]; do
-  ci_sim_down
-  (( tries < ${IOS_TEST_HANG_RETRIES:-0} )) || break
-  if ! failed="$(python3 "$(dirname "$0")/unfinished-tests.py" --failed "$raw_log")"; then
-    warn "could not read $raw_log to see whether a test failed before the hang: not retrying"
+while (( status != 0 )); do
+  if (( status == 124 )) && [[ "$(cat "$kill_file" 2>/dev/null)" == test-silence ]]; then
+    ci_sim_down
+    (( tries < ${IOS_TEST_HANG_RETRIES:-0} )) || break
+    if ! failed="$(python3 "$(dirname "$0")/unfinished-tests.py" --failed "$raw_log")"; then
+      warn "could not read $raw_log to see whether a test failed before the hang: not retrying"
+      break
+    fi
+    if [[ -n "$failed" ]]; then
+      note="the $plan plan hung after these tests had failed, so it is not retried:"
+      echo "ios: $note" >&2
+      sed 's/^/  /' <<<"$failed" >&2
+      summary '### iOS tests failed, then hung\n\n%s\n\n%s\n\n' "$note" "$(sed 's/^/- /' <<<"$failed")"
+      status=65
+      break
+    fi
+    tries=$((tries + 1))
+    title="iOS tests hung and were retried"
+    note="the $plan plan hung with its tests running and was killed by the watchdog; retry $tries of ${IOS_TEST_HANG_RETRIES} (tests only, same build). Evidence: $(dirname "$result")/hang-evidence-$tries"
+    names=""
+  elif (( status != 124 && tries < ${IOS_TEST_TIME_LIMIT_RETRIES:-0} )); then
+    if ! names="$(python3 "$(dirname "$0")/unfinished-tests.py" --only-time-limits "$raw_log")"; then
+      warn "could not read $raw_log to see why the tests failed: not retrying"
+      break
+    fi
+    [[ -n "$names" ]] || break
+    tries=$((tries + 1))
+    title="iOS tests ran out of time and were retried"
+    note="every failure of the $plan plan was a test that ran out of its time limit; retry $tries of ${IOS_TEST_TIME_LIMIT_RETRIES} (tests only, same build). The tests:"
+  else
     break
   fi
-  if [[ -n "$failed" ]]; then
-    note="the $plan plan hung after these tests had failed, so it is not retried:"
-    echo "ios: $note" >&2
-    sed 's/^/  /' <<<"$failed" >&2
-    [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && printf '### iOS tests failed, then hung\n\n%s\n\n%s\n\n' "$note" "$(sed 's/^/- /' <<<"$failed")" >>"$GITHUB_STEP_SUMMARY"
-    status=65
-    break
-  fi
-  tries=$((tries + 1))
-  note="the $plan plan hung with its tests running and was killed by the watchdog; retry $tries of ${IOS_TEST_HANG_RETRIES} (tests only, same build). Evidence: $(dirname "$result")/hang-evidence-$tries"
   echo "ios: $note" >&2
-  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::warning title=iOS tests hung::$note"
-  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] && printf '### iOS tests hung and were retried\n\n%s\n\n' "$note" >>"$GITHUB_STEP_SUMMARY"
+  [[ -z "$names" ]] || sed 's/^/  /' <<<"$names" >&2
+  [[ -n "${GITHUB_ACTIONS:-}" ]] && echo "::warning title=$title::$note ${names//$'\n'/, }"
+  summary '### %s\n\n%s\n\n' "$title" "$note"
+  [[ -z "$names" ]] || summary '%s\n\n' "$(sed 's/^/- /' <<<"$names")"
   status=0
   run_plan $((tries + 1)) "${result%.xcresult}-retry$tries.xcresult" test-without-building "$@" || status=$?
-  if (( status == 0 )) && [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf 'The retry passed.\n\n' >>"$GITHUB_STEP_SUMMARY"
-  fi
+  if (( status == 0 )); then summary 'The retry passed.\n\n'; else summary 'The retry failed too (status %s).\n\n' "$status"; fi
 done
 diag_stop
 mark "end-status-$status"

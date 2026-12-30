@@ -606,7 +606,10 @@ ready for review, new commits) and on a manual dispatch. Four jobs:
   the simulator's log, the Mac's load), and the tests are retried once on the same
   build (`IOS_TEST_HANG_RETRIES=1`); the job summary says so, and the evidence is
   uploaded either way. A second hang fails the job, and a hang after a test
-  had failed is not retried. `IOS_CI_DIAG=1` prints the runner's size and, every
+  had failed is not retried. While CI is on iOS 27.2, a run whose every failure
+  is a test that ran out of its time limit is retried once too
+  (`IOS_TEST_TIME_LIMIT_RETRIES=1`); any other failure beside them is final, and
+  the two retries share one count. `IOS_CI_DIAG=1` prints the runner's size and, every
   30 s, its load (`ios-diag:` lines); the job summary gets a table of how long
   each phase took.
 

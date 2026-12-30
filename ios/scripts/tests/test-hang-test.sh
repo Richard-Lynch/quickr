@@ -22,6 +22,13 @@ cat >"$tmp/bin/xcodebuild" <<SH
 action="\${!#}"
 echo "\$action \$*" >>"$tmp/calls"
 hang() { echo "◇ Test run started."; echo "◇ Test stuck() started."; echo "◇ Test fine() started."; echo "✔ Test fine() passed after 0.1 seconds."; sleep 120; }
+limits() {
+  echo "◇ Test run started."; echo "◇ Test slow() started."; echo "◇ Test slower() started."
+  echo "✘ Test slow() recorded an issue at A.swift:9:2: Time limit was exceeded: 300.000 seconds"
+  echo "✘ Test slower() recorded an issue at B.swift:4:6: Time limit was exceeded: 300.000 seconds"
+  echo "✘ Suite ATests failed after 300.1 seconds with 1 issue."
+  echo "✘ Test run with 2 tests in 2 suites failed after 300.2 seconds with 2 issues."
+}
 case "\$action:\${FAKE_TEST:-hang}" in
   test:hang | test:always | test-without-building:always) hang ;;
   test:build-hang) echo "Compiling"; sleep 120 ;;
@@ -29,6 +36,9 @@ case "\$action:\${FAKE_TEST:-hang}" in
   test:fail-then-hang) echo "◇ Test broken() started."; echo "✘ Test broken() recorded an issue at A.swift:3:5: Expectation failed"
     echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; hang ;;
   test:late-fail) (sleep 4; echo "Test Case '-[LegacyTests testLate]' failed (0.3 seconds).") & hang ;;
+  test:limits | test:limits-twice | test-without-building:limits-twice) limits; echo "** TEST FAILED **"; exit 65 ;;
+  test:limits-and-fail) limits; echo "✘ Test broken() recorded an issue at A.swift:3:5: Expectation failed"
+    echo "✘ Test broken() failed after 0.2 seconds with 1 issue."; echo "** TEST FAILED **"; exit 65 ;;
   *) echo "◇ Test run started."; echo "** TEST SUCCEEDED **" ;;
 esac
 SH
@@ -53,7 +63,7 @@ chmod +x "$tmp/bin/"*
 n=0
 run() {
   n=$((n + 1)); dir="$tmp/results-$n"; : >"$tmp/calls"; : >"$tmp/xcrun.calls"; : >"$tmp/summary"
-  out="$(env -u IOS_SIM_PREBOOT -u IOS_TEST_HANG_RETRIES -u GITHUB_ACTIONS PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+  out="$(env -u IOS_SIM_PREBOOT -u IOS_TEST_HANG_RETRIES -u IOS_TEST_TIME_LIMIT_RETRIES -u GITHUB_ACTIONS PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
     CI=true IOS_BUILD_DIR="$tmp/build" IOS_RESULT_BUNDLE="$dir/Unit.xcresult" IOS_HANG_EVIDENCE="$tmp/bin/evidence" \
     IOS_WATCHDOG_SILENCE_SECS=30 IOS_WATCHDOG_TEST_SILENCE_SECS=3 IOS_WATCHDOG_HEARTBEAT_SECS=0 \
     GITHUB_STEP_SUMMARY="$tmp/summary" "$@" "$here/../test.sh" Unit "$UDID" CODE_SIGNING_ALLOWED=NO 2>&1)"; status=$?
@@ -115,6 +125,31 @@ printf '#!/bin/sh\nmkdir "$(dirname "$2")/xcodebuild-output.log"\n' >"$tmp/bin/b
 chmod +x "$tmp/bin/block-log"
 run IOS_TEST_HANG_RETRIES=1 IOS_HANG_EVIDENCE="$tmp/bin/block-log"
 check "the first attempt's output unreadable: not retried" 124 "$status" "not retrying"
+
+# Tests that ran out of their time limit, and nothing else: one retry (IOS_TEST_TIME_LIMIT_RETRIES).
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits
+check "only time limits: retried once, and the passing retry counts" 0 "$status" "retry 1 of 1"
+[[ "$(sed -n 2p "$tmp/calls")" == "test-without-building "*"-resultBundlePath $dir/Unit-retry1.xcresult"* ]] \
+  || fail "the time-limit retry was not tests only, into its own bundle: $(cat "$tmp/calls")"
+grep -q "ran out of time and were retried" "$tmp/summary" && grep -q -- "- Test slow()" "$tmp/summary" \
+  && grep -q -- "- Test slower()" "$tmp/summary" && grep -q "The retry passed" "$tmp/summary" \
+  && echo "ok   the job summary says so and names the tests" || fail "summary: $(cat "$tmp/summary")"
+grep -q "simctl shutdown" "$tmp/xcrun.calls" && fail "the simulator was shut down before a time-limit retry"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-and-fail
+check "a time limit and a real failure: not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a real failure beside time limits was retried: $(cat "$tmp/calls")"
+grep -q "retried" "$tmp/summary" && fail "the summary mentions a retry: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=limits-twice
+check "time limits twice: the run fails" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 2 )) || fail "time limits twice made $(wc -l <"$tmp/calls") calls, not 2"
+grep -q "The retry failed too" "$tmp/summary" && ! grep -q "The retry passed" "$tmp/summary" \
+  && echo "ok   the summary says the retry failed" || fail "summary: $(cat "$tmp/summary")"
+run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=limits
+check "without IOS_TEST_TIME_LIMIT_RETRIES time limits fail at once" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "time limits were retried without the setting: $(cat "$tmp/calls")"
+run IOS_TEST_HANG_RETRIES=1 IOS_TEST_TIME_LIMIT_RETRIES=1 FAKE_TEST=fail
+check "a failure with no time limit is not retried" 65 "$status"
+(( $(wc -l <"$tmp/calls") == 1 )) || fail "a plain failure was retried: $(cat "$tmp/calls")"
 
 run IOS_TEST_HANG_RETRIES=1 FAKE_TEST=pass
 check "a passing run is one call" 0 "$status"

@@ -193,6 +193,10 @@ jobs:
           # if this runtime is not installed. Deleting this line returns CI to the floor:
           # https://github.com/Richard-Lynch/quickr/issues/475
           IOS_CI_RUNTIME: "27.2"
+          # With it, and removed with it: on 27.2 the runner is still starved, and about one run
+          # in three had tests run out of their own time limit before the first one finished.
+          # A run whose every failure is such a time limit is retried once (test.sh).
+          IOS_TEST_TIME_LIMIT_RETRIES: 1
         run: make ios-check-ci
       # After a hang the test host, the simulator and the build service have kept the runner too
       # busy to upload anything or to finish the job, which then ran into its limit, was cancelled
