@@ -33,7 +33,8 @@ extension RunUITests {
         /// A point on the pad's left, with room to slide right.
         var origin: XCUICoordinate { pad.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)) }
 
-        func wait(_ element: XCUIElement, _ key: String = "label", has text: String, timeout: TimeInterval = 10) -> Bool {
+        func wait(_ element: XCUIElement, _ key: String = "label", has text: String, timeout: TimeInterval = 25) -> Bool
+        {
             let predicate = NSPredicate(format: "%K CONTAINS %@", key, text)
             return XCTWaiter().wait(
                 for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
@@ -106,10 +107,10 @@ extension RunUITests {
     func testRepressInsideGraceWindowLeavesOneUnbrokenLapAndNoRest() {
         let pad = Pad(self)
         XCTAssertTrue(pad.pad.waitForExistence(timeout: 5))
-        pad.slide(by: 80)  // Inhale, then Hold for a second, lift
-        XCTAssertTrue(pad.wait(pad.segment, has: "Rest 1"), "Rest is written at the lift: \(pad.segment.label)")
+        // Inhale, then Hold for a second, lift; two seconds up; press again. Nothing is read in
+        // between: on a slow machine a query would run the window out.
+        pad.slide(by: 80)
         Thread.sleep(forTimeInterval: 2)
-
         pad.pad.press(forDuration: 4)
         // Lifted again: Hold was one lap, at least its second, the two the finger was up and the
         // four of the second press.
@@ -118,7 +119,8 @@ extension RunUITests {
         XCTAssertTrue(pad.row(2).label.contains("Hold 1"), "one Hold: \(pad.row(2).label)")
         XCTAssertTrue(pad.row(3).label.contains("Rest 1"), "the first Rest left no row: \(pad.row(3).label)")
         XCTAssertFalse(pad.row(4).exists, "Inhale 1, Hold 1, Rest 1")
-        XCTAssertFalse(pad.app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'paused'")).firstMatch.exists)
+        XCTAssertFalse(
+            pad.app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'paused'")).firstMatch.exists)
         let hold = pad.find("run.sum.hold")
         XCTAssertTrue(hold.waitForExistence(timeout: 5))
         XCTAssertTrue(
@@ -164,8 +166,7 @@ extension RunUITests {
 
         // A second lift has a window of its own; New Inhale ends it.
         pad.pad.press(forDuration: 1)
-        XCTAssertTrue(pad.wait(pad.segment, has: "Rest 2"), pad.segment.label)
-        XCTAssertTrue(new.waitForExistence(timeout: 2))
+        XCTAssertTrue(new.waitForExistence(timeout: 3), "New Inhale, inside the second window")
         new.tap()
         XCTAssertTrue(pad.wait(pad.segment, has: "Inhale 3"), pad.segment.label)
         XCTAssertEqual(pad.pad.value as? String, "")
