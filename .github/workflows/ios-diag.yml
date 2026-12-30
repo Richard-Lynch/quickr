@@ -82,36 +82,39 @@ jobs:
     name: tests (${{ matrix.variant }})
     needs: build
     runs-on: xcode-27
-    timeout-minutes: 30
+    # A leg that starves must free its runner: 9 min of tests, then 3 for the stop and the upload.
+    timeout-minutes: 13
     strategy:
       fail-fast: false
+      # macOS runners are shared with every pull request's iOS run.
+      max-parallel: 2
       matrix:
+        # Most informative first. Without the pre-boot and with the boot waited for were measured
+        # on 30 Dec (no difference), so they are no longer legs.
         include:
           # As ios.yml runs it.
           - variant: as-ci
             preboot: "1"
             width: "4"
-          # xcodebuild boots the simulator itself, as before the pre-boot.
-          - variant: no-preboot
-            preboot: "0"
-            width: "4"
-          # The simulator is booted, and waited for, before xcodebuild starts.
-          - variant: boot-first
+          # The host's own background agents stopped first (the runner is thrown away after).
+          - variant: quiet-host
             preboot: wait
             width: "4"
-          - variant: width-2
-            preboot: wait
-            width: "2"
-          - variant: spotlight-off
-            preboot: wait
-            width: "4"
-            spotlight: "off"
+            quiet: "host"
           # For the numbers only: the Unit plan's device is the owner's choice (ios/project.yml).
           - variant: smaller-device
             preboot: wait
             width: "4"
             model: iPhone 16
+          - variant: width-2
+            preboot: wait
+            width: "2"
     steps:
+      - name: Host at job start
+        run: |
+          uptime
+          sysctl -n kern.memorystatus_level vm.swapusage || true
+          ps -Aro %cpu,rss,comm | head -11
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -130,14 +133,23 @@ jobs:
             ios/build/spm
           key: ${{ needs.build.outputs.key }}
           fail-on-cache-miss: true
-      - name: Spotlight indexing off
-        if: matrix.spotlight == 'off'
-        run: sudo mdutil -a -i off
+      - name: Quiet the host
+        if: matrix.quiet == 'host'
+        timeout-minutes: 2
+        run: |
+          sudo mdutil -a -i off || true
+          for name in Siri BackgroundShortcutRunner assistantd siriactionsd siriknowledged photoanalysisd mediaanalysisd suggestd; do
+            killall -9 "$name" 2>/dev/null && echo "stopped $name" || echo "not running: $name"
+          done
+          sleep 20
+          uptime
+          ps -Aro %cpu,rss,comm | head -11
       - name: Unit plan, tests only
-        timeout-minutes: 22
+        timeout-minutes: 9
         env:
-          IOS_WATCHDOG_SILENCE_MIN: 12
-          IOS_WATCHDOG_TEST_SILENCE_MIN: 5
+          IOS_WATCHDOG_SILENCE_MIN: 5
+          IOS_WATCHDOG_TEST_SILENCE_MIN: 2
+          IOS_WATCHDOG_ON_HANG_SECS: 100
           IOS_TEST_ACTION: test-without-building
           IOS_TEST_PARALLEL_WIDTH: ${{ matrix.width }}
           IOS_SIM_PREBOOT: ${{ matrix.preboot }}
@@ -151,14 +163,14 @@ jobs:
       # As ios.yml: a job that runs into its limit keeps no log.
       - name: Stop the simulator and the build services
         if: always()
-        timeout-minutes: 4
+        timeout-minutes: 1
         run: |
-          perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown all || echo "simctl shutdown all: status $?"
+          perl -e 'alarm 30; exec @ARGV' xcrun simctl shutdown all || echo "simctl shutdown all: status $?"
           killall -9 xcodebuild SWBBuildService DTServiceHub launchd_sim com.apple.CoreSimulator.CoreSimulatorService 2>&1 || true
           uptime; memory_pressure -Q || true
       - name: Upload results and hang evidence
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-diag-${{ matrix.variant }}

@@ -494,11 +494,13 @@ diag_host() {
   echo "ios-diag: Spotlight: $(mdutil -s / 2>&1 | tr '\n' ' ')" >&2
 }
 diag_line() {
-  local limit='alarm 10; exec @ARGV' free swap busy
-  free="$(perl -e "$limit" memory_pressure -Q 2>/dev/null | awk -F': ' '/free percentage/ { print $2 }')"
-  swap="$(perl -e "$limit" vm_stat 2>/dev/null | awk '/Swapouts/ { gsub(/\./, "", $2); print $2 }')"
-  busy="$(perl -e "$limit" ps -Aro %cpu,rss,comm 2>/dev/null | awk 'NR > 1 && NR <= 6 { n = split($3, p, "/"); printf "%s %s%% %dMB; ", p[n], $1, $2 / 1024 }')"
-  echo "ios-diag: $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ print $1 }'), memory free ${free:-?}, swapouts ${swap:-?}, busiest: ${busy:-?}" >&2
+  # Every reading is bounded and may fail: on a starved machine a slow one must not end the loop.
+  local limit='alarm 10; exec @ARGV' free swap busy load
+  free="$(perl -e "$limit" sysctl -n kern.memorystatus_level 2>/dev/null || true)"
+  swap="$(perl -e "$limit" sysctl -n vm.swapusage 2>/dev/null | awk '{ print $6 }' || true)"
+  busy="$(perl -e "$limit" ps -Aro %cpu,rss,comm 2>/dev/null | awk 'NR > 1 && NR <= 9 { n = split($3, p, "/"); printf "%s%s %s%% %dMB; ", p[n], ($3 ~ /CoreSimulator|RuntimeRoot/ ? "(sim)" : ""), $1, $2 / 1024 }' || true)"
+  load="$(perl -e "$limit" sysctl -n vm.loadavg 2>/dev/null | tr -d '{}' | awk '{ print $1 }' || true)"
+  echo "ios-diag: $(date -u +%H:%M:%S) load ${load:-?}, memory free ${free:-?}%, swap used ${swap:-?}, busiest: ${busy:-?}" >&2
 }
 diag_start() {
   # The sleep is waited for, so the TERM from diag_stop ends the loop at once.
