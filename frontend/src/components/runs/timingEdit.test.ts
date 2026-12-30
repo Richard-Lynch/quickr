@@ -9,8 +9,10 @@ import {
   fromLocalInput,
   joinLocal,
   localTimeNote,
+  needsLevel4,
   nudgeRange,
   nudgeTarget,
+  SERVER_BEHIND,
   splitLocal,
   timingFieldOf,
   toLocalSeconds,
@@ -382,14 +384,61 @@ describe('the level-4 fields through a save (run-epic.md §1.2, §1.4)', () => {
     expect(sent(withSegmentStep(draft, 0, null))?.[0]?.lap_type).toBe('inhale');
   });
 
-  it('sends neither key for a timing that has neither, nor to a level-3 server', () => {
+  it('sends neither key for a timing that has neither', () => {
     const plain = checkTimingDraft(draftFromTiming(timing), steps, NOW).edit;
     for (const s of plain?.segments ?? [])
       expect(Object.keys(s).sort()).toEqual(['ended_at', 'kind', 'step']);
-    const old = checkTimingDraft(draftFromTiming(typed), steps, NOW, false).edit;
-    expect(old?.segments).toHaveLength(4);
-    for (const s of old?.segments ?? [])
-      expect(Object.keys(s).sort()).toEqual(['ended_at', 'kind', 'step']);
+  });
+
+  // Review F3 of https://github.com/Richard-Lynch/quickr/pull/474
+  describe('to a level-3 server', () => {
+    const breath = ['inhale', 'hold', 'exhale', 'rest'].map((key) => ({ key, label: key }));
+    const lap = (key: string, from: string, to: string) => ({
+      ...seg('lap', null, `${key} 1`, from, to, 0),
+      lap_type: key,
+    });
+    const rotation: Timing = {
+      ...timing,
+      skipped: [],
+      segments: [
+        lap('inhale', '07:00:00.000', '07:02:00.000'),
+        lap('hold', '07:02:00.000', '07:04:00.000'),
+        lap('exhale', '07:04:00.000', '07:06:00.000'),
+        lap('rest', '07:06:00.000', '07:09:00.000'),
+      ],
+    };
+    const old = (draft: TimingDraft) => checkTimingDraft(draft, steps, NOW, false, breath);
+
+    it('sends neither key when every lap has the type rotation gives it', () => {
+      const draft = draftFromTiming(rotation);
+      expect(needsLevel4(draft, breath)).toBe(false);
+      const edit = old(draft).edit;
+      expect(edit?.segments).toHaveLength(4);
+      for (const s of edit?.segments ?? [])
+        expect(Object.keys(s).sort()).toEqual(['ended_at', 'kind', 'step']);
+    });
+
+    it('refuses a save whose edited laps no longer follow rotation, where it used to strip them', () => {
+      // Remove Hold: Exhale and Rest keep their types, which a level-3 server would rename.
+      const loaded = draftFromTiming(rotation);
+      const draft = { ...loaded, segments: loaded.segments.filter((_, i) => i !== 1) };
+      expect(draft.segments.map((s) => s.lap_type)).toEqual(['inhale', 'exhale', 'rest']);
+      expect(needsLevel4(draft, breath)).toBe(true);
+      const checked = old(draft);
+      expect(checked.edit).toBeNull();
+      expect(checked.errors['']).toBe(SERVER_BEHIND);
+      // The same draft saves, typed, once the server is at level 4.
+      expect(
+        checkTimingDraft(draft, steps, NOW, true, breath).edit?.segments.map((s) => s.lap_type),
+      ).toEqual(['inhale', 'exhale', 'rest']);
+    });
+
+    it('refuses a flagged segment and a named lap', () => {
+      expect(old(draftFromTiming(typed)).errors['']).toBe(SERVER_BEHIND);
+      const flagged = draftFromTiming(rotation);
+      flagged.segments[0] = { ...segAt(flagged, 0), excluded: true };
+      expect(old(flagged).edit).toBeNull();
+    });
   });
 });
 

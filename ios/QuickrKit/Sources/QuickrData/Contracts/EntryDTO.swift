@@ -227,7 +227,8 @@ public struct TimingEditDTO: Codable, Sendable, Hashable {
     }
 
     /// `level4` false (the server reports a level below 4, run-epic.md §1.9) sends no level-4
-    /// field; the form disables such a save when the edit needs one (`ServerLevelGate`).
+    /// field. Only for an edit that doesn't need one (`TimingDraft.Edit.needsLevel4`):
+    /// `TopicWrites.updateEntryTiming` refuses any other before it builds this.
     public init(_ edit: TimingDraft.Edit, level4: Bool = true) {
         startedAt = RunInstant.format(edit.startedAt)
         segments = edit.segments.map {

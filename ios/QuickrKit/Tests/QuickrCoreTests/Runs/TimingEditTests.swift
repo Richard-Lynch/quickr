@@ -382,7 +382,7 @@ import Testing
         let edit = try #require(r.edit)
         #expect(edit.segments.map(\.lapType) == ["inhale", "rest", "inhale"])
         #expect(edit.segments.map(\.excluded) == [false, false, true])
-        #expect(edit.needsLevel4)
+        #expect(edit.needsLevel4(laps: Self.smoke.laps))
         let rebuilt = edit.timing(timer: Self.smoke, terminalId: "s1")
         #expect(rebuilt.segments.map(\.label) == ["Inhale 1", "Rest 1", "Inhale 2"])
         #expect(rebuilt.segments.map(\.lapType) == ["inhale", "rest", "inhale"])
@@ -405,7 +405,7 @@ import Testing
         #expect(rebuilt.marks.map(\.id) == ["m1"], "a mark outside the new range is dropped")
         // A lap turned into a step loses its type; a plain run needs no level-4 field.
         var plain = Self.draft()
-        #expect(try #require(plain.check(steps: Self.steps, now: Self.now).edit).needsLevel4 == false)
+        #expect(try #require(plain.check(steps: Self.steps, now: Self.now).edit).needsLevel4(laps: []) == false)
         plain.setSegmentStep(1, "coffee")
         #expect(plain.segments[1].lapType == nil)
     }

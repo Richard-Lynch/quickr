@@ -30,6 +30,15 @@ public enum ServerLevelGate {
         status.serverSupports(level: runEpicLevel) || !needsRunEpicLevel(timing, timer: timer)
     }
 
+    /// "Save times" on `edit` (review F3 of https://github.com/Richard-Lynch/quickr/pull/474):
+    /// disabled while the server is behind when the edit as it stands needs a level-4 field
+    /// (`TimingDraft.Edit.needsLevel4`). `editTimesEnabled` reads the loaded timing; an edit can
+    /// come to need one (a removed lap leaves the later ones out of rotation), and
+    /// `TopicWrites.updateEntryTiming` refuses such a save whatever the form does.
+    public static func saveTimesEnabled(_ edit: TimingDraft.Edit, timer: TopicTimer?, status: SyncStatus) -> Bool {
+        status.serverSupports(level: runEpicLevel) || !edit.needsLevel4(laps: timer?.laps ?? [])
+    }
+
     /// Whether an edit of `timing` needs the level-4 fields: a lap whose type isn't the one plain
     /// rotation gives it (it was named; a timing doesn't say so directly), an excluded segment, or
     /// a mark. `timer` is the run's version's; nil (unknown) reads any typed lap as named.

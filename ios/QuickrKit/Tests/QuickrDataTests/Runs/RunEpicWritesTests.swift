@@ -107,6 +107,34 @@ extension RunWritesTests {
         #expect(try await writes.exclude(runId: runId, target: UUID().wireString, excluded: true) == nil)
     }
 
+    @Test("run-epic §1.4 · review F1: two excludes of one segment arrive in the order made, whatever is retried")
+    func excludesOfOneTargetArriveInOrder() async throws {
+        let (h, writes, runId) = try await started()
+        let lap = try RunMoveTests.appended(try await writes.lap(runId: runId)).id.lowercased()
+        _ = try await h.outbox().flushNow()
+        h.wall.advance(by: 10)
+        let on = try RunMoveTests.appended(try await writes.exclude(runId: runId, target: lap, excluded: true))
+        let other = try RunMoveTests.appended(try await writes.exclude(runId: runId, target: runId, excluded: true))
+        let off = try RunMoveTests.appended(try await writes.exclude(runId: runId, target: lap, excluded: false))
+        #expect(try h.localRun(runId)?.state.open?.excluded == false, "the owner's last choice")
+        h.server.inject(
+            where: { RunMoveTests.isEvent($0) && RunMoveTests.type($0) == "exclude" },
+            .respond(header(FakeServer.problem(503, "unavailable"))))
+        _ = try await h.outbox().flushNow()
+        #expect(
+            RunMoveTests.types(h) == ["start", "lap", "exclude", "exclude"],
+            "the first is retried; the other segment's goes; the second of the same segment waits")
+        #expect(try h.item(on.id)?.state.isActive == true)
+        #expect(try h.item(other.id) == nil)
+        #expect(try h.item(off.id)?.attempts == 0)
+        _ = try await h.outbox().flushNow()
+        #expect(RunMoveTests.types(h) == ["start", "lap", "exclude", "exclude", "exclude", "exclude"])
+        let server = try #require(h.server.run(runId))
+        #expect(server.events.suffix(2).map(\.event.id) == [on.id.lowercased(), off.id.lowercased()])
+        #expect(server.state.open?.excluded == false, "the last one made wins")
+        #expect(server.state.segments.first?.excluded == true)
+    }
+
     @Test("run-epic §1.4 · an entry's exclude names a segment's event id or the run id; never on an edited timing")
     func excludeFromAnEntry() async throws {
         let h = try OutboxHarness()

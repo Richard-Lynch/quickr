@@ -47,9 +47,12 @@ public final class EntryActionsModel {
     public private(set) var moveQueued = false
     /// A Move confirmed here is being enqueued.
     public private(set) var moving = false
-    /// Edit times waits: a remove or move is being enqueued or is queued (an edit would void it,
-    /// `run_edited`).
-    public var holdsEditTimes: Bool { removing || removeQueued || moving || moveQueued }
+    /// An exclude of the entry's run is queued (run-epic.md §1.4): Edit times waits for it too. On
+    /// a server below level 4 it stays queued until the server's update (§1.9).
+    public private(set) var excludeQueued = false
+    /// Edit times waits: a remove or move is being enqueued, or a remove, move or exclude is
+    /// queued (an edit would void it, `run_edited`).
+    public var holdsEditTimes: Bool { removing || removeQueued || moving || moveQueued || excludeQueued }
     /// What Move can do now (lap-move.md §3.5): read with the outbox, and after
     /// `loadRunEvents()`. `.needsEvents` until read.
     public private(set) var moveAvailability: EntryMoveAvailability = .needsEvents
@@ -153,6 +156,7 @@ public final class EntryActionsModel {
         let items = try await store.outbox.items(topicId: topicId.wireString)
         removeQueued = queues(.remove, items)
         moveQueued = queues(.move, items)
+        excludeQueued = queues(.exclude, items)
         await readMoveAvailability()
     }
 
@@ -161,6 +165,7 @@ public final class EntryActionsModel {
             for try await snapshot in store.observeOutbox(refresh: refresh?.stream()) {
                 removeQueued = queues(.remove, snapshot.items)
                 moveQueued = queues(.move, snapshot.items)
+                excludeQueued = queues(.exclude, snapshot.items)
                 await readMoveAvailability()
             }
         } catch {}

@@ -61,6 +61,31 @@ extension RunLocalViewTests {
         #expect(acked.state.open?.startedAt == ms(60))
     }
 
+    @Test("run-epic §1.6 · review F5: Carry on over a stop that ended the owner's pause leaves that pause open")
+    func entryOnlyCarryOnKeepsAStopEndedPauseOpen() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [])
+        let (runId, synced) = try await Self.stoppedAndSynced(h)
+        // A pause made offline at 0:70 that reached the server after the automatic stop at 0:90:
+        // the stop ended it (no resume), and an earlier one the owner resumed.
+        var entry = synced
+        let resumed = RunPause(start: ms(10), end: ms(20), id: "p1", startId: "p1", endId: "r1")
+        let late = RunPause(start: ms(70), end: ms(90), id: "p2", startId: "p2", endId: nil)
+        entry.timing?.pauses = [resumed, late]
+        try Self.autoEnded(h, entry)
+        h.wall.advance(by: 3600)
+        let reopen = try Self.appended(try await h.runs().reopen(runId: runId, gap: .active))
+        let at = try h.at(reopen)
+
+        let run = try #require(try h.localRun(runId))
+        #expect(run.resuming)
+        #expect(run.status == .paused, "as the server's fold: the stop no longer ends the pause")
+        #expect(run.state.pausedSince == ms(70))
+        #expect(run.state.pauses == [resumed], "the resumed pause stays closed; no gap pause")
+        #expect(run.state.open?.startedAt == ms(60))
+        #expect(RunPresentation.activeMs(run.state, now: at) == ms(70) - ms(0) - 10_000, "the time away isn't active")
+    }
+
     @Test("run-epic §1.6 · a reopen without gap from an entry still synthesises the gap pause")
     func testEntryOnlyResumeStillSynthesisesGapPause() async throws {
         let h = try OutboxHarness()

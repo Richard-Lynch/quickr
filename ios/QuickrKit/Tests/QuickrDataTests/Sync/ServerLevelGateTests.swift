@@ -50,6 +50,34 @@ import Testing
         #expect(ServerLevelGate.editTimesEnabled(named, timer: Self.smoke, status: Self.status(4)))
     }
 
+    /// Review F3 of https://github.com/Richard-Lynch/quickr/pull/474: the save is judged on the
+    /// edit as it stands, not on the timing it was loaded from.
+    @Test func aSaveIsGatedOnTheEditedResult() {
+        func edit(_ types: [String?], excluded: Int? = nil) -> TimingDraft.Edit {
+            TimingDraft.Edit(
+                startedAt: 0,
+                segments: types.enumerated().map { i, type in
+                    .init(kind: .lap, step: nil, endedAt: (i + 1) * 1000, lapType: type, excluded: i == excluded)
+                }, skipped: [], pauses: [])
+        }
+        let laps = Self.smoke.laps
+        let behind = Self.status(3)
+        let loaded = edit(["inhale", "hold", "exhale", "rest"])
+        #expect(!loaded.needsLevel4(laps: laps), "rotation: leaving the types out says the same")
+        #expect(ServerLevelGate.saveTimesEnabled(loaded, timer: Self.smoke, status: behind))
+        // Hold removed: a level-3 server would save Inhale, Hold, Exhale.
+        let removed = edit(["inhale", "exhale", "rest"])
+        #expect(removed.needsLevel4(laps: laps))
+        #expect(!ServerLevelGate.saveTimesEnabled(removed, timer: Self.smoke, status: behind))
+        #expect(ServerLevelGate.saveTimesEnabled(removed, timer: Self.smoke, status: Self.status(4)))
+        #expect(ServerLevelGate.saveTimesEnabled(removed, timer: Self.smoke, status: Self.status(nil)))
+        // An added lap names nothing and rotates on either server; a flag always needs level 4.
+        #expect(!edit(["inhale", "hold", nil]).needsLevel4(laps: laps))
+        #expect(edit(["inhale", "hold"], excluded: 0).needsLevel4(laps: laps))
+        #expect(edit(["inhale"]).needsLevel4(laps: []), "unknown lap types: any typed lap")
+        #expect(!ServerLevelGate.saveTimesEnabled(edit(["inhale"]), timer: nil, status: behind))
+    }
+
     /// While the server is behind, a save sends the level-3 shape: no `lap_type`, no `excluded`.
     @Test func aSaveToAnOlderServerSendsNoLevel4Field() throws {
         let edit = TimingDraft.Edit(

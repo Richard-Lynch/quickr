@@ -14,7 +14,8 @@
  * Objects are recognised by shape (the keys every server sends for them), not by route: the
  * same shapes are nested in many responses (an entry page, the change feed, a run's reply to an
  * event). The generated schemas strip keys they don't know, so a default added to an object that
- * only looks like one of these shapes is harmless.
+ * only looks like one of these shapes is harmless, except inside a free-form map, whose keys are
+ * the user's or another system's: those ({@link FREE_FORM}) are never read or changed.
  */
 import { isCachedResponse } from '../lib/runs/serverClock';
 import { API_LEVEL_HEADER, parseApiLevel } from './clientVersion';
@@ -88,8 +89,29 @@ function fillObject(o: Json): boolean {
 }
 
 /**
- * Fill every missing level-4 key in `value`, in place, all the way down. True when anything was
- * added (false for a level-4 response: nothing to do).
+ * The response fields that hold a free-form map (`additionalProperties` in `openapi.json`), not
+ * an API object: an entry's string `meta`, a question type's JSON Schema, a feedback source's own
+ * document, and the maps keyed by event id, option, step or lap type. A key in one of them can be
+ * any string, so a map can look like one of the shapes above, and an added key would make the
+ * validator refuse it (a string map with a null in it). None holds anything level 4 extended.
+ */
+const FREE_FORM = new Set([
+  'meta',
+  'json_schema',
+  'source_data',
+  'effects',
+  'option_counts',
+  'steps',
+  'lap_types',
+]);
+
+/** Whether `value`, found under `key`, is a free-form map (`steps` and `lap_types` are also lists). */
+const isFreeForm = (key: string, value: unknown): boolean => FREE_FORM.has(key) && isObject(value);
+
+/**
+ * Fill every missing level-4 key in `value`, in place, all the way down, leaving free-form maps
+ * ({@link FREE_FORM}) alone. True when anything was added (false for a level-4 response: nothing
+ * to do).
  */
 export function normaliseLevel3(value: unknown): boolean {
   let changed = false;
@@ -97,7 +119,8 @@ export function normaliseLevel3(value: unknown): boolean {
     for (const item of value) if (normaliseLevel3(item)) changed = true;
   } else if (isObject(value)) {
     if (fillObject(value)) changed = true;
-    for (const child of Object.values(value)) if (normaliseLevel3(child)) changed = true;
+    for (const [key, child] of Object.entries(value))
+      if (!isFreeForm(key, child) && normaliseLevel3(child)) changed = true;
   }
   return changed;
 }

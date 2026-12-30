@@ -67,7 +67,8 @@ extension RunOverlay {
     /// reading (t2-m1-lead, F1-OUTBOX): the run doesn't jump when the ack lands.
     ///
     /// Carry on (`reopen.gap == .active`, run-epic.md §1.6): no gap pause, the time since the stop
-    /// is the open segment's own. Either way the reopened run has no automatic end any more
+    /// is the open segment's own, unless the stop had ended a pause of the owner's, which is then
+    /// open again (the timing's provenance says so: a `startId` and no `endId`, ending at the stop). Either way the reopened run has no automatic end any more
     /// (`autoEnded` false), so the flag the automatic stop gave its last segment goes with it, and
     /// `lastActivityAt` is the reopen's instant. Lap types are walked with each lap's own type as
     /// its name (`RunFold.LapWalk`), so a named lap keeps its type.
@@ -90,6 +91,14 @@ extension RunOverlay {
         s.segments = segments
         if reopen.gap != .active {
             s.pauses = state.pauses + [RunPause(start: endedAt, end: reopen.at, id: state.terminalId)]
+        } else if let pause = state.pauses.last, pause.end == endedAt, pause.startId != nil, pause.endId == nil {
+            // The stop ended a pause the owner began (no resume ended it: a pause that reached the
+            // server after the automatic stop, stamped before it). With Carry on that stop is no
+            // role any more, so the fold leaves the pause open: the run is paused since its start,
+            // and the time away is paused, not the lap's.
+            s.status = .paused
+            s.pausedSince = pause.start
+            s.pauses = Array(state.pauses.dropLast())
         }
         // As the fold's (run-epic.md §1.6): the reopen is the latest activity.
         s.lastActivityAt = max(s.pauses.map(\.end).reduce(last.startedAt, max), reopen.at)
@@ -177,8 +186,8 @@ extension RunOverlay {
 
     /// What the local view of runs changes about entries: the ids not to show as entries (a
     /// locally open or finishing run's: the run represents it, OQ-14; counts, due state and stats
-    /// still count it), and the timings re-projected by this device's queued removes and moves of
-    /// a run that isn't in the view (the entry stays, pending, its revision unchanged, until the
+    /// still count it), and the timings re-projected by this device's queued removes, moves and
+    /// excludes of a run that isn't in the view (the entry stays, pending, its revision unchanged, until the
     /// ack's entry replaces it). A queued move projects through a local fold v5 of the run's
     /// cached events and the queued ones (lap-move.md §3.5, `movedTiming`); without them the
     /// timing shows its removes only.
@@ -214,12 +223,13 @@ extension RunOverlay {
                 ORDER BY seq
                 """,
             arguments: StatementArguments(topicId.map { [$0] } ?? [])
-        ).map(OutboxItem.init(row:)).compactMap { item -> (id: String, type: RunEventType, target: String)? in
-            guard let payload = try? item.runEventPayload(), let type = payload.type, type == .remove || type == .move,
-                let target = payload.event.target?.lowercased(),
+        ).map(OutboxItem.init(row:)).compactMap { item -> QueuedEdit? in
+            guard let payload = try? item.runEventPayload(), let type = payload.type,
+                [.remove, .move, .exclude].contains(type), let target = payload.event.target?.lowercased(),
                 !runs.contains(where: { $0.answers(to: item.entityId) })
             else { return nil }
-            return (item.entityId.lowercased(), type, target)
+            return QueuedEdit(
+                id: item.entityId.lowercased(), type: type, target: target, excluded: payload.event.excluded ?? true)
         }
         guard !edits.isEmpty else { return projection }
         // lap-move.md §3.5: a run with a queued move, whose events are here, is folded whole (its
@@ -231,14 +241,41 @@ extension RunOverlay {
             folded.insert(id)
         }
         let book = VersionBook(db)
-        for (id, type, target) in edits where type == .remove && !folded.contains(id) {
-            guard let stored = try storedEntry(db, id: id), let timing = projection.timings[id] ?? stored.timing else {
-                continue
+        // In the order made: a remove, then a flag on the lap it left, as the server folds them.
+        for edit in edits where edit.type != .move && !folded.contains(edit.id) {
+            guard let stored = try storedEntry(db, id: edit.id),
+                let timing = projection.timings[edit.id] ?? stored.timing
+            else { continue }
+            if edit.type == .exclude {
+                projection.timings[edit.id] = excluding(edit.target, edit.excluded, runId: edit.id, from: timing)
+            } else {
+                let laps = try book.info(stored.topicId, stored.version).timer?.laps
+                projection.timings[edit.id] = removing(edit.target, from: timing, laps: laps)
             }
-            let laps = try book.info(stored.topicId, stored.version).timer?.laps
-            projection.timings[id] = removing(target, from: timing, laps: laps)
         }
         return projection
+    }
+
+    /// A queued `remove`, `move` or `exclude` of a run that isn't in the local view.
+    private struct QueuedEdit {
+        var id: String
+        var type: RunEventType
+        var target: String
+        /// An exclude's flag (true when the event doesn't say, as the server reads it).
+        var excluded: Bool
+    }
+
+    /// `timing` with the flag of the segment `target` opened set to `excluded` (run-epic.md §1.4):
+    /// the segment whose `eventId` it is, or the first one for the run id. A target that isn't in
+    /// the timing changes nothing (the server answers `no_target`).
+    static func excluding(_ target: String, _ excluded: Bool, runId: String, from timing: Timing) -> Timing {
+        guard
+            let at = timing.segments.firstIndex(where: { $0.eventId?.lowercased() == target })
+                ?? (target == runId.lowercased() && !timing.segments.isEmpty ? 0 : nil)
+        else { return timing }
+        var result = timing
+        result.segments[at].excluded = excluded
+        return result
     }
 
     /// `timing` with the pause or lap boundary `target` removed (timers2.md §3.4, §6.5): a removed

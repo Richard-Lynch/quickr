@@ -13,7 +13,8 @@
  * type by rotation and clear every flag. A segment the edit adds has neither.
  */
 import type { StepInput as TimerStep, Timing, TimingEdit } from '../../client';
-import { MAX_RUN_MS } from '../../lib/runs/fold';
+import type { LapType } from '../../lib/runs/types';
+import { lapTyping, MAX_RUN_MS } from '../../lib/runs/fold';
 import { formatInstant, parseInstant } from '../../lib/runs/instant';
 
 export interface DraftSegment {
@@ -242,13 +243,17 @@ export interface Checked {
  * `lap_type` when it has one, `excluded` when it is true. An absent `lap_type` means "the type
  * after the previous lap's" and an absent `excluded` false, so a timing with neither saves
  * byte for byte as before. With `level4` false (the server is still at level 3, whose strict
- * models refuse the new keys, §1.9) neither is sent.
+ * models refuse the new keys, §1.9) neither is sent, and that is only allowed when leaving them
+ * out changes nothing: the draft as edited has no flag, and each lap's type is the one a level-3
+ * server gives it (rotation over the version's `lapTypes`). Any other draft is refused here
+ * ({@link SERVER_BEHIND}): a level-3 server would save other lap types than the ones shown.
  */
 export function checkTimingDraft(
   draft: TimingDraft,
   steps: readonly TimerStep[],
   now: number = Date.now(),
   level4 = true,
+  lapTypes: readonly LapType[] = [],
 ): Checked {
   const errors: FieldErrors = {};
   const fail = (path: FieldPath, message: string) => {
@@ -339,6 +344,7 @@ export function checkTimingDraft(
   const total = (k: 'active_ms' | 'paused_ms') =>
     segments.every((s) => s[k] !== null) ? segments.reduce((sum, s) => sum + (s[k] ?? 0), 0) : null;
 
+  if (!level4 && needsLevel4(draft, lapTypes)) fail('', SERVER_BEHIND);
   const valid = Object.keys(errors).length === 0 && start !== null;
   const order = steps.map((s) => s.key);
   const edit: TimingEdit | null = valid
@@ -358,6 +364,24 @@ export function checkTimingDraft(
       }
     : null;
   return { errors, edit, segments, active_ms: total('active_ms'), paused_ms: total('paused_ms') };
+}
+
+/** The form's error for a save that needs a level-4 server while the server is behind. */
+export const SERVER_BEHIND = 'Waiting for the server update: these times can’t be saved until then';
+
+/**
+ * Whether saving `draft` needs the level-4 fields (run-epic.md §1.9): a flagged segment, or a
+ * lap whose type isn't the one rotation over `laps` gives its place (what a level-3 server
+ * saves). Judged on the draft as edited: removing a lap leaves the later ones out of rotation.
+ */
+export function needsLevel4(draft: TimingDraft, laps: readonly LapType[] = []): boolean {
+  let n = 0;
+  return draft.segments.some((seg) => {
+    if (seg.excluded) return true;
+    if (seg.kind !== 'lap') return false;
+    const rotated = lapTyping((n += 1), laps)[0];
+    return seg.lap_type !== null && seg.lap_type !== rotated;
+  });
 }
 
 /** A server field path (`timing.segments.0.ended_at`) as the form's, or null when it isn't one. */

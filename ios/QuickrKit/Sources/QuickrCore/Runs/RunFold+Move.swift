@@ -48,15 +48,26 @@ public struct RunMoveTarget: Sendable, Hashable {
 
     /// The instants a move made now may take (`to`): `lo + 1 ... min(hi − 1, now)`, as the fold
     /// judges it (`lo < to < hi` and `to ≤ at`, the move's stamp being `now`). Nil when empty.
-    /// `now` is the stamp the move gets (server clock, `LocalRun.backdateNow`).
+    /// `now` is the stamp the move gets (server clock, `LocalRun.backdateNow`). The run's start,
+    /// its stop and a mark must be strictly before the move's stamp (`to < at`, run-epic.md §1.5),
+    /// so their range ends at `now − 1`.
     public func range(now: Int) -> ClosedRange<Int>? {
-        let upper = min(hi.map { $0 - 1 } ?? Int.max, now)
+        let upper = min(hi.map { $0 - 1 } ?? Int.max, beforeStamp ? now - 1 : now)
         return lo + 1 <= upper ? (lo + 1)...upper : nil
     }
 
     /// Whether the fold would apply a move of this target to `to`, stamped `at`.
     public func accepts(_ to: Int, stampedAt at: Int) -> Bool {
-        lo < to && to < (hi ?? Int.max) && to <= at
+        lo < to && to < (hi ?? Int.max) && (beforeStamp ? to < at : to <= at)
+    }
+
+    /// The fold v6 targets, which a move can't retime to its own stamp (`move_start`, `move_stop`
+    /// and `move_mark` of `run_fold.py`: `to < moved_at`; a boundary or pause edge: `to ≤ at`).
+    private var beforeStamp: Bool {
+        switch edge {
+        case .runStart, .runEnd, .mark: true
+        case .segmentStart, .pauseStart, .pauseEnd: false
+        }
     }
 }
 
