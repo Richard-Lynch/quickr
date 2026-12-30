@@ -45,6 +45,11 @@ Set by the owner on 2026-12-30. They hold for every session working in this repo
   `acquire` waits up to 40 minutes. A slot held for over 45 minutes counts as abandoned and can be taken over, so
   don't hold it across several jobs or while waiting on CI. `python3 scripts/heavy_slot.py status` shows who has it.
 
+- **Never more than one simulator booted, and it uses the heavy slot.** A booted simulator is a heavy job for as long
+  as it is booted, not only while a test runs.
+- **By default, agents boot no simulator and build no app locally** (owner's decision, 30 Dec 2026). Small runs are
+  fine: one Swift suite, one test file. Pull requests merge on CI's checks plus review. Simulator UI tests and proof
+  shots are done in one pass before a release, on a quiet machine, by one agent the coordinator names.
 - **Prefer CI for the heavy checks.** CI already runs the builds and test plans on every push. Locally, run the
   smallest thing that proves the change: `-only-testing` for the tests you changed, one package's tests, one file.
 - **Measurement work** (timings, performance tests) needs a quiet machine or a real device: numbers taken under load
