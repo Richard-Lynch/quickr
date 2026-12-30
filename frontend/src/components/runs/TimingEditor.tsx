@@ -94,8 +94,9 @@ export function TimingEditor({
     setErrorsSeen(serverErrors);
     setStale(new Set());
   }
-  // A level-3 server refuses the level-4 keys (run-epic.md §1.9): none is sent to one.
-  const checked = checkTimingDraft(draft, steps, undefined, !isServerBehind());
+  // A level-3 server refuses the level-4 keys (run-epic.md §1.9): none is sent to one, and a
+  // save that would need one is refused on the form.
+  const checked = checkTimingDraft(draft, steps, undefined, !isServerBehind(), laps);
 
   const errorAt = (path: string): string | undefined =>
     (submitted ? checked.errors[path] : undefined) ??

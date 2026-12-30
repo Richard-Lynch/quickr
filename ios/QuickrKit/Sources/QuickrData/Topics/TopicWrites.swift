@@ -229,6 +229,9 @@ public struct TopicWrites: Sendable {
 
     // MARK: Edit times
 
+    /// Edit times while a change to the run's times is still queued here.
+    public static let queuedRunChangeMessage = "Edit times once the queued change has synced."
+
     /// `PATCH /entries/{id}` with `timing` (Edit times, timers.md §3.8), online only, unlike the
     /// entry's other edits: the outbox rebases a `stale_revision` and resends (outbox.md §7.4),
     /// which would save times edited from an older revision over newer ones. Here the 409 comes
@@ -237,22 +240,43 @@ public struct TopicWrites: Sendable {
     /// permitting) and a pull follows.
     ///
     /// run-epic.md §1.9: while the server reports a level below 4, the save carries no lap type
-    /// and no flag (the older server refuses them). The form disables a save that needs them
-    /// (`ServerLevelGate.editTimesEnabled`), so this only drops fields a rotation gives back.
+    /// and no flag (the older server refuses them), which is only right when leaving them out
+    /// changes nothing. An edit that needs one (`TimingDraft.Edit.needsLevel4`, judged on the
+    /// edit itself) is refused here with `ServerLevelGate.waitingText`: nothing is sent.
+    ///
+    /// Nothing is sent either while a change to the run's times made on this device is still in
+    /// the outbox (a remove, a move, an exclude, a reopen: `queuedRunChangeMessage`). The edit
+    /// would freeze the run, and the queued change would come back void (`run_edited`); a queued
+    /// exclude can wait a long time, for the server's update.
     public func updateEntryTiming(entryId: UUID, _ edit: TimingDraft.Edit, expectedRevision: Int) async
         -> Outcome<Entry>
     {
+        let id = entryId.wireString.lowercased()
         let level: Int?
+        let queued: Bool
+        let laps: [TopicTimer.LapType]
         do {
-            level = try await store.writer.read { db in
-                try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1")
+            (level, queued, laps) = try await store.writer.read { db in
+                let level = try Int.fetchOne(db, sql: "SELECT server_api_level FROM sync_state WHERE id = 1")
+                let queued = try Bool.fetchOne(
+                    db,
+                    sql: """
+                        SELECT EXISTS (
+                            SELECT 1 FROM outbox_item
+                            WHERE kind = 'run.event' AND state IN ('pending', 'in_flight', 'uncertain')
+                                AND lower(entity_id) = ?)
+                        """, arguments: [id])
+                let stored = try RunOverlay.storedEntry(db, id: id)
+                let timer = try stored.flatMap { try VersionBook(db).info($0.topicId, $0.version).timer }
+                return (level, queued == true, timer?.laps ?? [])
             }
         } catch {
             return .failed(String(describing: error))
         }
-        let body = EntryUpdateDTO(
-            timing: TimingEditDTO(edit, level4: ServerLevelGate.supports(level, level: 4)),
-            expectedRevision: expectedRevision)
+        if queued { return .failed(Self.queuedRunChangeMessage) }
+        let level4 = ServerLevelGate.supports(level, level: 4)
+        if !level4, edit.needsLevel4(laps: laps) { return .failed(ServerLevelGate.waitingText) }
+        let body = EntryUpdateDTO(timing: TimingEditDTO(edit, level4: level4), expectedRevision: expectedRevision)
         return await send(
             { try await client.updateEntry(id: entryId, body, options: options).outcome },
             apply: { db, entry in _ = try ServerLayer.upsert(db, entry: entry) })

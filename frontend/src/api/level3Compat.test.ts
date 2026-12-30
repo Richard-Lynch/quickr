@@ -170,6 +170,28 @@ describe('normaliseLevel3', () => {
     ).toBe(true);
   });
 
+  it('leaves a free-form map alone, whatever its keys look like', () => {
+    // An entry's meta is the owner's string map: these four keys are a run event's.
+    const meta = { type: 'x', at: 'x', arrival: 'x', effect: 'x' };
+    const entry = asLevel3(fixture('getEntry.v1_timing')) as Record<string, unknown>;
+    entry.meta = { ...meta };
+    const point = {
+      entry_id: 'x',
+      active_ms: 5,
+      paused_ms: 0,
+      steps: { status: 1, segments: 2, pauses: 3, effects: 4 },
+      lap_types: { key: 1, label: 2, laps: 3, best_ms: 4, median_ms: 5, mean_ms: 6 },
+    };
+    const type = { json_schema: { type: 'object', at: {}, arrival: {}, effect: {} } };
+    expect(normaliseLevel3([entry, point, type])).toBe(true);
+    expect(entry.meta).toEqual(meta);
+    expect(entry.excluded).toBe(false);
+    expect(Object.keys(point.steps)).toHaveLength(4);
+    expect(Object.keys(point.lap_types)).toHaveLength(6);
+    expect(Object.keys(type.json_schema)).toHaveLength(4);
+    expect(schemas.zEntryOut.safeParse(entry).success).toBe(true);
+  });
+
   it('never changes a key that is there', () => {
     const point = {
       entry_id: 'x',

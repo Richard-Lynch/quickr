@@ -26,7 +26,9 @@ import os
 ///   `no_target` for good). A failed one holds nothing (the server answers `no_target`). Moves
 ///   are never coalesced: two moves of one boundary both go (Q4), and a move also waits for its
 ///   run's earlier active move, so they arrive in the order they were made (each is judged
-///   against the instants the ones before it left, lap-move.md §3.3). A reopen also waits for its run's earlier active `finish`
+///   against the instants the ones before it left, lap-move.md §3.3). An exclude also waits for
+///   the earlier active exclude of the same run and target: the server keeps the flag of the last
+///   one to arrive (run-epic.md §1.4), so a retried first one must not land after the second. A reopen also waits for its run's earlier active `finish`
 ///   (M1-REVIEW P2-1): sent first, it would open the run and the finish would fail on `run_open`
 ///   with its answers stranded.
 /// - Every event of a run but its start waits for the run's earlier active `reopen` (A7), so a lap
@@ -55,6 +57,9 @@ struct OutboxScope {
     private var activeFinishOfRun: [String: OutboxItem] = [:]
     /// By run id: the run's first active `move`, which holds a later move.
     private var activeMoveOfRun: [String: OutboxItem] = [:]
+    /// By run id and target (`excludeKey`): the first active `exclude`, which holds a later
+    /// exclude of that target.
+    private var activeExcludeOfTarget: [String: OutboxItem] = [:]
 
     init(aliases: [String: String] = [:]) { self.aliases = aliases }
 
@@ -88,6 +93,9 @@ struct OutboxScope {
                 blockers.append(payload?.event.target.flatMap { activeRunEvent[$0.lowercased()] })
                 if payload?.type == .reopen { blockers.append(activeFinishOfRun[run]) }
                 if payload?.type == .move { blockers.append(activeMoveOfRun[run]) }
+                if payload?.type == .exclude, let key = Self.excludeKey(run, payload?.event.target) {
+                    blockers.append(activeExcludeOfTarget[key])
+                }
             default:
                 break
             }
@@ -96,11 +104,18 @@ struct OutboxScope {
         }
     }
 
+    /// A run's segment as an exclude names it: the run and the target, lowercase.
+    private static func excludeKey(_ run: String, _ target: String?) -> String? {
+        target.map { "\(run.lowercased()) \($0.lowercased())" }
+    }
+
     mutating func add(_ item: OutboxItem) {
         if item.entityKind == .entry, firstOfEntity[item.entityId] == nil { firstOfEntity[item.entityId] = item }
         if item.entityKind == .topic, firstTopicItem[item.topicId] == nil { firstTopicItem[item.topicId] = item }
         if firstOfTopic[item.topicId] == nil { firstOfTopic[item.topicId] = item }
-        guard item.entityKind == .run, let type = (try? item.runEventPayload())?.type else { return }
+        guard item.entityKind == .run, let payload = try? item.runEventPayload(), let type = payload.type else {
+            return
+        }
         let run = run(item)
         if type == .start, item.id == item.entityId, startOfRun[run] == nil { startOfRun[run] = item }
         guard item.state.isActive else { return }
@@ -109,6 +124,11 @@ struct OutboxScope {
         if type == .stop, activeStopOfRun[run] == nil { activeStopOfRun[run] = item }
         if type == .finish, activeFinishOfRun[run] == nil { activeFinishOfRun[run] = item }
         if type == .move, activeMoveOfRun[run] == nil { activeMoveOfRun[run] = item }
+        if type == .exclude, let key = Self.excludeKey(run, payload.event.target),
+            activeExcludeOfTarget[key] == nil
+        {
+            activeExcludeOfTarget[key] = item
+        }
         if type == .stop || type == .discard, startOfRun[run]?.state != .failed {
             activeEndsOfTopic[item.topicId, default: []].append((run, item))
         }

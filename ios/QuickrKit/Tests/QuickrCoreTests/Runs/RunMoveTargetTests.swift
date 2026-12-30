@@ -106,6 +106,37 @@ import Testing
         #expect(removed.target(for: .mark(Self.id(1))) == nil)
     }
 
+    @Test("run-epic §1.5 · the start, the stop and a mark move to before the move's stamp; a boundary may equal it")
+    func startStopAndMarkAreStrictlyBeforeTheStamp() throws {
+        let mark = RunEvent(id: Self.id(9), type: .mark, at: Self.s(30), label: "a")
+        let events = [Self.e(1, .lap, 60, seg: 0), mark, Self.e(3, .stop, 120)]
+        let targets = try Self.targets(events)
+        let now = Self.s(150)
+        // The fold's verdict on a move of `target` to the move's own stamp.
+        func foldAtStamp(_ target: String) throws -> RunEffect? {
+            let move = RunEvent(id: Self.id(20), type: .move, at: now, target: target, to: now)
+            let state = try RunFold.fold(
+                runId: Self.runId, timer: Self.stopwatch, events: [Self.start] + events + [move])
+            return state.effects[Self.id(20)]
+        }
+        let stop = try #require(targets.target(for: .runEnd))
+        #expect(stop.range(now: now)?.upperBound == now - 1)
+        #expect(!stop.accepts(now, stampedAt: now) && stop.accepts(now - 1, stampedAt: now))
+        #expect(try foldAtStamp(Self.id(3)) == .void(.outOfRange), "as the fold judges it")
+        // An open run: its start and its mark are bounded by the stamp alone.
+        let open = try Self.targets([mark])
+        let begin = try #require(open.target(for: .runStart))
+        #expect(begin.range(now: now)?.upperBound == now - 1)
+        #expect(!begin.accepts(now, stampedAt: now) && begin.accepts(now - 1, stampedAt: now))
+        let marked = try #require(open.target(for: .mark(Self.id(9))))
+        #expect(marked.range(now: now)?.upperBound == now - 1)
+        #expect(!marked.accepts(now, stampedAt: now) && marked.accepts(now - 1, stampedAt: now))
+        // A boundary keeps `to ≤ at`.
+        let lap = try #require(try Self.targets([Self.e(1, .lap, 60, seg: 0)]).target(for: .segmentStart(1)))
+        #expect(lap.range(now: now)?.upperBound == now)
+        #expect(lap.accepts(now, stampedAt: now))
+    }
+
     @Test("gaps are walls: a lap after a stop/reopen can't cross back into or over the gap")
     func gapWalls() throws {
         let targets = try Self.targets([

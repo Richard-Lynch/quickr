@@ -206,9 +206,21 @@ public struct TimingDraft: Sendable, Hashable {
             self.marks = marks
         }
 
-        /// The save needs a level-4 server (run-epic.md §1.9): a segment carries a lap type or a
-        /// flag, which a level-3 server refuses (422).
-        public var needsLevel4: Bool { segments.contains { $0.lapType != nil || $0.excluded } }
+        /// Whether the save needs a level-4 server (run-epic.md §1.9): a segment is flagged, or a
+        /// lap's type isn't the one rotation over `laps` (the run's version's) gives its place,
+        /// which is what a level-3 server saves when the type is left out. Judged on the edit
+        /// as it is saved, not on the timing it was loaded from: removing a lap leaves the later
+        /// ones out of rotation. A lap with no type of its own (an added one) rotates on either
+        /// server. With no lap types (unknown), any typed lap needs level 4.
+        public func needsLevel4(laps: [TopicTimer.LapType]) -> Bool {
+            if segments.contains(where: \.excluded) { return true }
+            var rotation = RunFold.LapWalk(laps)
+            for segment in segments where segment.kind == .lap {
+                let rotated = rotation.take().lapType
+                if let lapType = segment.lapType, lapType != rotated { return true }
+            }
+            return false
+        }
 
         /// v1 callers: a rebuild over `steps` and no lap types, without a terminal id.
         public func timing(steps: [TopicTimer.Step]) -> Timing {
