@@ -52,12 +52,20 @@ import Testing
         return TopicTimer(steps: [])
     }
 
+    /// The run of test_api_fixtures.py `run_epic` (`RUN_EPIC_IDS[0]`).
+    static let foldV6Run = UUID(uuidString: "0A000000-0000-4000-8000-000000000007")!
+
     @Test func everyRecordedRunRefoldsToItsRecordedState() throws {
         let runs = try Self.recordedRuns()
         #expect(runs.count >= 10)
         for (name, run) in runs {
             // The server decides a finishing run's discard outside the fold (§3.7).
             guard run.status != .discarded else { continue }
+            // The Smoke run of test_api_fixtures.py `run_epic` uses fold v6's rules (a lap that
+            // names its type, a mark, an exclude, start and stop moves, the automatic stop:
+            // docs/specs/run-epic.md §1.2 to §1.6). This port is fold v5 until stream 2a of
+            // https://github.com/Richard-Lynch/quickr/issues/433 ports v6 and removes this skip.
+            guard run.id != Self.foldV6Run else { continue }
             let state = try RunFold.fold(
                 runId: run.id.uuidString, timer: try Self.timer(of: run), events: run.foldEvents)
             var recorded = run.state
