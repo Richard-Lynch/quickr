@@ -131,6 +131,41 @@ class RuntimeTests(unittest.TestCase):
         self.calls.assert_not_called()
         self.output.assert_not_called()
 
+    def test_ci_runtime_override_is_exact_and_never_downloads(self):
+        duo_only = dict(RUNTIME, identifier=KEY + "-duo", version="27.2")
+        general = dict(
+            identifier="com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+            isAvailable=True,
+            version="27.2",
+            supportedDeviceTypes=[{"name": "iPhone 16 Pro Max", "identifier": "max"}],
+        )
+        spec = '    iOS: "27.0"\n'
+        with (
+            patch.object(runtime.Path, "read_text", return_value=spec),
+            patch.object(runtime, "current", return_value="27.1"),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            # The runtime that simulates the model is the one used, and a device is made on it.
+            with patch.dict(os.environ, {"IOS_CI_RUNTIME": "27.2"}):
+                self.inventory.side_effect = [{"runtimes": [duo_only, general]}, {"devices": {}}]
+                runtime.main("ci", "")
+                self.assertEqual(out.getvalue().strip(), "new-id")
+                self.assertIn("testing on iOS 27.2, not the floor 27.0", err.getvalue())
+                self.output.assert_called_once_with(
+                    "xcrun", "simctl", "create", "quickR iOS27-2 iPhone 16 Pro Max", "max", "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+                )
+                # Not on the machine: said so, nothing downloaded, no other runtime tried.
+                self.output.reset_mock()
+                self.inventory.side_effect = [{"runtimes": [duo_only, RUNTIME]}]
+                with self.assertRaisesRegex(ValueError, "IOS_CI_RUNTIME: no installed iOS 27.2 runtime"):
+                    runtime.main("ci", "")
+            with patch.dict(os.environ, {"IOS_CI_RUNTIME": "26.4"}):
+                with self.assertRaisesRegex(ValueError, "below the deployment floor"):
+                    runtime.main("ci", "")
+            self.calls.assert_not_called()
+            self.output.assert_not_called()
+
     def test_audit(self):
         images = {}
         for build, key in [
