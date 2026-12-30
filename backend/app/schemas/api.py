@@ -69,7 +69,15 @@ from app.schemas.limits import (
     SLUG_PATTERN,
     TIME_PATTERN,
 )
-from app.schemas.questions import KEY_PATTERN, AnswerValue, Question, QuestionKey, QuestionList, Timer
+from app.schemas.questions import (
+    KEY_PATTERN,
+    AnswerValue,
+    Question,
+    QuestionKey,
+    QuestionList,
+    ShortLabel,
+    Timer,
+)
 from app.services import appearance as appearance_svc
 from app.services.appearance import COLOR_NAMES, ColorName
 
@@ -573,6 +581,9 @@ class EntryCreate(StrictModel):
         ge=1,
         description="Topic version the answers were written against. Defaults to current.",
     )
+    excluded: StrictBool | None = Field(
+        default=None, description="Bad data (run-epic.md §1.4); null or absent: false."
+    )
 
 
 EditInstant = Annotated[
@@ -586,6 +597,12 @@ class TimingEditSegment(StrictModel):
     kind: Literal["step", "lap"]
     step: QuestionKey | None = Field(default=None, description="A step of the run's version; null for a lap.")
     ended_at: EditInstant = Field(description="Each segment starts where the previous one ended.")
+    lap_type: QuestionKey | None = Field(
+        default=None,
+        description="A lap's type, a key of the run version's lap types (run-epic.md §1.2); null or "
+        "absent: the type after the previous lap's. Not for a step.",
+    )
+    excluded: StrictBool = Field(default=False, description="The segment is bad data (run-epic.md §1.4).")
 
 
 class TimingEditPause(StrictModel):
@@ -624,6 +641,9 @@ class EntryUpdate(StrictModel):
     notes: Notes | None = None
     meta: Meta | None = None
     expected_revision: ExpectedRevision = None
+    excluded: StrictBool | None = Field(
+        default=None, description="Bad data (run-epic.md §1.4); null or absent: unchanged."
+    )
     # Optional but not nullable: an entry can't stop being timed (timers.md §3.8). The schema
     # leaves out `null`, and the before-validator refuses it.
     timing: TimingEdit | None = Field(
@@ -674,6 +694,21 @@ class TimingSegment(StrictModel):
         description="The type of the event named by event_id ('start' for the first segment); null on a "
         "pre-v2 stored timing and after an edit.",
     )
+    excluded: bool = Field(
+        default=False,
+        description="Bad data (run-epic.md §1.4): its time stays in the run's total and leaves every sum, "
+        "average and target. Set by an exclude event, by an edit, or derived while an automatic stop "
+        "that closed it is the run's terminal (§1.6).",
+    )
+
+
+class TimingMark(StrictModel):
+    """A marked instant of a run (run-epic.md §1.3)."""
+
+    id: UUID = Field(description="The mark event's id.")
+    at: datetime = Field(description="The marked instant, after any move.")
+    label: str | None = None
+    kind: str = Field(description="Open: a client treats a kind it doesn't know as a plain 'mark'.")
 
 
 class TimingPause(StrictModel):
@@ -683,6 +718,16 @@ class TimingPause(StrictModel):
         default=None,
         description="The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored "
         "timing and after an edit.",
+    )
+    start_id: UUID | None = Field(
+        default=None,
+        description="The user pause event that began the pause; null when a gap began it, on a pre-v5 "
+        "stored timing and after an edit (lap-move.md §3.2).",
+    )
+    end_id: UUID | None = Field(
+        default=None,
+        description="The user resume event that ended the pause; null when a gap resume or the stop "
+        "ended it, on a pre-v5 stored timing and after an edit (lap-move.md §3.2).",
     )
 
 
@@ -704,6 +749,13 @@ class Timing(StrictModel):
         description="The applied stop that closed the run (a reopen names it); null on a pre-v2 stored "
         "timing. Kept by an edit.",
     )
+    marks: list[TimingMark] = Field(
+        default_factory=list, description="By instant then id (run-epic.md §1.3)."
+    )
+    auto_ended: bool = Field(
+        default=False,
+        description="The terminal stop is an automatic end (run-epic.md §1.6): the client offers Carry on.",
+    )
 
 
 class EntryOut(StrictModel):
@@ -720,6 +772,10 @@ class EntryOut(StrictModel):
     meta: dict[str, str]
     answers: list[AnswerOut]
     timing: Timing | None = Field(description="A finished run's times; null for an untimed entry.")
+    excluded: bool = Field(
+        default=False,
+        description="Bad data (run-epic.md §1.4): listed and counted, left out of every aggregate.",
+    )
 
 
 class EntryPage(StrictModel):
@@ -862,6 +918,14 @@ class TimingLapTypeStats(StrictModel):
     best_ms: int | None = Field(description="Over those segments' active_ms.")
     median_ms: int | None
     mean_ms: int | None
+    target_ms: int | None = Field(
+        default=None, description="The current version's target for the type (run-epic.md §1.7)."
+    )
+    runs_met: int = Field(
+        default=0,
+        description="Non-excluded runs in range whose summed time of the type reached the target of "
+        "their own version.",
+    )
 
 
 # end T2-M1
@@ -889,6 +953,11 @@ class TimingSeriesPoint(StrictModel):
     lap_types: dict[str, int] = Field(
         description="Each lap type and its lap segments' summed active_ms; untyped laps are left out."
     )  # T2-M1: timers2.md §7.4
+    excluded: bool = Field(default=False, description="The entry is bad data (run-epic.md §1.4).")
+    counted_ms: int = Field(
+        default=0, description="active_ms less the excluded segments' active time (run-epic.md §1.4)."
+    )
+    cycles: int = Field(default=0, description="The run's cycles (run-epic.md §1.6).")
 
 
 class TopicTiming(StrictModel):
@@ -896,6 +965,9 @@ class TopicTiming(StrictModel):
     time in integer milliseconds; untimed entries count toward nothing here."""
 
     runs: int
+    excluded_runs: int = Field(
+        default=0, description="How many of `runs` are bad data (run-epic.md §1.4); they feed no summary."
+    )
     complete_runs: int
     total: TimingSummary = Field(description="Best, median and mean run totals, over complete runs only.")
     steps: list[TimingStepStats] = Field(
@@ -919,6 +991,7 @@ class EntryFilters(StrictModel):
     version: int | None = None
     source: str | None = None
     channel: Channel | None = None
+    excluded: bool | None = Field(default=None, description="Bad data only, or none of it; null: both.")
 
 
 # ---------------------------------------------------------------------------
@@ -1254,7 +1327,13 @@ RunEventKind = Literal[
     # T2-M1: timers2.md §7.1
     "reopen",
     "remove",
+    # lap-move.md §3.2 (api_level 3)
+    "move",
+    # run-epic.md §1.3, §1.4 (api_level 4)
+    "mark",
+    "exclude",
 ]
+ReopenGap = Literal["pause", "active"]
 RunStatusName = Literal["running", "paused", "finishing", "stopped", "discarded"]
 VoidReason = Literal[
     "merged",
@@ -1273,6 +1352,8 @@ VoidReason = Literal[
     "not_stopped",
     "deleted",
     "no_target",
+    # lap-move.md §3.2: a move whose `to` is outside its window
+    "out_of_range",
 ]
 RunListStatus = Literal["open", "finishing"]
 
@@ -1284,8 +1365,18 @@ _REQUIRED_FOR: dict[str, tuple[str, ...]] = {
     "skip": ("seg", "step"),
     "resume": ("pause_id",),
     "remove": ("target",),  # T2-M1: a reopen's target may be null (timers2.md §4.2)
+    "move": ("target", "to"),  # lap-move.md §3.2
+    "exclude": ("target", "excluded"),  # run-epic.md §1.4
 }
-_TARGETED = frozenset({"reopen", "remove"})
+_TARGETED = frozenset({"reopen", "remove", "move", "exclude"})
+# The one event type each of these fields belongs to (run-epic.md §1.1): on another type it is 422.
+_ONLY_FOR: dict[str, tuple[str, ...]] = {
+    "lap_type": ("lap",),
+    "label": ("mark",),
+    "kind": ("mark",),
+    "excluded": ("exclude",),
+    "gap": ("reopen",),
+}
 
 
 class RunDevice(StrictModel):
@@ -1319,9 +1410,36 @@ class RunEventIn(StrictModel):
     # T2-M1: timers2.md §4.2, §7.1
     target: UUID | None = Field(
         default=None,
-        description="reopen and remove only: the event acted on. remove (required): a pause, a lap, or a "
-        "reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server "
-        "resolves and stores.",
+        description="reopen, remove, move and exclude only: the event acted on. remove (required): a "
+        "pause, a lap, a mark, or a reopened stop. reopen: the run's terminal stop; null means the current "
+        "terminal, which the server resolves and stores. move (required): the next, lap, pause, resume or "
+        "mark whose instant it changes, or the run's start event or its terminal stop (run-epic.md "
+        "§1.5). exclude (required): the event that opened the segment, a lap or a next, or the start "
+        "event for the first segment.",
+    )
+    # lap-move.md §3.2
+    to: Annotated[AwareDatetime, AfterValidator(check_captured_at)] | None = Field(
+        default=None,
+        description="move only (required): the target's new instant. Stored truncated to whole "
+        "milliseconds. Not before 2000-01-01, at most 24h ahead.",
+    )
+    # run-epic.md §1.1 (api_level 4)
+    lap_type: QuestionKey | None = Field(
+        default=None,
+        description="lap only: the lap type this lap opens, a key of the run version's lap types; null "
+        "or absent: the type after the previous lap's (run-epic.md §1.2).",
+    )
+    label: ShortLabel | None = Field(default=None, description="mark only: its label.")
+    kind: Annotated[str, Field(min_length=1, max_length=MAX_SHORT_LABEL_LENGTH)] | None = Field(
+        default=None, description="mark only: an open string; 'mark' when absent (run-epic.md §1.3)."
+    )
+    excluded: StrictBool | None = Field(
+        default=None, description="exclude only (required): the target's segment is, or isn't, bad data."
+    )
+    gap: ReopenGap | None = Field(
+        default=None,
+        description="reopen only: 'pause' (or absent), the time since the stop becomes a pause; 'active', "
+        "the stop is undone whole and that time is active time of the lap it closed (run-epic.md §1.6).",
     )
     topic_id: UUID | None = Field(default=None, description="start (required): the timed topic.")
     version: Annotated[StrictInt, Field(ge=1)] | None = Field(
@@ -1343,7 +1461,12 @@ class RunEventIn(StrictModel):
                 if getattr(self, name) is not None:
                     raise field_error(name, "only a stop or a finish carries answers and notes")
         if self.type not in _TARGETED and self.target is not None:
-            raise field_error("target", "only a reopen or a remove names a target")
+            raise field_error("target", "only a reopen, a remove, a move or an exclude names a target")
+        for name, types in _ONLY_FOR.items():
+            if self.type not in types and getattr(self, name) is not None:
+                raise field_error(name, f"only a {types[0]} carries `{name}`")
+        if self.type != "move" and self.to is not None:
+            raise field_error("to", "only a move carries `to`")
         return self
 
 
@@ -1355,9 +1478,23 @@ class RunEventOut(StrictModel):
     step: str | None
     pause_id: UUID | None
     target: UUID | None = Field(
-        description="A reopen's or remove's target as stored: a reopen sent without one carries the stop "
-        "the server resolved it to (timers2.md §4.2); null for other types."
+        description="A reopen's, remove's or move's target as stored: a reopen sent without one carries "
+        "the stop the server resolved it to (timers2.md §4.2); null for other types."
     )  # T2-M1
+    to: datetime | None = Field(
+        default=None,
+        description="A move's new instant for its target (lap-move.md §3.2); null for other types.",
+    )
+    lap_type: str | None = Field(default=None, description="A lap's named type; null for other types.")
+    label: str | None = Field(default=None, description="A mark's label; null for other types.")
+    kind: str | None = Field(default=None, description="A mark's kind as sent; null for other types.")
+    excluded: bool | None = Field(default=None, description="An exclude's flag; null for other types.")
+    gap: ReopenGap | None = Field(default=None, description="A reopen's gap as sent; null for other types.")
+    auto: bool | None = Field(
+        default=None,
+        description="true on a stop the server made: an automatic end (run-epic.md §1.6). Output only: a "
+        "client can't send it.",
+    )
     arrival: int = Field(description="Server arrival order.")
     effect: Literal["applied", "void"]
     reason: VoidReason | None
@@ -1377,6 +1514,13 @@ class RunOpenSegment(StrictModel):
     started_at: datetime
     lap_type: str | None = Field(
         default=None, description="The lap type's key; null for a step or an untyped lap."
+    )
+    excluded: bool = Field(default=False, description="Bad data (run-epic.md §1.4).")
+    event_id: UUID | None = Field(
+        default=None, description="Its opener, as TimingSegment.event_id; null for the start's segment."
+    )
+    opened_by: Literal["start", "next", "lap", "skip"] | None = Field(
+        default=None, description="As TimingSegment.opened_by."
     )
 
 
@@ -1405,6 +1549,13 @@ class RunState(StrictModel):
         description="The type of the lap a `lap` tap would open now; null when untyped or the run is closed.",
     )
     lap_count: int = Field(default=0, description="Closed lap segments.")
+    marks: list[TimingMark] = Field(default_factory=list, description="Applied marks, by instant then id.")
+    last_activity_at: datetime | None = Field(
+        default=None,
+        description="The latest instant something happened in an open run: the open segment's start, the "
+        "last resume, or the last applied reopen (run-epic.md §1.6). null once the run is closed, and on "
+        "a state stored before fold v6.",
+    )
 
     @model_validator(mode="before")
     @classmethod

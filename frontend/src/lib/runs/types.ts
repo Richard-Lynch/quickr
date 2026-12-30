@@ -19,7 +19,11 @@ export type RunEventType =
   | 'finish'
   | 'discard'
   | 'reopen'
-  | 'remove';
+  | 'remove'
+  | 'move'
+  // run-epic.md §1.3, §1.4 (api_level 4)
+  | 'mark'
+  | 'exclude';
 
 export const RUN_EVENT_TYPES: readonly RunEventType[] = [
   'start',
@@ -33,7 +37,13 @@ export const RUN_EVENT_TYPES: readonly RunEventType[] = [
   'discard',
   'reopen',
   'remove',
+  'move',
+  'mark',
+  'exclude',
 ];
+
+/** What a `move` may name (lap-move.md §3.3): a boundary's opener or a user pause edge. */
+export const MOVE_TARGET_TYPES: readonly RunEventType[] = ['next', 'lap', 'pause', 'resume'];
 
 export type VoidReason =
   | 'merged'
@@ -50,7 +60,8 @@ export type VoidReason =
   | 'reverted'
   | 'not_stopped'
   | 'deleted'
-  | 'no_target';
+  | 'no_target'
+  | 'out_of_range';
 
 /** The void reasons the server decides outside the fold (§4.4), for `Frozen`. */
 export type FrozenReason = 'run_edited' | 'entry_deleted' | 'already_closed';
@@ -88,6 +99,8 @@ export interface LapType {
   key: string;
   label: string;
   alerts?: TimerAlert[];
+  /** The type's target per run, in ms (run-epic.md §1.7); null or absent: none. */
+  target_ms?: number | null;
 }
 export interface TimerVariable {
   name: string;
@@ -97,6 +110,9 @@ export interface Timer {
   steps: TimerStep[];
   laps?: LapType[];
   variables?: TimerVariable[];
+  /** run-epic.md §1.6: the automatic end and what a run is called; null or absent: none. */
+  auto_end_ms?: number | null;
+  run_noun?: string | null;
 }
 /** What the fold reads of a timer (timers2.md §3.1): its steps and lap types. */
 export interface FoldTimer {
@@ -106,8 +122,13 @@ export interface FoldTimer {
 
 /**
  * One stored tap (§3.2). `seg` is set for next, lap and skip, `step` for skip, `pause_id`
- * for resume, `target` for reopen (a stop's id) and remove (a pause's, lap's or reopened
- * stop's id) (timers2.md §3.4). `target` may be left out on the other types.
+ * for resume, `target` for reopen (a stop's id), remove (a pause's, lap's or reopened
+ * stop's id) (timers2.md §3.4) and move (a next, lap, pause or resume id), `to` for move
+ * only: the boundary's new instant, epoch ms (lap-move.md §3.2). `target` and `to` may be
+ * left out on the other types. The level-4 fields (run-epic.md §1.1) may be left out too:
+ * `lap_type` for a lap that names its type, `label` and `kind` for a mark (a `kind` this
+ * client doesn't know is a plain mark), `excluded` for an exclude, `gap` for a reopen, `auto`
+ * for a stop the server made.
  */
 export interface RunEvent {
   id: string;
@@ -117,9 +138,17 @@ export interface RunEvent {
   step: string | null;
   pause_id: string | null;
   target?: string | null;
+  to?: number | null;
+  lap_type?: string | null;
+  label?: string | null;
+  kind?: string | null;
+  excluded?: boolean | null;
+  gap?: 'pause' | 'active' | null;
+  auto?: boolean | null;
 }
-export interface RunEventWire extends Omit<RunEvent, 'at'> {
+export interface RunEventWire extends Omit<RunEvent, 'at' | 'to'> {
   at: string;
+  to?: string | null;
 }
 
 /** Events from arrival index `after` on are void with `reason` and not folded (§4.4). */
@@ -134,18 +163,26 @@ export interface Effect {
 }
 
 /**
- * `id` is the `pause` event's id (a gap pause carries its stop's id); null on a pre-v2
- * stored timing and after an edit (timers2.md §3.3).
+ * `id` is the pause's owner at its end: the `pause` event's id, or a gap's stop id (a gap
+ * pause, or a user pause a gap took over); null on a pre-v2 stored timing and after an edit
+ * (timers2.md §3.3). `start_id` and `end_id` are the edges' provenance (fold v5,
+ * lap-move.md §3.2, §3.3): the user `pause` that began it (null when a gap began it) and the
+ * user `resume` that ended it (null when a gap resume or the stop ended it); both null on a
+ * pre-v5 stored timing and after an edit. Only an edge with a provenance id is movable.
  */
 export interface Pause {
   start: number;
   end: number;
   id: string | null;
+  start_id: string | null;
+  end_id: string | null;
 }
 export interface PauseWire {
   start: string;
   end: string;
   id: string | null;
+  start_id: string | null;
+  end_id: string | null;
 }
 
 /** The type of the event that opened a segment (timers2.md §3.3); `skip` is reserved. */
@@ -167,6 +204,8 @@ export interface Segment {
   lap_type: string | null;
   event_id: string | null;
   opened_by: OpenedBy | null;
+  /** Bad data (run-epic.md §1.4); false on a pre-v6 stored timing. */
+  excluded: boolean;
 }
 export interface SegmentWire extends Omit<Segment, 'started_at' | 'ended_at'> {
   started_at: string;
@@ -180,9 +219,27 @@ export interface OpenSegment {
   label: string;
   started_at: number;
   lap_type: string | null;
+  excluded: boolean;
+  /** Its opener, as a closed segment's: null and `start` for the start's segment. */
+  event_id: string | null;
+  opened_by: OpenedBy | null;
 }
 export interface OpenSegmentWire extends Omit<OpenSegment, 'started_at'> {
   started_at: string;
+}
+
+/**
+ * An applied mark (run-epic.md §1.3): its event id, its instant, its label and its kind. `kind`
+ * is an open string: one this client doesn't know is a plain mark.
+ */
+export interface Mark {
+  id: string;
+  at: number;
+  label: string | null;
+  kind: string;
+}
+export interface MarkWire extends Omit<Mark, 'at'> {
+  at: string;
 }
 
 /**
@@ -207,6 +264,13 @@ export interface RunState {
   terminal_id: string | null;
   next_lap_type: string | null;
   lap_count: number;
+  /** Applied marks, by instant then id (run-epic.md §1.3). */
+  readonly marks: readonly Mark[];
+  /**
+   * The latest instant something happened in an open run (run-epic.md §1.6): the open
+   * segment's start or the last closed pause's end; null once the run is closed.
+   */
+  last_activity_at: number | null;
   /**
    * Not on the wire (as iOS's `RunState.reopenId`): the applied reopen that cleared the
    * current terminal of an open run, so a discard now reverts it (timers2.md §3.4, §4.1;
@@ -215,6 +279,14 @@ export interface RunState {
    * from the events ({@link openReopen} in `fold.ts`).
    */
   reopen_id?: string | null;
+  /**
+   * Not on the wire: the id (lowercase) of the event that opened the open segment, a next or
+   * a lap; null for segment 0 (the run's start) and while the run isn't open. Absent when not
+   * known. The move-proof key of a fired alert (lap-move.md §3.6): a move retimes the segment
+   * but never changes its opener. The fold sets it; for the server's state the local view
+   * derives it from the events ({@link openOpener} in `fold.ts`).
+   */
+  open_event_id?: string | null;
 }
 export interface RunStateWire {
   status: RunStatus;
@@ -230,6 +302,8 @@ export interface RunStateWire {
   terminal_id: string | null;
   next_lap_type: string | null;
   lap_count: number;
+  marks: MarkWire[];
+  last_activity_at: string | null;
 }
 
 /** `entries.timing` (§2.3). `terminal_id` is the applied stop (an edit keeps it). */
@@ -244,28 +318,44 @@ export interface Timing {
   readonly skipped: readonly string[];
   readonly pauses: readonly Pause[];
   terminal_id: string | null;
+  /** By instant then id (run-epic.md §1.3); none on a pre-v6 stored timing. */
+  readonly marks: readonly Mark[];
+  /** The terminal stop is an automatic end (run-epic.md §1.6). */
+  auto_ended: boolean;
 }
 export interface TimingWire extends Omit<
   Timing,
-  'started_at' | 'ended_at' | 'segments' | 'pauses'
+  'started_at' | 'ended_at' | 'segments' | 'pauses' | 'marks'
 > {
   started_at: string;
   ended_at: string;
   segments: SegmentWire[];
   pauses: PauseWire[];
+  marks: MarkWire[];
 }
 
 /**
  * A stored `entries.timing` as clients decode it: a pre-v2 timing has no `terminal_id`,
- * `lap_type`, `event_id`, `opened_by` or pause `id`, and they read null (timers2.md §3.3).
+ * `lap_type`, `event_id`, `opened_by` or pause `id`, and they read null (timers2.md §3.3); a
+ * pre-v6 one has no `excluded`, `marks` or `auto_ended`: false, none and false (run-epic.md
+ * §1.1).
  */
-export type StoredSegmentWire = Omit<SegmentWire, 'lap_type' | 'event_id' | 'opened_by'> &
-  Partial<Pick<SegmentWire, 'lap_type' | 'event_id' | 'opened_by'>>;
-export type StoredPauseWire = Omit<PauseWire, 'id'> & Partial<Pick<PauseWire, 'id'>>;
-export interface StoredTimingWire extends Omit<TimingWire, 'segments' | 'pauses' | 'terminal_id'> {
+export type StoredSegmentWire = Omit<
+  SegmentWire,
+  'lap_type' | 'event_id' | 'opened_by' | 'excluded'
+> &
+  Partial<Pick<SegmentWire, 'lap_type' | 'event_id' | 'opened_by' | 'excluded'>>;
+export type StoredPauseWire = Omit<PauseWire, 'id' | 'start_id' | 'end_id'> &
+  Partial<Pick<PauseWire, 'id' | 'start_id' | 'end_id'>>;
+export interface StoredTimingWire extends Omit<
+  TimingWire,
+  'segments' | 'pauses' | 'terminal_id' | 'marks' | 'auto_ended'
+> {
   segments: StoredSegmentWire[];
   pauses: StoredPauseWire[];
   terminal_id?: string | null;
+  marks?: MarkWire[];
+  auto_ended?: boolean;
 }
 
 /** `getTopicTiming`'s answer (§9.2), in integer milliseconds. */
@@ -287,6 +377,10 @@ export interface LapTypeStats extends Summary {
   label: string;
   /** Its lap segments over every timed run. */
   laps: number;
+  /** run-epic.md §1.7: the current version's target and the runs that met theirs. The stats
+   * stream fills them in; until then null and 0, as the server sends them. */
+  target_ms: number | null;
+  runs_met: number;
 }
 export interface LapStats {
   runs_with_laps: number;
@@ -307,6 +401,11 @@ export interface SeriesPoint {
   steps: Record<string, number>;
   /** `active_ms` per lap type in that run; untyped laps are left out. */
   lap_types: Record<string, number>;
+  /** run-epic.md §1.4, §1.6: `counted_ms` is the active time less the excluded segments';
+   * `excluded` and `cycles` are the stats stream's to fill in (false and 0 until then). */
+  excluded: boolean;
+  counted_ms: number;
+  cycles: number;
 }
 export interface SeriesPointWire extends Omit<SeriesPoint, 'captured_at' | 'started_at'> {
   captured_at: string;
@@ -314,6 +413,8 @@ export interface SeriesPointWire extends Omit<SeriesPoint, 'captured_at' | 'star
 }
 export interface TopicTiming {
   runs: number;
+  /** How many of `runs` are bad data (run-epic.md §1.4); 0 until the stats stream fills it in. */
+  excluded_runs: number;
   complete_runs: number;
   total: Summary;
   steps: StepStats[];

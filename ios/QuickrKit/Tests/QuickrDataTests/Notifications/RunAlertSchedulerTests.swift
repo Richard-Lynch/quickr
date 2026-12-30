@@ -2,6 +2,7 @@ import Foundation
 import GRDB
 import QuickrCore
 import QuickrTestSupport
+import Synchronization
 import Testing
 
 @testable import QuickrData
@@ -32,8 +33,8 @@ import Testing
             uniqueKeysWithValues: pending.map { ($0.id, Int(($0.date!.timeIntervalSince1970 * 1000).rounded())) })
     }
 
-    static let half = "quickr.alert.\(RunAlertKit.runId).1.half"
-    static let go = "quickr.alert.\(RunAlertKit.runId).1.go"
+    static let half = "quickr.alert.\(RunAlertKit.runId).l1.half"
+    static let go = "quickr.alert.\(RunAlertKit.runId).l1.go"
 
     @Test("schedules the plan once; the fake centre sees time-sensitive interval requests")
     func schedules() async throws {
@@ -169,7 +170,7 @@ import Testing
         await scheduler.reconcile(input([try K.resting([K.lap("l2", 20, seg: 1), K.lap("l3", 30, seg: 2)])]))
         #expect(
             pendingMs() == [
-                "quickr.alert.\(K.runId).3.half": K.at(60), "quickr.alert.\(K.runId).3.go": K.at(90),
+                "quickr.alert.\(K.runId).l3.half": K.at(60), "quickr.alert.\(K.runId).l3.go": K.at(90),
             ])
     }
 
@@ -203,7 +204,7 @@ import Testing
         await scheduler.reconcile(input([otherRun]))
         #expect(
             Set(pending.map(\.id)) == [
-                "due-x-2026", "quickr.alert.\(other).1.half", "quickr.alert.\(other).1.go",
+                "due-x-2026", "quickr.alert.\(other).m1.half", "quickr.alert.\(other).m1.go",
             ])
         await scheduler.cancelAll()
         #expect(pending.map(\.id) == ["due-x-2026"], "only run alerts are the scheduler's")
@@ -258,7 +259,7 @@ import Testing
         #expect(await gated.queries == 2, "the two callers shared one more pass")
         #expect(
             pendingMs() == [
-                "quickr.alert.\(K.runId).3.half": K.at(60), "quickr.alert.\(K.runId).3.go": K.at(90),
+                "quickr.alert.\(K.runId).l3.half": K.at(60), "quickr.alert.\(K.runId).l3.go": K.at(90),
             ])
     }
 
@@ -357,7 +358,8 @@ import Testing
         let scheduler = RunAlertScheduler(center: center, now: { wall.now() })
         await scheduler.reconcile(input)
         let ids = center.withState { $0.pending.map(\.id) }.sorted()
-        #expect(ids == ["quickr.alert.\(runId.lowercased()).1.go", "quickr.alert.\(runId.lowercased()).1.half"])
+        let lap = try #require(subject.run.events.last { $0.type == .lap }?.id.lowercased())
+        #expect(ids == ["quickr.alert.\(runId.lowercased()).\(lap).go", "quickr.alert.\(runId.lowercased()).\(lap).half"])
         // The lap started at the device's t0 + 10 s + offset (server clock); fireAt is back on the
         // device clock: 30 s after the lap by this device's clock.
         let half = try #require(center.withState { $0.pending.first { $0.id.hasSuffix(".half") } })
@@ -452,4 +454,57 @@ private final class HookedAddCenter: NotificationCenterProtocol {
     func setBadgeCount(_ count: Int) async throws { try await inner.setBadgeCount(count) }
     func authorizationStatus() async -> NotificationAuthorization { await inner.authorizationStatus() }
     func requestAuthorization() async throws -> Bool { try await inner.requestAuthorization() }
+}
+
+// lap-move.md §3.6 (B3, Codex r2): the fired record across a pass that awaits the centre.
+extension RunAlertSchedulerTests {
+    @Test("B3 · an alert that fires while a pass awaits the pending list, its time moved later, isn't re-added")
+    func firedDuringAPassAfterAMoveIsNotReAdded() async throws {
+        let box = Mutex<RunAlertScheduler.Ledger?>(nil)
+        let ledger = RunAlertScheduler.LedgerStore(
+            load: { box.withLock { $0 } }, save: { value in box.withLock { $0 = value } })
+        await RunAlertScheduler(center: center, now: { [clock] in clock.now() }, ledger: ledger)
+            .reconcile(input([try K.resting()]))
+        #expect(pendingMs() == [Self.half: K.at(40), Self.go: K.at(70)])
+        let gated = HeldPendingCenter(center)
+        let racing = RunAlertScheduler(center: gated, now: { [clock] in clock.now() }, ledger: ledger)
+        // At 39.5 s Rest 1's start moves from 10 s to 20 s: half plans for 50 s. While the pass waits
+        // on the pending list, the system delivers half at its old 40 s.
+        now(39.5)
+        let moved = input([
+            try K.resting([RunEvent(id: "m1", type: .move, at: K.at(39.5), target: "l1", to: K.at(20))])
+        ])
+        let pass = Task { await racing.reconcile(moved) }
+        await gated.waitForQuery(1)
+        center.withState { $0.pending.removeAll { $0.id == Self.half } }
+        now(40.2)
+        await gated.open()
+        await pass.value
+        #expect(!added.dropFirst(2).contains { $0.id == Self.half }, "half doesn't fire a second time")
+        #expect(pendingMs() == [Self.go: K.at(80)])
+        #expect(await racing.fired == [Self.half])
+    }
+}
+
+extension RunAlertSchedulerTests {
+    @Test("B3 · Codex r3: a replacement whose old request comes due during its add is recorded and removed")
+    func oldRequestDueDuringTheReplacingAdd() async throws {
+        let box = Mutex<RunAlertScheduler.Ledger?>(nil)
+        let ledger = RunAlertScheduler.LedgerStore(
+            load: { box.withLock { $0 } }, save: { value in box.withLock { $0 = value } })
+        await RunAlertScheduler(center: center, now: { [clock] in clock.now() }, ledger: ledger)
+            .reconcile(input([try K.resting()]))
+        let clock = clock
+        // The add of half's replacement (moved to 50 s) suspends past its old 40 s.
+        let hooked = HookedAddCenter(center) { request in
+            if request.id == Self.half { clock.set(RunAlertKit.date(RunAlertKit.at(40.2))) }
+        }
+        let scheduler = RunAlertScheduler(center: hooked, now: { clock.now() }, ledger: ledger)
+        now(39.5)
+        await scheduler.reconcile(
+            input([try K.resting([RunEvent(id: "m1", type: .move, at: K.at(39.5), target: "l1", to: K.at(20))])]))
+        #expect(pendingMs()[Self.half] == nil, "the replacement doesn't fire half a second time")
+        #expect(pendingMs()[Self.go] == K.at(80))
+        #expect(await scheduler.fired == [Self.half])
+    }
 }

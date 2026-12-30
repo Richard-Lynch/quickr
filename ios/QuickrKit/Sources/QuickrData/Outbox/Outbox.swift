@@ -68,12 +68,12 @@ public struct OutboxFlushReport: Sendable, Hashable {
 
 /// A run event of this device that the server voided with a reason worth a notice (timers.md
 /// §11.4, timers2.md §9.3): `after_stop`, `run_edited`, `entry_deleted`, `already_closed`,
-/// `reverted`, `not_stopped` or `no_target`. Double taps (`stale`, `merged`, `already_paused`,
-/// `not_paused`) and `deleted` (the removed tap was removed on purpose) are silent and never
-/// reported.
+/// `reverted`, `not_stopped`, `no_target` or a move's `out_of_range` (lap-move.md §3.5). Double
+/// taps (`stale`, `merged`, `already_paused`, `not_paused`) and `deleted` (the removed tap was
+/// removed on purpose; a move of a removed target) are silent and never reported.
 public struct RunVoid: Sendable, Hashable {
     public static let noticed: Set<VoidReason> = [
-        .afterStop, .runEdited, .entryDeleted, .alreadyClosed, .reverted, .notStopped, .noTarget,
+        .afterStop, .runEdited, .entryDeleted, .alreadyClosed, .reverted, .notStopped, .noTarget, .outOfRange,
     ]
 
     public var eventId: String

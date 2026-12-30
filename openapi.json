@@ -6108,6 +6108,18 @@
             ],
             "title": "Version",
             "description": "Topic version the answers were written against. Defaults to current."
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded",
+            "description": "Bad data (run-epic.md \u00a71.4); null or absent: false."
           }
         },
         "additionalProperties": false,
@@ -6214,6 +6226,12 @@
               }
             ],
             "description": "A finished run's times; null for an untimed entry."
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "Bad data (run-epic.md \u00a71.4): listed and counted, left out of every aggregate.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -6231,7 +6249,8 @@
           "notes",
           "meta",
           "answers",
-          "timing"
+          "timing",
+          "excluded"
         ],
         "title": "EntryOut"
       },
@@ -6385,6 +6404,18 @@
             ],
             "title": "Expected Revision",
             "description": "Optional optimistic-concurrency guard: the revision this change was based on. When it no longer matches, the change is rejected with 409 stale_revision."
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded",
+            "description": "Bad data (run-epic.md \u00a71.4); null or absent: unchanged."
           },
           "timing": {
             "$ref": "#/components/schemas/TimingEdit",
@@ -8088,6 +8119,20 @@
             "type": "array",
             "maxItems": 8,
             "title": "Alerts"
+          },
+          "target_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 86400000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Ms",
+            "description": "The target for this lap type's total counted time in one run (run-epic.md \u00a71.7); null: none."
           }
         },
         "additionalProperties": false,
@@ -8123,6 +8168,20 @@
             "type": "array",
             "maxItems": 8,
             "title": "Alerts"
+          },
+          "target_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 86400000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Ms",
+            "description": "The target for this lap type's total counted time in one run (run-epic.md \u00a71.7); null: none."
           }
         },
         "additionalProperties": false,
@@ -8130,7 +8189,8 @@
         "required": [
           "key",
           "label",
-          "alerts"
+          "alerts",
+          "target_ms"
         ],
         "title": "LapType",
         "description": "A kind of lap: laps cycle through the timer's lap types in order (one renames laps, two\nor more alternate). Its key is its identity across versions, as a step's is."
@@ -8996,7 +9056,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -9035,7 +9096,10 @@
               "finish",
               "discard",
               "reopen",
-              "remove"
+              "remove",
+              "move",
+              "mark",
+              "exclude"
             ],
             "title": "Type"
           },
@@ -9099,7 +9163,93 @@
               }
             ],
             "title": "Target",
-            "description": "reopen and remove only: the event acted on. remove (required): a pause, a lap, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores."
+            "description": "reopen, remove, move and exclude only: the event acted on. remove (required): a pause, a lap, a mark, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores. move (required): the next, lap, pause, resume or mark whose instant it changes, or the run's start event or its terminal stop (run-epic.md \u00a71.5). exclude (required): the event that opened the segment, a lap or a next, or the start event for the first segment."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To",
+            "description": "move only (required): the target's new instant. Stored truncated to whole milliseconds. Not before 2000-01-01, at most 24h ahead."
+          },
+          "lap_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "description": "Stable machine key (lower snake_case); the identity of a question across versions.",
+                "examples": [
+                  "hours_slept"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lap Type",
+            "description": "lap only: the lap type this lap opens, a key of the run version's lap types; null or absent: the type after the previous lap's (run-epic.md \u00a71.2)."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "mark only: its label."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "mark only: an open string; 'mark' when absent (run-epic.md \u00a71.3)."
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded",
+            "description": "exclude only (required): the target's segment is, or isn't, bad data."
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pause",
+                  "active"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap",
+            "description": "reopen only: 'pause' (or absent), the time since the stop becomes a pause; 'active', the stop is undone whole and that time is active time of the lap it closed (run-epic.md \u00a71.6)."
           },
           "topic_id": {
             "anyOf": [
@@ -9262,7 +9412,10 @@
               "finish",
               "discard",
               "reopen",
-              "remove"
+              "remove",
+              "move",
+              "mark",
+              "exclude"
             ],
             "title": "Type"
           },
@@ -9316,7 +9469,96 @@
               }
             ],
             "title": "Target",
-            "description": "A reopen's or remove's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md \u00a74.2); null for other types."
+            "description": "A reopen's, remove's or move's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md \u00a74.2); null for other types."
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To",
+            "description": "A move's new instant for its target (lap-move.md \u00a73.2); null for other types."
+          },
+          "lap_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lap Type",
+            "description": "A lap's named type; null for other types."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "A mark's label; null for other types."
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind",
+            "description": "A mark's kind as sent; null for other types."
+          },
+          "excluded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded",
+            "description": "An exclude's flag; null for other types."
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pause",
+                  "active"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap",
+            "description": "A reopen's gap as sent; null for other types."
+          },
+          "auto": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto",
+            "description": "true on a stop the server made: an automatic end (run-epic.md \u00a71.6). Output only: a client can't send it."
           },
           "arrival": {
             "type": "integer",
@@ -9350,7 +9592,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -9374,6 +9617,13 @@
           "step",
           "pause_id",
           "target",
+          "to",
+          "lap_type",
+          "label",
+          "kind",
+          "excluded",
+          "gap",
+          "auto",
           "arrival",
           "effect",
           "reason",
@@ -9445,7 +9695,8 @@
                   "reverted",
                   "not_stopped",
                   "deleted",
-                  "no_target"
+                  "no_target",
+                  "out_of_range"
                 ]
               },
               {
@@ -9510,6 +9761,43 @@
             ],
             "title": "Lap Type",
             "description": "The lap type's key; null for a step or an untyped lap."
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "Bad data (run-epic.md \u00a71.4).",
+            "default": false
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id",
+            "description": "Its opener, as TimingSegment.event_id; null for the start's segment."
+          },
+          "opened_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "start",
+                  "next",
+                  "lap",
+                  "skip"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened By",
+            "description": "As TimingSegment.opened_by."
           }
         },
         "additionalProperties": false,
@@ -9520,7 +9808,10 @@
           "step",
           "label",
           "started_at",
-          "lap_type"
+          "lap_type",
+          "excluded",
+          "event_id",
+          "opened_by"
         ],
         "title": "RunOpenSegment"
       },
@@ -9744,6 +10035,27 @@
             "title": "Lap Count",
             "description": "Closed lap segments.",
             "default": 0
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/TimingMark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "Applied marks, by instant then id."
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At",
+            "description": "The latest instant something happened in an open run: the open segment's start, the last resume, or the last applied reopen (run-epic.md \u00a71.6). null once the run is closed, and on a state stored before fold v6."
           }
         },
         "additionalProperties": false,
@@ -9761,7 +10073,9 @@
           "effects",
           "terminal_id",
           "next_lap_type",
-          "lap_count"
+          "lap_count",
+          "marks",
+          "last_activity_at"
         ],
         "title": "RunState",
         "description": "The fold's output (timers.md \u00a74.3). For a stopped run, ``segments``, ``skipped`` and\n``pauses`` are exactly its entry's ``timing``, until the times are edited: an edited run\n(``RunOut.edited``) keeps its last fold, and its entry holds the edited times."
@@ -10153,6 +10467,34 @@
             "type": "array",
             "maxItems": 16,
             "title": "Variables"
+          },
+          "auto_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 86400000.0,
+                "minimum": 60000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto End Ms",
+            "description": "A running run whose open segment has seen no activity for this long is stopped by the server (run-epic.md \u00a71.6); null: off."
+          },
+          "run_noun": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Noun",
+            "description": "What a run of this topic is called ('Bowl'); null: 'run'."
           }
         },
         "additionalProperties": false,
@@ -10189,6 +10531,34 @@
             "type": "array",
             "maxItems": 16,
             "title": "Variables"
+          },
+          "auto_end_ms": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 86400000.0,
+                "minimum": 60000.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto End Ms",
+            "description": "A running run whose open segment has seen no activity for this long is stopped by the server (run-epic.md \u00a71.6); null: off."
+          },
+          "run_noun": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Noun",
+            "description": "What a run of this topic is called ('Bowl'); null: 'run'."
           }
         },
         "additionalProperties": false,
@@ -10196,7 +10566,9 @@
         "required": [
           "steps",
           "laps",
-          "variables"
+          "variables",
+          "auto_end_ms",
+          "run_noun"
         ],
         "title": "Timer",
         "description": "A version's timing: its steps, timed in this order (no steps makes a plain stopwatch),\nits lap types, and the variables its alerts refer to (timers2.md \u00a71).\n\nOutput is normalised: every list is present and each alert's ``at_ms`` is filled. The v1\nshape ``{steps: [{key, label}]}`` is accepted, stored ones included."
@@ -10267,6 +10639,20 @@
             ],
             "title": "Terminal Id",
             "description": "The applied stop that closed the run (a reopen names it); null on a pre-v2 stored timing. Kept by an edit."
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/TimingMark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "By instant then id (run-epic.md \u00a71.3)."
+          },
+          "auto_ended": {
+            "type": "boolean",
+            "title": "Auto Ended",
+            "description": "The terminal stop is an automatic end (run-epic.md \u00a71.6): the client offers Carry on.",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -10281,7 +10667,9 @@
           "segments",
           "skipped",
           "pauses",
-          "terminal_id"
+          "terminal_id",
+          "marks",
+          "auto_ended"
         ],
         "title": "Timing",
         "description": "A finished run's times (timers.md \u00a72.3). Every instant is a whole millisecond;\n``ended_at`` equals the entry's ``captured_at``."
@@ -10394,6 +10782,29 @@
             "format": "date-time",
             "title": "Ended At",
             "description": "Each segment starts where the previous one ended."
+          },
+          "lap_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,62}$",
+                "description": "Stable machine key (lower snake_case); the identity of a question across versions.",
+                "examples": [
+                  "hours_slept"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lap Type",
+            "description": "A lap's type, a key of the run version's lap types (run-epic.md \u00a71.2); null or absent: the type after the previous lap's. Not for a step."
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "The segment is bad data (run-epic.md \u00a71.4).",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -10453,6 +10864,24 @@
               }
             ],
             "title": "Mean Ms"
+          },
+          "target_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Ms",
+            "description": "The current version's target for the type (run-epic.md \u00a71.7)."
+          },
+          "runs_met": {
+            "type": "integer",
+            "title": "Runs Met",
+            "description": "Non-excluded runs in range whose summed time of the type reached the target of their own version.",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -10463,7 +10892,9 @@
           "laps",
           "best_ms",
           "median_ms",
-          "mean_ms"
+          "mean_ms",
+          "target_ms",
+          "runs_met"
         ],
         "title": "TimingLapTypeStats"
       },
@@ -10506,6 +10937,48 @@
         ],
         "title": "TimingLaps"
       },
+      "TimingMark": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "The mark event's id."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At",
+            "description": "The marked instant, after any move."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "Open: a client treats a kind it doesn't know as a plain 'mark'."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "label",
+          "kind"
+        ],
+        "title": "TimingMark",
+        "description": "A marked instant of a run (run-epic.md \u00a71.3)."
+      },
       "TimingPause": {
         "properties": {
           "start": {
@@ -10530,6 +11003,32 @@
             ],
             "title": "Id",
             "description": "The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored timing and after an edit."
+          },
+          "start_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Id",
+            "description": "The user pause event that began the pause; null when a gap began it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
+          },
+          "end_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Id",
+            "description": "The user resume event that ended the pause; null when a gap resume or the stop ended it, on a pre-v5 stored timing and after an edit (lap-move.md \u00a73.2)."
           }
         },
         "additionalProperties": false,
@@ -10537,7 +11036,9 @@
         "required": [
           "start",
           "end",
-          "id"
+          "id",
+          "start_id",
+          "end_id"
         ],
         "title": "TimingPause"
       },
@@ -10656,6 +11157,12 @@
             ],
             "title": "Opened By",
             "description": "The type of the event named by event_id ('start' for the first segment); null on a pre-v2 stored timing and after an edit."
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "Bad data (run-epic.md \u00a71.4): its time stays in the run's total and leaves every sum, average and target. Set by an exclude event, by an edit, or derived while an automatic stop that closed it is the run's terminal (\u00a71.6).",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -10670,7 +11177,8 @@
           "paused_ms",
           "lap_type",
           "event_id",
-          "opened_by"
+          "opened_by",
+          "excluded"
         ],
         "title": "TimingSegment",
         "description": "One segment of a finished run: a named step's time, or a lap's (typed or not)."
@@ -10720,6 +11228,24 @@
             "type": "object",
             "title": "Lap Types",
             "description": "Each lap type and its lap segments' summed active_ms; untyped laps are left out."
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "description": "The entry is bad data (run-epic.md \u00a71.4).",
+            "default": false
+          },
+          "counted_ms": {
+            "type": "integer",
+            "title": "Counted Ms",
+            "description": "active_ms less the excluded segments' active time (run-epic.md \u00a71.4).",
+            "default": 0
+          },
+          "cycles": {
+            "type": "integer",
+            "title": "Cycles",
+            "description": "The run's cycles (run-epic.md \u00a71.6).",
+            "default": 0
           }
         },
         "additionalProperties": false,
@@ -10732,7 +11258,10 @@
           "paused_ms",
           "complete",
           "steps",
-          "lap_types"
+          "lap_types",
+          "excluded",
+          "counted_ms",
+          "cycles"
         ],
         "title": "TimingSeriesPoint"
       },
@@ -11617,6 +12146,12 @@
             "type": "integer",
             "title": "Runs"
           },
+          "excluded_runs": {
+            "type": "integer",
+            "title": "Excluded Runs",
+            "description": "How many of `runs` are bad data (run-epic.md \u00a71.4); they feed no summary.",
+            "default": 0
+          },
           "complete_runs": {
             "type": "integer",
             "title": "Complete Runs"
@@ -11660,6 +12195,7 @@
         "type": "object",
         "required": [
           "runs",
+          "excluded_runs",
           "complete_runs",
           "total",
           "steps",

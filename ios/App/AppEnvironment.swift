@@ -162,6 +162,13 @@ final class AppEnvironment {
                         let result = try await base.backdate(kind, runId, at)
                         await activities.reconcile(after: result)
                         return result
+                    },
+                    move: { runId, target, to in
+                        // A move retimes the run's segments: the activity follows the local view
+                        // (lap-move.md §3.5).
+                        let result = try await base.move(runId, target, to)
+                        await activities.reconcile(after: result)
+                        return result
                     })
             }, now: runClock)
         quickLogModels = QuickLogModels(writer: entryWriter, toasts: entryToasts, drafts: quickLogDrafts)

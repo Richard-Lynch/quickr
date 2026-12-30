@@ -36,13 +36,23 @@ const timing: Timing = {
   complete: false,
   edited: false,
   terminal_id: null,
+  marks: [],
+  auto_ended: false,
   segments: [
     seg('step', 'shower', 'Shower', '07:00:00.000', '07:04:00.250', 30_000),
     seg('lap', null, 'Lap 1', '07:04:00.250', '07:05:00.000', 0),
     seg('step', 'dress', 'Dress', '07:05:00.000', '07:09:00.000', 0),
   ],
   skipped: ['coffee'],
-  pauses: [{ start: '2026-10-23T07:01:00.000Z', end: '2026-10-23T07:01:30.000Z', id: null }],
+  pauses: [
+    {
+      start: '2026-10-23T07:01:00.000Z',
+      end: '2026-10-23T07:01:30.000Z',
+      id: null,
+      start_id: null,
+      end_id: null,
+    },
+  ],
 };
 
 function seg(
@@ -66,6 +76,7 @@ function seg(
     lap_type: null,
     event_id: null,
     opened_by: null,
+    excluded: false,
   };
 }
 

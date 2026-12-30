@@ -3,7 +3,8 @@ import QuickrCore
 import QuickrTestSupport
 import Testing
 
-/// R1 (timers.md §13.3) / R13 (timers2.md §12.3): Swift/Python parity for the run fold v4. Every case in
+/// R1 (timers.md §13.3) / R13 (timers2.md §12.3) / lap-move.md §5.1: Swift/Python parity for the run
+/// fold v5. Every case in
 /// shared/fixtures/run-fold-vectors.json (generated from backend/app/services/run_fold.py by
 /// `make vectors`) gives the same state, effects and timing here, with instants parsed to integer
 /// milliseconds (no `Date`). One test walks every case, so none can be filtered out or skipped.
@@ -58,8 +59,11 @@ import Testing
 
     @Test func casesHaveUniqueNamesAndTheSameLimit() throws {
         let vectors = try Self.load()
-        #expect(vectors.cases.count >= 90)
-        #expect(vectors.meta.generatorVersion == 4)
+        // Generator 6 (docs/specs/run-epic.md §1.10) dropped two v5 cases that fold v6 reverses and
+        // added `cases_v6`, which this port runs once it is fold v6 (stream 2a); `cases` reads
+        // the same under v5 and v6.
+        #expect(vectors.cases.count >= 148)
+        #expect(vectors.meta.generatorVersion == 6)
         #expect(Set(vectors.cases.map(\.name)).count == vectors.cases.count)
         #expect(vectors.meta.maxRunMs == RunFold.maxRunMs)
     }
@@ -97,7 +101,7 @@ import Testing
             try JSONSerialization.jsonObject(with: Fixtures.data("run-fold-vectors.json")) as? [String: Any])
         func keys<K: CodingKey & CaseIterable>(_: K.Type) -> Set<String> { Set(K.allCases.map(\.stringValue)) }
         let segment = keys(RunWire.Segment.CodingKeys.self)
-        let pause: Set<String> = ["start", "end", "id"]
+        let pause = keys(RunWire.Pause.CodingKeys.self)
         func check(_ object: Any?, _ expected: Set<String>, _ at: String) {
             guard let object = object as? [String: Any] else {
                 Issue.record("\(at): not an object")
@@ -151,7 +155,7 @@ import Testing
         for c in vectors.cases {
             for effect in c.expected.state.effects.values { if let r = effect.reason { reasons.insert(r) } }
         }
-        for reason in [VoidReason.reverted, .notStopped, .deleted, .noTarget] {
+        for reason in [VoidReason.reverted, .notStopped, .deleted, .noTarget, .outOfRange] {
             #expect(reasons.contains(reason.rawValue), "no case voids \(reason.rawValue)")
         }
     }

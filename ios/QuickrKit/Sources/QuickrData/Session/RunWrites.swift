@@ -53,6 +53,28 @@ public enum RunTapTarget: Sendable, Hashable {
     case event(String)
 }
 
+/// A move refused before anything was enqueued (`RunWrites.move`, lap-move.md §3.5).
+public struct RunMoveRefused: Error, Sendable, Hashable {
+    public enum Reason: Sendable, Hashable {
+        /// The target isn't a boundary or pause edge a move can retime here now (a gap's edge, the
+        /// run's start or stop, an edited or unknown run).
+        case noTarget
+        /// `to` is outside the target's window now (the view changed since the sheet opened).
+        case outOfRange
+        /// An entry whose run's events aren't here (`EntryMoveAvailability.connectToMove`).
+        case needsEvents
+    }
+
+    public var reason: Reason
+    /// The target's range now (`RunMoveTarget.range(now:)`), for `.outOfRange`.
+    public var range: ClosedRange<Int>?
+
+    public init(_ reason: Reason, range: ClosedRange<Int>? = nil) {
+        self.reason = reason
+        self.range = range
+    }
+}
+
 /// What a start did.
 public struct RunStartResult: Sendable, Hashable {
     /// The run the tap went to: the new one, or the topic's open run. For a given id that was
@@ -153,6 +175,11 @@ public struct RunWrites: Sendable {
     /// discard of a run the server never saw drops the run's items instead (K6, `.cancelled`),
     /// unless a reopen is queued (A8).
     ///
+    /// `id` and `stamp` (run-epic.md §3.2, `RunActions.prepare` and `commit`): the event's id and
+    /// its `at` as fixed on touch-down, instead of a fresh id and the clamp of the device time
+    /// (the stamp is still kept after the run's latest `at` here). The spec names the second
+    /// `at`, which is the backdated instant's label here already.
+    ///
     /// `at` makes a **backdated** lap, next or pause (lap-move.md §2.3): the event is stamped at
     /// `at` (server clock, epoch ms) instead of the clamp, after the no-change check
     /// (`RunBackdate.check`) against the local view, the same events the local fold uses (the
@@ -162,7 +189,8 @@ public struct RunWrites: Sendable {
     @discardableResult
     public func tap(
         _ type: RunTapType, runId: String, target: RunTapTarget = .current, answers: [String: AnswerValue]? = nil,
-        notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil
+        notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil, id: String? = nil,
+        stamp: Int? = nil
     ) async throws -> OutboxEnqueueResult? {
         let tapAt = now()
         let device = await device()
@@ -190,7 +218,7 @@ public struct RunWrites: Sendable {
             }
             return try Self.tap(
                 db, type, run: run, target: target, body: body, tapAt: tapAt, device: device, origin: origin,
-                now: now, wall: wall, backdated: backdated)
+                now: now, wall: wall, backdated: backdated, id: id, stamp: stamp)
         }
     }
 
@@ -198,6 +226,56 @@ public struct RunWrites: Sendable {
     @discardableResult
     public func backdate(_ kind: RunBackdate.Kind, runId: String, at: Int) async throws -> OutboxEnqueueResult? {
         try await tap(RunTapType(kind), runId: runId, at: at)
+    }
+
+    /// Moves a boundary or pause edge (`target`, the event a `RunMoveTarget` names) of the run
+    /// `runId` routes to, to `to` (server clock, epoch ms; lap-move.md §3.2, §3.5): one `move`
+    /// item. A live run (in the view) is judged against its view's fold v5, so the queued move
+    /// shows at once; an entry's run against the cached getRun's events and the queued ones
+    /// (`RunOverlay.entryRun`), and its entry is re-projected until the ack. `to` must be inside
+    /// the target's window and no later than the move's own stamp (`RunMoveTarget.accepts`). The
+    /// item waits for the queued item its target names and for a pending reopen of the run
+    /// (`OutboxScope`), and is never coalesced. Throws `RunMoveRefused` and enqueues nothing
+    /// otherwise.
+    @discardableResult
+    public func move(runId: String, target: String, to: Int) async throws -> OutboxEnqueueResult {
+        let tapAt = now()
+        let device = await device()
+        let origin = origin
+        return try await write { db, now, wall in
+            if try StoreFence.isRetired(db) { throw StoreError.retired }
+            let targetId = target.lowercased()
+            let ats: [Int]
+            let targets: [RunMoveTarget]
+            let topic: TopicRef?
+            let routed: String
+            if let run = try RunOverlay.localRuns(db).first(where: { $0.answers(to: runId) }) {
+                guard !run.resuming else { throw RunMoveRefused(.noTarget) }
+                ats = try Self.ats(db, run)
+                targets = run.moveTargets()
+                topic = try run.topic ?? Self.topicRef(db, run.topicId.wireString)
+                routed = run.id
+            } else {
+                switch try RunOverlay.entryRun(db, id: runId) {
+                case .unavailable: throw RunMoveRefused(.noTarget)
+                case .needsEvents: throw RunMoveRefused(.needsEvents)
+                case .ready(let entryRun):
+                    ats = entryRun.events.map(\.at)
+                    targets = try RunFold.moveTargets(runId: runId, timer: entryRun.timer, events: entryRun.events)
+                    topic = try Self.topicRef(db, entryRun.topicId)
+                    routed = runId.lowercased()
+                }
+            }
+            guard let moving = targets.target(id: targetId), let topic else { throw RunMoveRefused(.noTarget) }
+            let at = try Self.stamp(db, tapAt, ats: ats)
+            guard moving.accepts(to, stampedAt: at) else {
+                throw RunMoveRefused(.outOfRange, range: moving.range(now: at))
+            }
+            let event = RunEventInDTO(
+                id: UUID().wireString, type: RunEventType.move.rawValue, at: RunInstant.format(at), target: targetId,
+                to: RunInstant.format(to), device: device)
+            return try Self.enqueue(db, event, topic: topic, runId: routed, origin: origin, now: now, wall: wall)
+        }
     }
 
     /// Reopens the run `runId` routes to (timers2.md §3.4): its terminal stop is the target. From
@@ -353,10 +431,11 @@ public struct RunWrites: Sendable {
 
     static func tap(
         _ db: Database, _ type: RunTapType, run: LocalRun, target: RunTapTarget, body: Body, tapAt: Int,
-        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date, backdated: Int? = nil
+        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date, backdated: Int? = nil,
+        id given: String? = nil, stamp givenStamp: Int? = nil
     ) throws -> OutboxEnqueueResult? {
         if try StoreFence.isRetired(db) { throw StoreError.retired }
-        let id = UUID().wireString
+        let id = given?.lowercased() ?? UUID().wireString
         // lap-move.md §2.3: a backdated tap is checked against the local view first, with the
         // stamp a plain tap would get as its `now`; it throws when the check fails.
         var checked: RunEvent?
@@ -385,6 +464,8 @@ public struct RunWrites: Sendable {
         guard let topic else { return nil }
         let carries = type == .stop || type == .finish
         var at = try stamp(db, tapAt, ats: try ats(db, run))
+        // A prepared tap's stamp (run-epic.md §3.2), kept after the run's latest `at` like any.
+        if let givenStamp { at = max(givenStamp, try ats(db, run).max().map { $0 + 1 } ?? givenStamp) }
         if let checked {
             // The chosen instant, and the open segment's index in the local view.
             fields.seg = checked.seg

@@ -166,10 +166,11 @@ describe('Lap earlier… on the run panel', () => {
     await sent(h, 1);
     const lap = h.server.events()[0];
     expect(lap).toMatchObject({ type: 'lap', seg: 0 });
-    const t = Date.parse(lap?.at ?? '');
+    // Keyed by the new segment's opener, the lap (lap-move.md §3.6).
+    const opener = (lap?.id ?? '').toLowerCase();
     const keys = firedAlertKeys();
-    expect(keys.has(`${RUN_ID}.1.half@${String(t)}`)).toBe(true);
-    expect(keys.has(`${RUN_ID}.1.done@${String(t)}`)).toBe(false);
+    expect(keys.has(`${RUN_ID}.${opener}.half`)).toBe(true);
+    expect(keys.has(`${RUN_ID}.${opener}.done`)).toBe(false);
     expect(await screen.findByTestId('segment-label')).toHaveTextContent('Rest 1');
     // The scheduler has seen the new segment (its alert line names the next one), and the
     // past alert didn't fire.

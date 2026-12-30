@@ -189,6 +189,7 @@ describe('the run panel', () => {
     busy: false,
     start: () => Promise.resolve(null),
     tap,
+    move: () => Promise.resolve(null),
     finish: () => Promise.resolve({ status: 'none' }),
   };
   const panel = (shown: LocalRun = run, onReverted = () => undefined) =>

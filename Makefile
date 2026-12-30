@@ -90,7 +90,7 @@ check-themes: ## The generated theme and icon text files are fresh, and the gene
 	python3 -m unittest discover -s scripts -p 'test_*.py'
 
 .PHONY: vectors
-vectors: ## Regenerate shared/fixtures (due, quick-log, answer-text, notification, APNs payload, action-entry-id, home, entries, stats, builder, schedule, builder-UI, run-fold, run-backdate, timing-stats, duration-format, Live Activity, timer-expression, appearance and entry-summary vectors, API response fixtures) and the iOS casefold table
+vectors: ## Regenerate shared/fixtures (due, quick-log, answer-text, notification, APNs payload, action-entry-id, home, entries, stats, builder, schedule, builder-UI, run-fold, run-cycle, run-auto-end, run-backdate, timing-stats, duration-format, Live Activity, timer-expression, appearance and entry-summary vectors, API response fixtures) and the iOS casefold table
 	$(BACKEND) QUICKR_UPDATE_VECTORS=1 uv run pytest -q tests/test_due_vectors.py tests/test_quicklog_vectors.py \
 		tests/test_answer_text_vectors.py tests/test_notification_vectors.py tests/test_apns_payload_vectors.py \
 		tests/test_action_entry_id_vectors.py \
@@ -98,6 +98,7 @@ vectors: ## Regenerate shared/fixtures (due, quick-log, answer-text, notificatio
 		tests/test_run_fold_vectors.py tests/test_run_backdate_vectors.py tests/test_timing_stats_vectors.py tests/test_duration_vectors.py \
 		tests/test_live_activity_vectors.py tests/test_timer_expr_vectors.py tests/test_appearance_vectors.py \
 		tests/test_entry_summary_vectors.py \
+		tests/test_run_cycle_vectors.py tests/test_auto_end.py \
 		tests/test_api_fixtures.py
 	$(FRONTEND) QUICKR_UPDATE_VECTORS=1 pnpm exec vitest run src/lib/home.vectors.test.ts
 	$(FRONTEND) QUICKR_UPDATE_VECTORS=1 pnpm exec vitest run src/lib/entries.vectors.test.ts

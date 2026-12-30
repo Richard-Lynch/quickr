@@ -474,7 +474,7 @@ enum FakeServer {
         {"steps": [{"key": "shower", "label": "Shower", "alerts": []}, {"key": "dress", "label": "Dress", "alerts": []},
                    {"key": "breakfast", "label": "Breakfast", "alerts": []},
                    {"key": "teeth", "label": "Teeth", "alerts": []}],
-         "laps": [], "variables": []}
+         "laps": [], "variables": [], "auto_end_ms": null, "run_noun": null}
         """#
 
     /// The seeded page's last seq: three topics, each a version row and a topic row.
@@ -660,6 +660,12 @@ private struct FakeServerTransport: Transport {
             let runId = path.dropFirst("/api/v1/runs/".count).dropLast("/events".count)
             return FakeRuns.record(String(runId), request, state: state, headers: headers)
         }
+        if request.method == .get, path.hasPrefix("/api/v1/runs/") {
+            let runId = String(path.dropFirst("/api/v1/runs/".count))
+            if let body = state.runJSON(runId) {
+                return HTTPResponse(status: 200, headers: headers, body: body)
+            }
+        }
         if request.method == .delete, path.hasPrefix("/api/v1/entries/") {
             return HTTPResponse(status: 204, headers: headers)
         }
@@ -750,7 +756,7 @@ private struct FakeServerTransport: Transport {
                 "created_at": now, "updated_at": now,
                 "archived_at": NSNull(), "schedule": schedule,
                 "schedule_updated_at": schedule is NSNull ? NSNull() : now as Any, "due": NSNull(),
-                "timer": body["timer"] ?? NSNull(), "questions": questions,
+                "timer": FakeServer.normalisedTimer(body["timer"] ?? NSNull()), "questions": questions,
                 "appearance": body["appearance"] ?? ["color": NSNull(), "icon": NSNull(), "tags": [String]()],  // T2-M3
             ]
             state.put(topic)
@@ -758,7 +764,8 @@ private struct FakeServerTransport: Transport {
             state.appendToFeed(
                 topic,
                 version: [
-                    "version": 1, "questions": questions, "timer": body["timer"] ?? NSNull(),
+                    "version": 1, "questions": questions,
+                    "timer": FakeServer.normalisedTimer(body["timer"] ?? NSNull()),
                     "change_note": "Initial version", "created_at": now, "entry_count": 0,
                 ])
             return json(201, topic)
@@ -929,6 +936,7 @@ private struct FakeServerTransport: Transport {
             "channel": "ios", "created_at": now, "updated_at": now, "meta": [String: String](),
             "notes": body["notes"] as? String ?? "", "revision": 1, "source": body["source"] as? String ?? "ios",
             "version": body["version"] as? Int ?? 1, "timing": NSNull(),  // createEntry makes untimed entries
+            "excluded": false,
         ]
         let json = (try? JSONSerialization.data(withJSONObject: entry)) ?? Data()
         return HTTPResponse(status: 201, headers: headers, body: json)
@@ -952,8 +960,14 @@ extension FakeServer {
             }
         }
         object["steps"] = withAlerts(object["steps"])
-        object["laps"] = withAlerts(object["laps"])
+        object["laps"] = withAlerts(object["laps"]).map { lap in
+            var lap = lap
+            lap["target_ms"] = lap["target_ms"] ?? NSNull()
+            return lap
+        }
         object["variables"] = object["variables"] ?? [[String: Any]]()
+        object["auto_end_ms"] = object["auto_end_ms"] ?? NSNull()
+        object["run_noun"] = object["run_noun"] ?? NSNull()
         return object
     }
 }
@@ -1007,9 +1021,9 @@ extension FakeServer {
             ProcessInfo.processInfo.arguments.contains("-QuickrTikTokAlert")
             ? #"[{"key": "cue", "label": "Cue", "at": "5s", "at_ms": 5000}]"# : "[]"
         return #"""
-            {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": \#(alerts)},
-                                   {"key": "rest", "label": "Rest", "alerts": []}],
-             "variables": []}
+            {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": \#(alerts), "target_ms": null},
+                                   {"key": "rest", "label": "Rest", "alerts": [], "target_ms": null}],
+             "variables": [], "auto_end_ms": null, "run_noun": null}
             """#
     }
 
@@ -1053,6 +1067,9 @@ extension FakeServerState {
             }
         }
     }
+
+    /// getRun's body (`RunOut`) for the run `runId` routes to; nil when it isn't here.
+    func runJSON(_ runId: String) -> Data? { state.withLock { $0.runs.run(runId) } }
 
     /// The id of the run's `n`th lap event (1-based, in time order).
     func lapEventId(runId: String, n: Int) -> String? {

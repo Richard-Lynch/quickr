@@ -1,0 +1,138 @@
+import Foundation
+import QuickrCore
+import QuickrTestSupport
+import Testing
+
+/// lap-move.md §3.3, §3.5 (B3): `RunFold.moveTargets`, the windows the clients offer (the sheet's
+/// range), agree with the fold that judges the move. Every fold vector's move is checked against
+/// the targets of the events before it, and a few cases pin the walls, the provenance and the
+/// strict, "now"-capped range.
+@Suite struct RunMoveTargetTests {
+    static let runId = "0a000000-0000-4000-8000-000000000000"
+    static let t0 = RunInstant.parse("2026-10-23T08:00:00Z")!
+
+    static func s(_ seconds: Double) -> Int { t0 + Int(seconds * 1000) }
+
+    static func e(
+        _ n: Int, _ type: RunEventType, _ seconds: Double, seg: Int? = nil, pause: Int? = nil, target: Int? = nil,
+        to: Double? = nil
+    ) -> RunEvent {
+        RunEvent(
+            id: id(n), type: type, at: s(seconds), seg: seg, pauseId: pause.map(id), target: target.map(id),
+            to: to.map(s))
+    }
+
+    static func id(_ n: Int) -> String { String(format: "0e000000-0000-4000-8000-%012d", n) }
+
+    static let start = RunEvent(id: runId, type: .start, at: t0)
+    static let stopwatch = TopicTimer(steps: [])
+
+    static func targets(_ events: [RunEvent]) throws -> [RunMoveTarget] {
+        try RunFold.moveTargets(runId: runId, timer: stopwatch, events: [start] + events)
+    }
+
+    /// Every vector move whose case has nothing but moves after it (so no later tap changes its
+    /// window): the fold applies it exactly when a target of the events before it accepts it, voids
+    /// it `out_of_range` when the target exists and refuses it, and `no_target`/`deleted` when
+    /// there is no such target.
+    @Test func everyVectorMoveAgreesWithTheTargetsBeforeIt() throws {
+        let vectors = try RunFoldVectorTests.load()
+        var checked = 0
+        for c in vectors.cases where c.frozen == nil {
+            let timer = try #require(vectors.timerSets[c.timer]).domain
+            let events = try c.events.map { try $0.domain() }
+            for (i, move) in events.enumerated() where move.type == .move {
+                guard events[(i + 1)...].allSatisfy({ $0.type == .move }),
+                    let effect = c.expected.state.effects[move.id.lowercased()],
+                    let to = move.to
+                else { continue }
+                let before = try RunFold.moveTargets(
+                    runId: vectors.meta.runId, timer: timer, events: Array(events[..<i]))
+                let target = before.target(id: move.target ?? "")
+                switch (effect.effect, effect.reason) {
+                case ("applied", _):
+                    #expect(target?.accepts(to, stampedAt: move.at) == true, "\(c.name) #\(i)")
+                case ("void", "out_of_range"):
+                    #expect(target != nil, "\(c.name) #\(i): a target")
+                    #expect(target?.accepts(to, stampedAt: move.at) == false, "\(c.name) #\(i)")
+                case ("void", "no_target"), ("void", "deleted"):
+                    #expect(target == nil, "\(c.name) #\(i): \(effect.reason ?? "")")
+                default:
+                    Issue.record("\(c.name) #\(i): \(effect)")
+                }
+                checked += 1
+            }
+        }
+        #expect(checked >= 40)
+    }
+
+    @Test("the boundaries of a stopwatch: neighbours, the start and the stop, strict; the open one by now")
+    func boundaryWindows() throws {
+        let open = try Self.targets([Self.e(1, .lap, 60, seg: 0), Self.e(2, .lap, 90, seg: 1)])
+        let lap1 = try #require(open.target(for: .segmentStart(1)))
+        #expect((lap1.target, lap1.at, lap1.lo, lap1.hi) == (Self.id(1), Self.s(60), Self.s(0), Self.s(90)))
+        #expect(lap1.range(now: Self.s(100)) == (Self.s(0) + 1)...(Self.s(90) - 1))
+        #expect(lap1.accepts(Self.s(0) + 1, stampedAt: Self.s(100)) && !lap1.accepts(Self.s(90), stampedAt: Self.s(100)))
+        let lap2 = try #require(open.target(for: .segmentStart(2)))
+        #expect(lap2.hi == nil)
+        #expect(lap2.range(now: Self.s(100)) == (Self.s(60) + 1)...Self.s(100), "capped by the move's own at")
+        #expect(!lap2.accepts(Self.s(101), stampedAt: Self.s(100)))
+        #expect(lap2.range(now: Self.s(60)) == nil, "empty")
+        let stopped = try Self.targets([
+            Self.e(1, .lap, 60, seg: 0), Self.e(2, .lap, 90, seg: 1), Self.e(3, .stop, 120),
+        ])
+        #expect(stopped.target(for: .segmentStart(2))?.hi == Self.s(120), "the stop bounds the last")
+        #expect(stopped.target(id: Self.id(3)) == nil, "the stop isn't a target")
+        #expect(try Self.targets([]).isEmpty, "segment 0's start is the run's: not movable")
+    }
+
+    @Test("gaps are walls: a lap after a stop/reopen can't cross back into or over the gap")
+    func gapWalls() throws {
+        let targets = try Self.targets([
+            Self.e(1, .lap, 60, seg: 0), Self.e(2, .stop, 100), Self.e(3, .reopen, 150, target: 2),
+            Self.e(4, .lap, 180, seg: 1),
+        ])
+        let lap4 = try #require(targets.target(for: .segmentStart(2)))
+        #expect(lap4.lo == Self.s(150), "the gap's reopen, not Lap 1")
+        let lap1 = try #require(targets.target(for: .segmentStart(1)))
+        #expect(lap1.hi == Self.s(100), "the gap's stop, not Lap 2")
+        #expect(targets.target(id: Self.id(2)) == nil && targets.target(id: Self.id(3)) == nil, "gap edges")
+    }
+
+    @Test("provenance: a user pause a gap took over moves at its start (up to S.at), never at its end")
+    func takeoverProvenance() throws {
+        let targets = try Self.targets([
+            Self.e(1, .pause, 30), Self.e(2, .stop, 60), Self.e(3, .reopen, 90, target: 2),
+        ])
+        let start = try #require(targets.target(for: .pauseStart(0)))
+        #expect(start.target == Self.id(1))
+        #expect((start.lo, start.hi) == (Self.s(0), Self.s(60)))
+        #expect(targets.target(for: .pauseEnd(0)) == nil, "the gap's resume ended it")
+        #expect(targets.target(id: Self.id(2)) == nil, "the owner (Pause.id) is never the target")
+    }
+
+    @Test("a closed user pause: both edges, each bounded by the other and its neighbours")
+    func pauseEdges() throws {
+        let targets = try Self.targets([
+            Self.e(1, .pause, 30), Self.e(2, .resume, 40, pause: 1), Self.e(3, .pause, 70),
+            Self.e(4, .resume, 80, pause: 3),
+        ])
+        let end = try #require(targets.target(for: .pauseEnd(0)))
+        #expect((end.target, end.lo, end.hi) == (Self.id(2), Self.s(30), Self.s(70)))
+        let start = try #require(targets.target(for: .pauseStart(1)))
+        #expect((start.target, start.lo, start.hi) == (Self.id(3), Self.s(40), Self.s(80)))
+        #expect(try Self.targets([Self.e(1, .pause, 30)]).target(for: .pauseStart(0))?.hi == nil, "open pause")
+    }
+
+    @Test("the opener of the open segment: the run for segment 0, the lap after; nil once stopped")
+    func openerId() throws {
+        func opener(_ events: [RunEvent]) throws -> String? {
+            try RunFold.openerId(runId: Self.runId, timer: Self.stopwatch, events: [Self.start] + events)
+        }
+        #expect(try opener([]) == Self.runId)
+        #expect(try opener([Self.e(1, .lap, 60, seg: 0)]) == Self.id(1))
+        let moved = [Self.e(1, .lap, 60, seg: 0), Self.e(2, .move, 70, target: 1, to: 50)]
+        #expect(try opener(moved) == Self.id(1), "a move keeps the opener")
+        #expect(try opener([Self.e(1, .lap, 60, seg: 0), Self.e(2, .stop, 70)]) == nil)
+    }
+}

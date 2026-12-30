@@ -9,7 +9,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import type { TopicSummary } from '../client';
-import { getEntryQueryKey } from '../client/@tanstack/react-query.gen';
+import { getEntryQueryKey, getRunQueryKey } from '../client/@tanstack/react-query.gen';
 import { zEntryOut, zRunEventResult } from '../client/zod.gen';
 import {
   ENTRY_CREATE,
@@ -152,6 +152,10 @@ const runEvent: KindEffects<RunEventPayload> = {
       prependEntry(qc, item.payload.topic, entry);
       qc.setQueryData(getEntryQueryKey({ path: { entry_id: entry.id } }), entry);
     }
+    // An entry's fetched run (lap-move.md §3.5): kept current, so the next move's windows
+    // and projection fold the run as the server has it now. Only one already fetched.
+    const runKey = getRunQueryKey({ path: { run_id: run.id } });
+    if (qc.getQueryData(runKey) !== undefined) qc.setQueryData(runKey, run);
     if (entry || item.payload.makes_entry || verified) void invalidateEntryData(qc);
   },
   onFailed(qc, item) {

@@ -4,7 +4,10 @@ Pure functions (no DB, no clock), mirrored by the PWA (``lib/runs/fold.ts``) and
 (QuickrCore ``RunFold``): ``shared/fixtures/run-fold-vectors.json`` (generated from this
 module) is the contract all three check. The rules are docs/specs/timers.md §4 (the fold)
 as changed by docs/specs/timers2.md §3 (fold v4: the version's ``timer`` with its lap types,
-``reopen`` and ``remove``, the gap pause, ghost boundaries), timers.md §2.3 (the ``Timing``
+``reopen`` and ``remove``, the gap pause, ghost boundaries) and by docs/specs/lap-move.md §3.3
+(fold v5: ``move``, pause provenance and pass 3) and by docs/specs/run-epic.md §1 (fold v6: a lap
+that names its type, ``mark``, ``exclude``, moves of the start, the stop and a mark, the
+automatic stop and the ``reopen`` with ``gap: "active"``), timers.md §2.3 (the ``Timing``
 projection and its invariants T1 to T5) and §11.1 (the duration format).
 
 Every instant is an integer count of milliseconds since the Unix epoch, so every duration is
@@ -15,7 +18,9 @@ through a float.
 - :func:`fold` replays a run's events (in server arrival order) into a :class:`RunState`:
   terminals, reopens and removes by arrival (pass 1), everything else by time (pass 2) with
   the reopened stops and their reopens taking part as gap pause and gap resume roles
-  (timers2.md §3.4). Effects are outputs of one fold only: nothing is retained between folds.
+  (timers2.md §3.4), then moves by arrival against the folded boundaries (pass 3, lap-move.md
+  §3.3), then marks and excludes by arrival against the result (run-epic.md §1.3, §1.4).
+  Effects are outputs of one fold only: nothing is retained between folds.
 - :func:`project_timing` turns a stopped run's state into the entry's :class:`Timing`, and
   :func:`make_timing` builds one from segment boundaries and pauses (an edit).
   :func:`check_timing` enforces T1 to T5.
@@ -38,8 +43,22 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 type EventType = Literal[
-    "start", "next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove"
+    "start",
+    "next",
+    "lap",
+    "skip",
+    "pause",
+    "resume",
+    "stop",
+    "finish",
+    "discard",
+    "reopen",
+    "remove",
+    "move",
+    "mark",
+    "exclude",
 ]
+type Gap = Literal["pause", "active"]
 type VoidReason = Literal[
     "merged",
     "already_closed",
@@ -56,6 +75,7 @@ type VoidReason = Literal[
     "not_stopped",
     "deleted",
     "no_target",
+    "out_of_range",
 ]
 type FrozenReason = Literal["run_edited", "entry_deleted", "already_closed"]
 type Status = Literal["running", "paused", "stopped", "discarded"]
@@ -63,9 +83,27 @@ type SegmentKind = Literal["step", "lap"]
 type OpenedBy = Literal["start", "next", "lap", "skip"]
 
 EVENT_TYPES: frozenset[str] = frozenset(
-    {"start", "next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove"}
+    {
+        "start",
+        "next",
+        "lap",
+        "skip",
+        "pause",
+        "resume",
+        "stop",
+        "finish",
+        "discard",
+        "reopen",
+        "remove",
+        "move",
+        "mark",
+        "exclude",
+    }
 )
+# lap-move.md §3.3; fold v6 adds the run's start, its terminal stop and a mark (run-epic.md §1.5).
+MOVE_TARGET_TYPES: frozenset[str] = frozenset({"next", "lap", "pause", "resume", "mark", "start", "stop"})
 MAX_RUN_MS = 7 * 24 * 60 * 60 * 1000  # §5: at most 7 days from started_at
+START_MOVE_BACK_MS = 24 * 60 * 60 * 1000  # run-epic.md §1.5: a moved start, at most this before the original
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MS = timedelta(milliseconds=1)
 
@@ -119,6 +157,7 @@ class Timer:
 
     steps: Sequence[Step] = ()
     laps: Sequence[LapType] = ()
+    auto_end_ms: int | None = None  # run-epic.md §1.6: only :func:`auto_end_at` reads it
 
     def __post_init__(self) -> None:  # stored as tuples: hashable, and equal whatever was passed
         object.__setattr__(self, "steps", tuple(self.steps))
@@ -128,8 +167,11 @@ class Timer:
 @dataclass(frozen=True, slots=True)
 class Event:
     """One stored tap. ``at`` is epoch milliseconds; ``seg`` is set for next, lap and skip,
-    ``step`` for skip, ``pause_id`` for resume (§3.2), ``target`` for reopen and remove
-    (timers2.md §3)."""
+    ``step`` for skip, ``pause_id`` for resume (§3.2), ``target`` for reopen, remove and move
+    (timers2.md §3, lap-move.md §3), ``to`` (epoch milliseconds) for move only: the boundary's
+    new instant (lap-move.md §3.2). Fold v6 (run-epic.md §1.1): ``lap_type`` for a lap that names
+    its type, ``label`` and ``kind`` for a mark, ``excluded`` for an exclude, ``gap`` for a reopen
+    (None reads "pause"), ``auto`` for a stop the server made."""
 
     id: str
     type: EventType
@@ -138,6 +180,13 @@ class Event:
     step: str | None = None
     pause_id: str | None = None
     target: str | None = None
+    to: int | None = None
+    lap_type: str | None = None
+    label: str | None = None
+    kind: str | None = None
+    excluded: bool | None = None
+    gap: Gap | None = None
+    auto: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,12 +208,18 @@ APPLIED = Effect("applied")
 
 @dataclass(frozen=True, slots=True)
 class Pause:
-    """``id`` is the ``pause`` event's id (a gap pause carries its stop's id); None on a
-    pre-v2 stored timing and after an edit (timers2.md §3.3)."""
+    """``id`` is the pause's owner at its end: the ``pause`` event's id, or a gap's stop id (a
+    gap pause, or a user pause a gap took over); None on a pre-v2 stored timing and after an
+    edit (timers2.md §3.3). ``start_id`` and ``end_id`` are the edges' provenance
+    (lap-move.md §3.2, §3.3): the user ``pause`` that began it (None when a gap began it) and
+    the user ``resume`` that ended it (None when a gap resume or the stop ended it); both None
+    on a pre-v5 stored timing and after an edit. Only an edge with a provenance id is movable."""
 
     start: int
     end: int
     id: str | None = None
+    start_id: str | None = None
+    end_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,16 +238,44 @@ class Segment:
     lap_type: str | None = None
     event_id: str | None = None
     opened_by: OpenedBy | None = None
+    excluded: bool = False  # run-epic.md §1.4
 
 
 @dataclass(frozen=True, slots=True)
 class OpenSegment:
+    """``event_id`` and ``opened_by`` name its opener, as a :class:`Segment`'s do (None and
+    "start" for the start's segment)."""
+
     index: int
     kind: SegmentKind
     step: str | None
     label: str
     started_at: int
     lap_type: str | None = None
+    excluded: bool = False
+    event_id: str | None = None
+    opened_by: OpenedBy | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Mark:
+    """An applied mark (run-epic.md §1.3): its event id, its instant after any move, its label
+    and its kind ("mark" when the event carried none)."""
+
+    id: str
+    at: int
+    label: str | None = None
+    kind: str = "mark"
+
+
+@dataclass(frozen=True, slots=True)
+class Cycle:
+    """One cycle (run-epic.md §1.6): its 1-based ``number`` and the half-open range
+    ``[start, end)`` of indices, into the segments given to :func:`cycles`, of its laps."""
+
+    number: int
+    start: int
+    end: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,8 +286,11 @@ class RunState:
     ``paused_since``. ``effects`` maps each event id (lowercase) to its effect; ``finish``
     events are left out (the server decides them). ``terminal_id`` is the applied stop that
     closed the run: None while open, after a reopen, and for a discarded run.
-    ``next_lap_type`` is the type of the lap a ``lap`` tap would open now (None when untyped
-    or the run isn't open); ``lap_count`` the closed lap segments.
+    ``next_lap_type`` is the type of the lap an unnamed ``lap`` tap would open now (None when
+    untyped or the run isn't open); ``lap_count`` the closed lap segments. ``marks`` are the applied
+    marks, by instant then id. ``last_activity_at`` is the latest instant something happened in
+    an open run (run-epic.md §1.6): the open segment's start, the last closed pause's end, the
+    last applied reopen's ``at``; None once the run is closed.
     """
 
     status: Status
@@ -220,6 +306,9 @@ class RunState:
     terminal_id: str | None
     next_lap_type: str | None
     lap_count: int
+    marks: tuple[Mark, ...] = ()
+    last_activity_at: int | None = None
+    auto_ended: bool = False  # the terminal is an automatic stop; projected, not on the wire
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,15 +326,18 @@ class Timing:
     skipped: tuple[str, ...]
     pauses: tuple[Pause, ...]
     terminal_id: str | None = None
+    marks: tuple[Mark, ...] = ()
+    auto_ended: bool = False
 
 
 # --- the fold ---------------------------------------------------------------------------
 
 
 def lap_typing(n: int, laps: Sequence[LapType]) -> tuple[str | None, str]:
-    """The lap type key and label of the run's ``n``-th lap segment (1-based): laps cycle
-    through the lap types in order with a per-type ordinal (timers2.md §3.2); with no lap
-    types, ``(None, "Lap n")``."""
+    """The lap type key and label of the ``n``-th lap segment (1-based) of a run where no lap
+    names its type: laps cycle through the lap types in order with a per-type ordinal
+    (timers2.md §3.2); with no lap types, ``(None, "Lap n")``. The fold itself walks the laps
+    with :class:`_LapWalk` (run-epic.md §1.2), which gives the same for such a run."""
     if not laps:
         return None, f"Lap {n}"
     lap_type = laps[(n - 1) % len(laps)]
@@ -254,6 +346,42 @@ def lap_typing(n: int, laps: Sequence[LapType]) -> tuple[str | None, str]:
 
 def lap_label(n: int, laps: Sequence[LapType] = ()) -> str:
     return lap_typing(n, laps)[1]
+
+
+class _LapWalk:
+    """The lap segments' types and labels, walked in time order (run-epic.md §1.2): a lap whose
+    opener names one of the timer's lap types has it (an unknown key reads as none named); else
+    it takes the type after the previous lap's, wrapping, and the first lap the first type. The
+    label is the type's label and how many laps of that type there are so far. With no lap types
+    every lap has no type and reads "Lap n"."""
+
+    def __init__(self, laps: Sequence[LapType]) -> None:
+        self.laps = laps
+        self.index = {t.key: i for i, t in enumerate(laps)}
+        self.counts = [0] * len(laps)
+        self.previous: int | None = None
+        self.n = 0
+
+    def peek(self, named: str | None = None) -> int | None:
+        """The index of the type the next lap takes; None with no lap types."""
+        if not self.laps:
+            return None
+        if named is not None and named in self.index:
+            return self.index[named]
+        return 0 if self.previous is None else (self.previous + 1) % len(self.laps)
+
+    def take(self, named: str | None = None) -> tuple[str | None, str]:
+        self.n += 1
+        i = self.peek(named)
+        if i is None:
+            return None, f"Lap {self.n}"
+        self.previous = i
+        self.counts[i] += 1
+        return self.laps[i].key, f"{self.laps[i].label} {self.counts[i]}"
+
+    def next_key(self) -> str | None:
+        i = self.peek()
+        return None if i is None else self.laps[i].key
 
 
 def fold(run_id: str, timer: Timer, events: Sequence[Event], *, frozen: Frozen | None = None) -> RunState:
@@ -290,7 +418,47 @@ def fold(run_id: str, timer: Timer, events: Sequence[Event], *, frozen: Frozen |
             reason = clock.apply(item)
         effects[item.id.lower()] = APPLIED if reason is None else Effect("void", reason)
 
-    return clock.state(start.at, terminal, effects)
+    stop: Event | None = terminal if terminal is not None and terminal.type == "stop" else None
+    stop_ended_pause = stop is not None and clock.paused_since is not None
+    if stop is not None:
+        clock.end_pause(stop.at)  # stop while paused ends the pause (end_by stop: not movable)
+    walls = [
+        (s.at, r.at)
+        for s, r in arrival.roles
+        if s.id.lower() not in arrival.removed and s.at >= start.at and (end is None or s.at <= end)
+    ]
+    # Pass 3 (lap-move.md §3.3, run-epic.md §1.5): the start and the stop may move too.
+    started_at, stopped_at = clock.retime(start.at, arrival, walls, stop, stop_ended_pause, effects)
+    marks = _judge_marks(arrival, clock.mark_at, started_at, stopped_at, effects)
+    return clock.state(run_id, started_at, stopped_at, terminal, arrival, marks, effects)
+
+
+def _judge_marks(
+    arrival: _Arrival,
+    mark_at: Mapping[str, int],
+    started_at: int,
+    stopped_at: int | None,
+    effects: dict[str, Effect],
+) -> tuple[Mark, ...]:
+    """After pass 3 (run-epic.md §1.3): each mark in arrival order against the run's final start
+    and end and its own instant after any move. The applied ones, by instant then id."""
+    out: list[Mark] = []
+    for e in arrival.marks:
+        eid = e.id.lower()
+        at = mark_at.get(eid, e.at)
+        reason: VoidReason | None = None
+        if eid in arrival.removed:
+            reason = "deleted"
+        elif at < started_at:
+            reason = "before_start"
+        elif stopped_at is not None and at > stopped_at:
+            reason = "after_stop"
+        elif at > started_at + MAX_RUN_MS:
+            reason = "too_long"
+        else:
+            out.append(Mark(eid, at, e.label, e.kind or "mark"))
+        effects[eid] = APPLIED if reason is None else Effect("void", reason)
+    return tuple(sorted(out, key=lambda m: (m.at, m.id)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,7 +473,9 @@ class _Role:
 
 class _Arrival:
     """Pass 1's state and outcome (§4.2, timers2.md §3.4): the terminal, the events left for
-    pass 2, every applied (stop, reopen) role pair and the removed targets."""
+    pass 2, every applied (stop, reopen) role pair and the removed targets. Fold v6
+    (run-epic.md §1.3, §1.4, §1.6): the marks and excludes to judge after pass 3, and the
+    applied (stop, reopen) pairs whose reopen has ``gap: "active"``, which are no role."""
 
     def __init__(self, run_id: str, start: Event, effects: dict[str, Effect]) -> None:
         self.run_id = run_id
@@ -318,7 +488,11 @@ class _Arrival:
             None  # the (stop, reopen) that cleared the CURRENT terminal
         )
         self.roles: list[tuple[Event, Event]] = []
+        self.active: list[tuple[Event, Event]] = []  # reopened with gap "active": no gap pause, no wall
+        self.marks: list[Event] = []  # in arrival order, judged after pass 3
+        self.excludes: list[Event] = []  # those whose target was seen first, in arrival order
         self.removed: dict[str, Event] = {}  # target id (lowercase) -> the remove that applied
+        self.moves: list[Event] = []  # moves whose target was seen first, in arrival order (pass 3)
 
     def gaps(self) -> list[_Role]:
         return [
@@ -346,6 +520,9 @@ class _Arrival:
         self.open_reopen = None
         self.effects[reopen.id.lower()] = Effect("void", "reverted")
         self.terminal = stop
+        if (stop, reopen) in self.active:
+            self.active.remove((stop, reopen))
+            return None  # no gap pause to restore
         self.roles.remove((stop, reopen))
         if stop.id.lower() in self.removed:  # the gap pause had been removed: a terminal again
             self.effects[stop.id.lower()] = APPLIED
@@ -366,13 +543,21 @@ class _Arrival:
         if e.at > self.start.at + MAX_RUN_MS:
             return "too_long"
         self.open_reopen = (t, e)
-        self.roles.append((t, e))
+        # run-epic.md §1.6: with gap "active" the pair is no gap pause and no wall, so the time
+        # between the stop and the reopen is the open segment's own.
+        (self.active if e.gap == "active" else self.roles).append((t, e))
         self.terminal = None
         return None
 
+    def last_reopen_at(self) -> int | None:
+        """The ``at`` of the last applied reopen, by arrival (run-epic.md §1.6,
+        ``last_activity_at``): the one the run is open by. A later stop ends it and a discard
+        reverts it, so an earlier reopen never counts again, whatever its ``at``."""
+        return None if self.open_reopen is None else self.open_reopen[1].at
+
     def remove(self, e: Event) -> VoidReason | None:
-        """Eligibility is by type and identity only: a pause, a lap, or a reopened stop, not yet
-        removed, with ``e.at`` after it; there is no 7-day bound."""
+        """Eligibility is by type and identity only: a pause, a lap, a mark (run-epic.md §1.3) or
+        a reopened stop, not yet removed, with ``e.at`` after it; there is no 7-day bound."""
         target = (e.target or "").lower()
         t = self.seen.get(target)
         if t is None or target in self.removed or e.at <= t.at:
@@ -381,9 +566,34 @@ class _Arrival:
             if not any(s.id.lower() == target for s, _ in self.roles):
                 return "no_target"
             self.effects[target] = Effect("void", "deleted")  # the gap pause goes; its reopen stays applied
-        elif t.type not in ("pause", "lap"):
+        elif t.type not in ("pause", "lap", "mark"):
             return "no_target"
         self.removed[target] = e
+        return None
+
+    def exclude(self, e: Event) -> VoidReason | None:
+        """run-epic.md §1.4, pass 1: the target must have arrived before it and be a start, a next
+        or a lap; else ``no_target``, for good. An eligible one is judged after pass 3."""
+        if e.excluded is None:
+            raise ValueError("an exclude needs `excluded`")
+        t = self.seen.get((e.target or "").lower())
+        if t is None or t.type not in ("start", "next", "lap"):
+            return "no_target"
+        self.excludes.append(e)
+        return None
+
+    def move(self, e: Event) -> VoidReason | None:
+        """lap-move.md §3.3, pass 1: the target must have arrived BEFORE the move and be a
+        next, lap, pause or resume, or (run-epic.md §1.5) a mark, a stop or the run's own start
+        (never another move, a merged start or a skip); else ``no_target``, for good. An eligible
+        move is judged in pass 3."""
+        if e.to is None:
+            raise ValueError("a move needs `to`")
+        target = (e.target or "").lower()
+        t = self.seen.get(target)
+        if t is None or t.type not in MOVE_TARGET_TYPES or (t.type == "start" and target != self.run_id):
+            return "no_target"
+        self.moves.append(e)
         return None
 
 
@@ -391,7 +601,8 @@ def _arrival_pass(
     run_id: str, start: Event, events: Sequence[Event], frozen: Frozen | None, effects: dict[str, Effect]
 ) -> _Arrival:
     """Pass 1, arrival order: duplicates, starts, the frozen cut-off, terminals, reopens (and
-    their revert by a discard) and removes. Records their effects."""
+    their revert by a discard), removes, and the targets of moves and excludes. Records their
+    effects (an eligible move's in pass 3; a mark's and an eligible exclude's after it)."""
     st = _Arrival(run_id, start, effects)
     for i, e in enumerate(events):
         if e.type not in EVENT_TYPES:
@@ -415,6 +626,17 @@ def _arrival_pass(
             reason = st.reopen(e)
         elif e.type == "remove":
             reason = st.remove(e)
+        elif e.type == "move":
+            reason = st.move(e)
+            if reason is None:
+                continue  # its effect is pass 3's
+        elif e.type == "mark":
+            st.marks.append(e)
+            continue  # judged after pass 3 (run-epic.md §1.3)
+        elif e.type == "exclude":
+            reason = st.exclude(e)
+            if reason is None:
+                continue  # judged after pass 3 (run-epic.md §1.4)
         else:
             st.accepted.append(e)  # next, lap, skip, pause, resume
             continue
@@ -447,6 +669,7 @@ class _Closed:
     ended_at: int
     event_id: str | None
     opened_by: OpenedBy | None
+    named: str | None = None  # the lap type its opener named (run-epic.md §1.2)
 
 
 class _Clock:
@@ -459,11 +682,14 @@ class _Clock:
         self.open_step: Step | None = self.pending.popleft() if self.pending else None  # None: a lap
         self.open_start = started_at
         self.open_event: tuple[str | None, OpenedBy | None] = (None, "start")
+        self.open_named: str | None = None  # the lap type the open segment's opener named
+        self.mark_at: dict[str, int] = {}  # each moved mark's instant (pass 3)
         self.closed: list[_Closed] = []
         self.skipped: list[str] = []
         self.pauses: list[Pause] = []
         self.paused_since: int | None = None
         self.pause_id: str | None = None
+        self.start_id: str | None = None  # the open pause's start provenance: its user pause, or None (a gap)
         self.removed = removed
         self.ghosts: list[tuple[int, int]] = []  # (lap.at, remove.at) of removed lap boundaries
 
@@ -476,21 +702,33 @@ class _Clock:
         still saw (removed later than ``at``)."""
         return len(self.closed) + sum(1 for lap_at, removed_at in self.ghosts if lap_at < at < removed_at)
 
-    def close(self, at: int, then: Step | None, event_id: str | None, opened_by: OpenedBy | None) -> None:
-        self.closed.append(_Closed(self.open_step, self.open_start, at, *self.open_event))
+    def close(
+        self,
+        at: int,
+        then: Step | None,
+        event_id: str | None,
+        opened_by: OpenedBy | None,
+        named: str | None = None,
+    ) -> None:
+        self.closed.append(_Closed(self.open_step, self.open_start, at, *self.open_event, self.open_named))
         self.open_step, self.open_start, self.open_event = then, at, (event_id, opened_by)
+        self.open_named = named
 
-    def end_pause(self, at: int) -> None:
+    def end_pause(self, at: int, end_id: str | None = None) -> None:
+        """Close the open pause at ``at``; ``end_id`` is the user resume that ended it (None: a
+        gap resume or the stop)."""
         if self.paused_since is not None:
-            self.pauses.append(Pause(self.paused_since, at, self.pause_id))
-            self.paused_since = self.pause_id = None
+            self.pauses.append(Pause(self.paused_since, at, self.pause_id, self.start_id, end_id))
+            self.paused_since = self.pause_id = self.start_id = None
 
     def role(self, role: _Role) -> None:
         """A gap pause or gap resume in range (timers2.md §3.4)."""
         if role.kind == "gap_pause":
             if self.paused_since is None:
-                self.paused_since = role.at
-            self.pause_id = role.id  # the gap OWNS the open pause: a user resume inside it is stale
+                self.paused_since, self.start_id = role.at, None  # a gap began it
+            self.pause_id = (
+                role.id
+            )  # the gap OWNS the open pause (its start_id stays): a user resume inside it is stale
         else:
             self.end_pause(role.at)  # ends WHATEVER pause is open
 
@@ -507,13 +745,13 @@ class _Clock:
             case "next":
                 self.close(e.at, self.pop(), eid, "next")
             case "lap":
-                self.close(e.at, None, eid, "lap")
+                self.close(e.at, None, eid, "lap", e.lap_type)
             case "skip":
                 return self.skip(e.step)
             case "pause":
                 if self.paused_since is not None:
                     return "already_paused"
-                self.paused_since, self.pause_id = e.at, eid
+                self.paused_since, self.pause_id, self.start_id = e.at, eid, eid
             case "resume":
                 named = (e.pause_id or "").lower()
                 if named in self.removed:
@@ -522,8 +760,8 @@ class _Clock:
                     return "not_paused"
                 if named != self.pause_id:
                     return "stale"  # it ends an older pause, or one the gap took over
-                self.end_pause(e.at)
-            case _:  # start, stop, discard, finish, reopen and remove never reach pass 2
+                self.end_pause(e.at, eid)
+            case _:  # start, stop, discard, finish, reopen, remove, move, mark and exclude never reach pass 2
                 raise AssertionError(e.type)
         return None
 
@@ -541,27 +779,102 @@ class _Clock:
         self.skipped.append(self.pending.popleft().key)
         return None
 
-    def state(self, started_at: int, terminal: Event | None, effects: Mapping[str, Effect]) -> RunState:
+    def retime(
+        self,
+        started_at: int,
+        arrival: _Arrival,
+        walls: Sequence[tuple[int, int]],
+        stop: Event | None,
+        stop_ended_pause: bool,
+        effects: dict[str, Effect],
+    ) -> tuple[int, int | None]:
+        """Pass 3 (lap-move.md §3.3, run-epic.md §1.5): judge each move in arrival order against
+        the current instants and retime the boundary, pause edge, start, stop or mark it names,
+        then rebuild the segments and pauses from the final instants. Runs after pass 2 (and the
+        stop's end of an open pause) and before the terminal closes the open segment. Returns the
+        run's start and (when stopped) its end, after any move."""
+        stopped_at = None if stop is None else stop.at
+        if not arrival.moves:
+            return started_at, stopped_at
+        r = _Retime(self, started_at, walls, stop, stop_ended_pause, arrival.marks)
+        for m in arrival.moves:
+            effects[m.id.lower()] = r.move(m, arrival.seen, self.removed)
+        # Rebuild every segment and pause from the final instants.
+        b = r.b
+        self.closed = [
+            _Closed(c.step, r.b_0 if k == 0 else b[k - 1], b[k], c.event_id, c.opened_by, c.named)
+            for k, c in enumerate(self.closed)
+        ]
+        self.open_start = b[-1] if b else r.b_0
+        self.pauses = [
+            Pause(p_start, p_end, p.id, p.start_id, p.end_id)
+            for p, (p_start, p_end) in zip(self.pauses, r.edges, strict=False)
+            if p_end is not None
+        ]
+        if self.paused_since is not None:
+            self.paused_since = r.edges[-1][0]
+        self.mark_at = r.mark_at
+        return r.b_0, None if stop is None else int(r.b_end)
+
+    def state(
+        self,
+        run_id: str,
+        started_at: int,
+        stopped_at: int | None,
+        terminal: Event | None,
+        arrival: _Arrival,
+        marks: tuple[Mark, ...],
+        effects: dict[str, Effect],
+    ) -> RunState:
+        """``started_at`` and ``stopped_at`` are the run's start and its terminal stop's instant
+        after any move (pass 3)."""
         status: Status
-        ended_at: int | None = None
         terminal_id: str | None = None
+        auto_ended = False
         if terminal is not None and terminal.type == "stop":
-            self.end_pause(terminal.at)  # stop while paused ends the pause
-            self.close(terminal.at, None, None, None)
-            status, ended_at, terminal_id = "stopped", terminal.at, terminal.id.lower()
+            assert stopped_at is not None
+            self.close(stopped_at, None, None, None)
+            status, terminal_id = "stopped", terminal.id.lower()
+            auto_ended = bool(terminal.auto)
         elif terminal is not None:
-            status, self.paused_since, self.pause_id = "discarded", None, None
+            status, self.paused_since, self.pause_id, self.start_id = "discarded", None, None, None
         else:
             status = "paused" if self.paused_since is not None else "running"
+        is_open = status in ("running", "paused")
 
-        laps = self.timer.laps
-        segments = _segments(self.closed, self.pauses, laps, open_pause=self.paused_since)
+        # run-epic.md §1.4: each exclude in arrival order; the last applied one of a target wins.
+        # A segment is known by its opener: the run id for the start's.
+        openers = {c.event_id or run_id for c in self.closed}
+        if is_open:
+            openers.add(self.open_event[0] or run_id)
+        flags: dict[str, bool] = {}
+        for x in arrival.excludes:
+            target = (x.target or "").lower()
+            if target in self.removed:
+                effects[x.id.lower()] = Effect("void", "deleted")
+            elif target not in openers:
+                effects[x.id.lower()] = Effect("void", "no_target")  # a stale tap opened nothing
+            else:
+                flags[target] = bool(x.excluded)
+                effects[x.id.lower()] = APPLIED
+        if auto_ended:  # the segment an automatic stop closed is excluded unless a flag says otherwise (§1.6)
+            flags.setdefault(self.closed[-1].event_id or run_id, True)
+
+        walk = _LapWalk(self.timer.laps)
+        segments = _segments(
+            self.closed,
+            self.pauses,
+            walk,
+            open_pause=self.paused_since,
+            excluded=[flags.get(c.event_id or run_id, False) for c in self.closed],
+        )
         lap_count = sum(s.kind == "lap" for s in segments)
         open_seg: OpenSegment | None = None
         next_lap_type: str | None = None
-        if status in ("running", "paused"):
+        last_activity_at: int | None = None
+        if is_open:
             step = self.open_step
-            lap_type, label = lap_typing(lap_count + 1, laps) if step is None else (None, step.label)
+            lap_type, label = walk.take(self.open_named) if step is None else (None, step.label)
             open_seg = OpenSegment(
                 index=len(self.closed),
                 kind="lap" if step is None else "step",
@@ -569,13 +882,19 @@ class _Clock:
                 label=label,
                 started_at=self.open_start,
                 lap_type=lap_type,
+                excluded=flags.get(self.open_event[0] or run_id, False),
+                event_id=self.open_event[0],
+                opened_by=self.open_event[1],
             )
-            if laps:  # the lap a `lap` tap would open now
-                next_lap_type = lap_typing(lap_count + (1 if step is None else 0) + 1, laps)[0]
+            next_lap_type = walk.next_key()  # the lap an unnamed `lap` tap would open now
+            reopened = arrival.last_reopen_at()
+            last_activity_at = max(
+                [self.open_start, *(p.end for p in self.pauses), *([] if reopened is None else [reopened])]
+            )
         return RunState(
             status=status,
             started_at=started_at,
-            ended_at=ended_at,
+            ended_at=stopped_at if status == "stopped" else None,
             open=open_seg,
             next_step=self.pending[0].key if open_seg is not None and self.pending else None,
             paused_since=self.paused_since,
@@ -586,7 +905,163 @@ class _Clock:
             terminal_id=terminal_id,
             next_lap_type=next_lap_type,
             lap_count=lap_count,
+            marks=marks,
+            last_activity_at=last_activity_at,
+            auto_ended=auto_ended,
         )
+
+
+type _Mark = tuple[Literal["b", "start", "end"], int]
+_INF = float("inf")
+
+
+class _Retime:
+    """Pass 3's instants (lap-move.md §3.3). ``b[i]`` is boundary ``b_{i+1}``, the opener of
+    segment ``i + 1`` (the closed segments', then the open one's); ``edges[j]`` is folded pause
+    ``P_j``'s ``[start, end]`` in time order, gap pauses included, the open one last with end
+    None. ``walls`` are the in-range gaps ``(S.at, R.at)`` whose gap pause isn't removed;
+    ``b_end`` is the terminal stop's instant (unbounded otherwise). Fold v6 (run-epic.md §1.5):
+    ``b_0`` and ``b_end`` move too, and so does each mark's instant (``mark_at``)."""
+
+    def __init__(
+        self,
+        clock: _Clock,
+        started_at: int,
+        walls: Sequence[tuple[int, int]],
+        stop: Event | None,
+        stop_ended_pause: bool,
+        marks: Sequence[Event],
+    ) -> None:
+        self.original_start = started_at
+        self.b_0 = started_at
+        self.b_end: float = _INF if stop is None else stop.at
+        self.terminal_id = None if stop is None else stop.id.lower()
+        # The pause the terminal stop ended (a run stopped while paused): its end IS the stop.
+        self.stop_pause = len(clock.pauses) - 1 if stop_ended_pause else None
+        self.mark_at = {e.id.lower(): e.at for e in marks}
+        self.walls = walls
+        has_open = bool(clock.closed)  # with no closed segment, the open one is segment 0 (the start's)
+        self.b = [c.started_at for c in clock.closed[1:]] + ([clock.open_start] if has_open else [])
+        b_ids = [c.event_id for c in clock.closed[1:]] + ([clock.open_event[0]] if has_open else [])
+        self.edges: list[tuple[int, int | None]] = [(p.start, p.end) for p in clock.pauses]
+        if clock.paused_since is not None:
+            self.edges.append((clock.paused_since, None))
+        # target id -> what a move of it retimes. By provenance only, never by owner (Pause.id).
+        self.movable: dict[str, _Mark] = {}
+        for i, event_id in enumerate(b_ids):
+            if event_id is not None:
+                self.movable[event_id] = ("b", i)
+        for j, p in enumerate(clock.pauses):
+            if p.start_id is not None:
+                self.movable[p.start_id] = ("start", j)
+            if p.end_id is not None:
+                self.movable[p.end_id] = ("end", j)
+        if clock.paused_since is not None and clock.start_id is not None:
+            self.movable[clock.start_id] = ("start", len(clock.pauses))
+
+    def wall_lo(self, x: int) -> float:
+        """Every gap is a wall: its S.at when ``x`` is in it (S.at <= x <= R.at), its R.at when
+        it lies before ``x``; the nearest one below."""
+        return max((s if s <= x <= r else r if r < x else -_INF for s, r in self.walls), default=-_INF)
+
+    def wall_hi(self, x: int) -> float:
+        return min((r if s <= x <= r else s if s > x else _INF for s, r in self.walls), default=_INF)
+
+    def window(self, mark: _Mark) -> tuple[float, float]:
+        """The open interval ``(lo, hi)`` a move of this boundary or edge must land in."""
+        kind, k = mark
+        b, edges = self.b, self.edges
+        if kind == "b":
+            x = b[k]
+            lo = max(b[k - 1] if k > 0 else self.b_0, self.wall_lo(x))
+            return lo, min(b[k + 1] if k + 1 < len(b) else self.b_end, self.wall_hi(x))
+        start, end = edges[k]
+        if kind == "start":
+            previous_end = edges[k - 1][1] if k > 0 else None
+            lo = max(self.b_0, -_INF if previous_end is None else previous_end, self.wall_lo(start))
+            return lo, min(_INF if end is None else end, self.b_end, self.wall_hi(start))
+        assert end is not None  # an open pause has no end to move
+        next_start = edges[k + 1][0] if k + 1 < len(edges) else _INF
+        return max(start, self.wall_lo(end)), min(next_start, self.b_end, self.wall_hi(end))
+
+    def move(self, m: Event, seen: Mapping[str, Event], removed: Mapping[str, Event]) -> Effect:
+        """Judge one move against the current instants; retime its target when it applies."""
+        target = (m.target or "").lower()
+        t = seen[target]
+        if target in removed or (t.type == "resume" and (t.pause_id or "").lower() in removed):
+            return Effect("void", "deleted")
+        to = m.to
+        assert to is not None  # pass 1 refuses a move without one
+        if t.type in ("start", "stop", "mark"):  # run-epic.md §1.5, §1.3
+            if t.type == "start":
+                reason = self.move_start(to, m.at)
+            elif t.type == "stop":
+                reason = self.move_stop(target, to, m.at)
+            else:
+                reason = self.move_mark(target, to, m.at)
+            return APPLIED if reason is None else Effect("void", reason)
+        mark = self.movable.get(target)
+        if mark is None:  # a stale or void tap, a resume that ended nothing, a gap's edge
+            return Effect("void", "no_target")
+        lo, hi = self.window(mark)
+        # Nothing happens later than 7 days after the start event, moved or tapped (§5 `too_long`,
+        # run-epic.md §1.6): the automatic stop, like any stop, must fit after every boundary.
+        if not lo < to < hi or to > m.at or to > self.original_start + MAX_RUN_MS:
+            return Effect("void", "out_of_range")
+        kind, k = mark
+        if kind == "b":
+            self.b[k] = to
+        elif kind == "start":
+            self.edges[k] = (to, self.edges[k][1])
+        else:
+            self.edges[k] = (self.edges[k][0], to)
+        return APPLIED
+
+    def move_start(self, to: int, moved_at: int) -> VoidReason | None:
+        """run-epic.md §1.5: the start, to after the original start less 24 hours and before the
+        first boundary, the first pause, the first gap, the end and the move's own stamp; the run
+        stays within 7 days."""
+        hi = min(
+            self.b[0] if self.b else _INF,
+            self.edges[0][0] if self.edges else _INF,
+            min((s for s, _ in self.walls), default=_INF),
+            self.b_end,
+            moved_at,
+        )
+        if not self.original_start - START_MOVE_BACK_MS < to < hi:
+            return "out_of_range"
+        if self.b_end != _INF and self.b_end - to > MAX_RUN_MS:
+            return "out_of_range"
+        self.b_0 = to
+        return None
+
+    def move_stop(self, target: str, to: int, moved_at: int) -> VoidReason | None:
+        """run-epic.md §1.5: the current terminal stop only (a reopened stop is a gap edge), to
+        after the last boundary, the last pause and the last gap and before the move's own stamp;
+        the run stays within 7 days. The pause that stop ended ends with it: its start is the
+        bound, and its end follows."""
+        if target != self.terminal_id:
+            return "no_target"
+        lo: float = self.b[-1] if self.b else self.b_0
+        if self.edges:
+            start, end = self.edges[-1]
+            last = len(self.edges) - 1 == self.stop_pause
+            lo = max(lo, start if last or end is None else end)
+        lo = max(lo, max((r for _, r in self.walls), default=-_INF))
+        if not lo < to < moved_at or to - self.b_0 > MAX_RUN_MS:
+            return "out_of_range"
+        self.b_end = to
+        if self.stop_pause is not None:
+            self.edges[self.stop_pause] = (self.edges[self.stop_pause][0], to)
+        return None
+
+    def move_mark(self, target: str, to: int, moved_at: int) -> VoidReason | None:
+        """run-epic.md §1.3: a mark, to inside the run and before the move's own stamp. Gaps are
+        no walls for a mark."""
+        if not self.b_0 < to < min(self.b_end, moved_at):
+            return "out_of_range"
+        self.mark_at[target] = to
+        return None
 
 
 def _overlap(start: int, end: int, pauses: Sequence[Pause], open_pause: int | None = None) -> int:
@@ -599,18 +1074,18 @@ def _overlap(start: int, end: int, pauses: Sequence[Pause], open_pause: int | No
 def _segments(
     closed: Sequence[_Closed],
     pauses: Sequence[Pause],
-    laps: Sequence[LapType],
+    walk: _LapWalk,
     *,
     open_pause: int | None = None,
+    excluded: Sequence[bool] = (),
 ) -> list[Segment]:
-    """Closed segments with their labels and lap types (timers2.md §3.2). Pauses stay whole;
-    each segment's paused_ms is its overlap with them (T5)."""
+    """Closed segments with their labels and lap types (``walk``, run-epic.md §1.2) and their
+    ``excluded`` flags (one per segment; none given: all false). Pauses stay whole; each
+    segment's paused_ms is its overlap with them (T5)."""
     out: list[Segment] = []
-    lap_n = 0
-    for c in closed:
+    for i, c in enumerate(closed):
         if c.step is None:
-            lap_n += 1
-            lap_type, label = lap_typing(lap_n, laps)
+            lap_type, label = walk.take(c.named)
         else:
             lap_type, label = None, c.step.label
         paused = _overlap(c.started_at, c.ended_at, pauses, open_pause)
@@ -626,9 +1101,40 @@ def _segments(
                 lap_type=lap_type,
                 event_id=c.event_id,
                 opened_by=c.opened_by,
+                excluded=excluded[i] if i < len(excluded) else False,
             )
         )
     return out
+
+
+# --- cycles and auto-end (run-epic.md §1.6) ----------------------------------------------
+
+
+def cycles(segments: Sequence[Segment | OpenSegment], laps: Sequence[LapType]) -> list[Cycle]:
+    """The cycles of ``segments`` (in time order; the open segment may be appended): a new cycle
+    starts at every lap whose type is the timer's first lap type, and at the first lap. Steps
+    belong to no cycle. With fewer than two lap types there are no cycles."""
+    if len(laps) < 2:
+        return []
+    first = laps[0].key
+    starts = [
+        i
+        for i, s in enumerate(segments)
+        if s.kind == "lap" and (s.lap_type == first or not any(p.kind == "lap" for p in segments[:i]))
+    ]
+    if not starts:  # steps only, or nothing
+        return []
+    ends = [*starts[1:], len(segments)]
+    return [Cycle(n + 1, start, end) for n, (start, end) in enumerate(zip(starts, ends, strict=True))]
+
+
+def auto_end_at(state: RunState, timer: Timer) -> int | None:
+    """The instant a running run becomes due for its automatic end: ``last_activity_at`` plus
+    the timer's ``auto_end_ms``. None when the timer has none, and when the run is paused or
+    closed (a paused run is never due)."""
+    if timer.auto_end_ms is None or state.status != "running" or state.last_activity_at is None:
+        return None
+    return state.last_activity_at + timer.auto_end_ms
 
 
 # --- timing -----------------------------------------------------------------------------
@@ -643,21 +1149,28 @@ def make_timing(
     timer: Timer,
     edited: bool = False,
     terminal_id: str | None = None,
+    lap_types: Sequence[str | None] = (),
+    excluded: Sequence[bool] = (),
+    marks: Sequence[Mark] = (),
 ) -> Timing:
     """A ``Timing`` from its boundaries: ``parts`` is each segment's step (None for a lap)
     and end, in order; the last end is the run's end. ``timer`` is the run version's: its
     steps for ``complete`` (:func:`is_complete`), its lap types for the laps' labels. A timing
     built this way is an edit's (timers2.md §3.3): its segments and pauses carry no event ids,
-    and ``terminal_id`` is whatever the caller keeps."""
+    and ``terminal_id`` is whatever the caller keeps. Fold v6 (run-epic.md §1.2 to §1.4):
+    ``lap_types`` is the type each segment names (None, or none given: by rotation) and
+    ``excluded`` each segment's flag, both by position; of ``marks``, those inside the new range
+    are kept. ``auto_ended`` is false: an edit owns the times."""
     if not parts:
         raise ValueError("a timing has at least one segment")
     closed: list[_Closed] = []
     previous = started_at
-    for step, ended_at in parts:
-        closed.append(_Closed(step, previous, ended_at, None, None))
+    for i, (step, ended_at) in enumerate(parts):
+        named = lap_types[i] if i < len(lap_types) else None
+        closed.append(_Closed(step, previous, ended_at, None, None, named))
         previous = ended_at
     plain = [Pause(p.start, p.end) for p in pauses]
-    segments = _segments(closed, plain, timer.laps)
+    segments = _segments(closed, plain, _LapWalk(timer.laps), excluded=excluded)
     paused = sum(p.end - p.start for p in plain)
     return Timing(
         started_at=started_at,
@@ -670,6 +1183,7 @@ def make_timing(
         skipped=tuple(skipped),
         pauses=tuple(plain),
         terminal_id=terminal_id,
+        marks=tuple(sorted((m for m in marks if started_at <= m.at <= previous), key=lambda m: (m.at, m.id))),
     )
 
 
@@ -697,6 +1211,8 @@ def project_timing(state: RunState, timer: Timer) -> Timing:
         skipped=state.skipped,
         pauses=state.pauses,
         terminal_id=state.terminal_id,
+        marks=state.marks,
+        auto_ended=state.auto_ended,
     )
 
 
@@ -762,11 +1278,22 @@ def segment_json(s: Segment) -> dict[str, Any]:
         "lap_type": s.lap_type,
         "event_id": s.event_id,
         "opened_by": s.opened_by,
+        "excluded": s.excluded,
     }
 
 
+def mark_json(m: Mark) -> dict[str, Any]:
+    return {"id": m.id, "at": format_instant(m.at), "label": m.label, "kind": m.kind}
+
+
 def pause_json(p: Pause) -> dict[str, Any]:
-    return {"start": format_instant(p.start), "end": format_instant(p.end), "id": p.id}
+    return {
+        "start": format_instant(p.start),
+        "end": format_instant(p.end),
+        "id": p.id,
+        "start_id": p.start_id,
+        "end_id": p.end_id,
+    }
 
 
 def stored_lap_count(state: Mapping[str, Any]) -> int:
@@ -795,6 +1322,9 @@ def state_json(state: RunState) -> dict[str, Any]:
             "label": o.label,
             "started_at": format_instant(o.started_at),
             "lap_type": o.lap_type,
+            "excluded": o.excluded,
+            "event_id": o.event_id,
+            "opened_by": o.opened_by,
         },
         "next_step": state.next_step,
         "paused_since": None if state.paused_since is None else format_instant(state.paused_since),
@@ -805,6 +1335,10 @@ def state_json(state: RunState) -> dict[str, Any]:
         "terminal_id": state.terminal_id,
         "next_lap_type": state.next_lap_type,
         "lap_count": state.lap_count,
+        "marks": [mark_json(m) for m in state.marks],
+        "last_activity_at": None
+        if state.last_activity_at is None
+        else format_instant(state.last_activity_at),
     }
 
 
@@ -820,12 +1354,16 @@ def timing_json(t: Timing) -> dict[str, Any]:
         "skipped": list(t.skipped),
         "pauses": [pause_json(p) for p in t.pauses],
         "terminal_id": t.terminal_id,
+        "marks": [mark_json(m) for m in t.marks],
+        "auto_ended": t.auto_ended,
     }
 
 
 def timing_from_json(d: Mapping[str, Any]) -> Timing:
     """A stored timing. The v2 fields (``terminal_id``, ``lap_type``, ``event_id``,
-    ``opened_by``, a pause's ``id``) are None when absent: a pre-v2 stored timing (§3.3)."""
+    ``opened_by``, a pause's ``id``) are None when absent: a pre-v2 stored timing (§3.3); so are
+    a pause's v5 ``start_id`` and ``end_id`` on a pre-v5 one (lap-move.md §3.2). A pre-v6 one has
+    no ``excluded``, ``marks`` or ``auto_ended``: false, none and false (run-epic.md §1.1)."""
     return Timing(
         started_at=parse_instant(d["started_at"]),
         ended_at=parse_instant(d["ended_at"]),
@@ -845,14 +1383,27 @@ def timing_from_json(d: Mapping[str, Any]) -> Timing:
                 lap_type=s.get("lap_type"),
                 event_id=s.get("event_id"),
                 opened_by=s.get("opened_by"),
+                excluded=bool(s.get("excluded", False)),
             )
             for s in d["segments"]
         ),
         skipped=tuple(d["skipped"]),
         pauses=tuple(
-            Pause(parse_instant(p["start"]), parse_instant(p["end"]), p.get("id")) for p in d["pauses"]
+            Pause(
+                parse_instant(p["start"]),
+                parse_instant(p["end"]),
+                p.get("id"),
+                p.get("start_id"),
+                p.get("end_id"),
+            )
+            for p in d["pauses"]
         ),
         terminal_id=d.get("terminal_id"),
+        marks=tuple(
+            Mark(m["id"], parse_instant(m["at"]), m.get("label"), m.get("kind") or "mark")
+            for m in d.get("marks") or ()
+        ),
+        auto_ended=bool(d.get("auto_ended", False)),
     )
 
 

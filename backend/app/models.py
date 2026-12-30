@@ -125,6 +125,8 @@ class Entry(Base):
     meta: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict)
     # A finished run's Timing projection; null = untimed entry (timers.md §2.3).
     timing: Mapped[dict[str, Any] | None] = mapped_column(JSONB, default=None)
+    # Bad data (run-epic.md §1.4): still listed and counted, left out of every aggregate.
+    excluded: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     # Bumped on every update (optimistic concurrency, see feed).
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -136,7 +138,10 @@ class Entry(Base):
         back_populates="entry", cascade="all, delete-orphan", lazy="selectin", order_by="Answer.position"
     )
 
-    __table_args__ = (Index("ix_entries_topic_captured", "topic_id", "captured_at"),)
+    __table_args__ = (
+        Index("ix_entries_topic_captured", "topic_id", "captured_at"),
+        Index("ix_entries_topic_excluded", "topic_id", "excluded"),
+    )
 
 
 ANSWER_TYPED_VALUE_CHECK = (
@@ -201,6 +206,9 @@ class RunEventType(enum.StrEnum):
     discard = "discard"
     reopen = "reopen"  # timers2.md §3
     remove = "remove"
+    move = "move"  # lap-move.md §3.2
+    mark = "mark"  # run-epic.md §1.3
+    exclude = "exclude"  # run-epic.md §1.4
 
 
 class Run(Base):
@@ -263,8 +271,22 @@ class RunEvent(Base):
     step: Mapped[str | None] = mapped_column(String(64), default=None)
     # resume: the pause event it ends.
     pause_id: Mapped[UUID | None] = mapped_column(default=None)
-    # reopen: the stop it reopens; remove: the pause, lap boundary or reopen it voids (timers2.md §3).
+    # reopen: the stop it reopens; remove: the pause, lap boundary or reopen it voids (timers2.md §3);
+    # move: the next, lap, pause or resume whose instant it changes (lap-move.md §3.2).
     target_id: Mapped[UUID | None] = mapped_column(default=None)
+    # move: the boundary's new instant.
+    to_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+    # run-epic.md §1.1. lap: the lap type this lap opens (null: the types rotate).
+    lap_type: Mapped[str | None] = mapped_column(Text, default=None)
+    # mark: its label and kind (null kind reads "mark").
+    label: Mapped[str | None] = mapped_column(Text, default=None)
+    kind: Mapped[str | None] = mapped_column(Text, default=None)
+    # exclude: the flag it sets on its target's segment.
+    excluded: Mapped[bool | None] = mapped_column(Boolean, default=None)
+    # reopen: "pause" (or null) or "active" (§1.6).
+    gap: Mapped[str | None] = mapped_column(Text, default=None)
+    # stop: true on an automatic end, which only the server stores (§1.6).
+    auto: Mapped[bool | None] = mapped_column(Boolean, default=None)
     # stop/finish: answers, notes, meta; start: version.
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     source: Mapped[str] = mapped_column(String(100))

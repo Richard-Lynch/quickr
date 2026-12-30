@@ -105,6 +105,9 @@ export interface DraftLapType {
   /** Exists in the base version: renaming keeps its key, so stats join across versions. */
   locked: boolean;
   alerts: DraftAlert[];
+  /** The type's target per run in ms (run-epic.md §1.7). The PWA has no field for it yet: it is
+   * carried from the loaded timer to the published one, so an edit here never drops it. */
+  target_ms?: number | null | undefined;
 }
 
 /** A variable alerts refer to (timers2.md §1.1): a name and a duration typed as `m:ss` or
@@ -130,6 +133,10 @@ export interface TopicDraft {
   laps: DraftLapType[];
   /** The variables the alerts refer to. */
   variables: DraftVariable[];
+  /** The timer's automatic end and run noun (run-epic.md §1.6): carried through like a lap
+   * type's `target_ms`. */
+  auto_end_ms?: number | null | undefined;
+  run_noun?: string | null | undefined;
   /** Only used when publishing a new version. */
   change_note: string;
   /** Only used when creating a topic (an existing topic's schedule is edited in settings). */
@@ -275,7 +282,10 @@ export function draftFromQuestion(q: Question, locked: boolean): DraftQuestion {
 }
 
 /** The timer fields of a draft. */
-export type TimerDraft = Pick<TopicDraft, 'timed' | 'steps' | 'laps' | 'variables'>;
+export type TimerDraft = Pick<
+  TopicDraft,
+  'timed' | 'steps' | 'laps' | 'variables' | 'auto_end_ms' | 'run_noun'
+>;
 
 type AlertLike = Pick<
   NonNullable<Timer['steps'][number]['alerts']>[number],
@@ -309,12 +319,15 @@ export function draftFromTimer(timer: Timer | null): TimerDraft {
       label: l.label,
       locked: true,
       alerts: draftAlerts(l.alerts),
+      target_ms: l.target_ms ?? null,
     })),
     variables: (timer?.variables ?? []).map((v) => ({
       uid: uid('v'),
       name: v.name,
       duration: durationText(v.ms),
     })),
+    auto_end_ms: timer?.auto_end_ms ?? null,
+    run_noun: timer?.run_noun ?? null,
   };
 }
 
@@ -1021,8 +1034,12 @@ export function alertPreview(
 interface TimerDraftFields {
   timed: boolean;
   steps: readonly (Pick<DraftStep, 'key' | 'label'> & { alerts: readonly DraftAlert[] })[];
-  laps: readonly (Pick<DraftLapType, 'key' | 'label'> & { alerts: readonly DraftAlert[] })[];
+  laps: readonly (Pick<DraftLapType, 'key' | 'label' | 'target_ms'> & {
+    alerts: readonly DraftAlert[];
+  })[];
   variables: readonly Pick<DraftVariable, 'name' | 'duration'>[];
+  auto_end_ms?: number | null | undefined;
+  run_noun?: string | null | undefined;
 }
 
 /**
@@ -1124,7 +1141,7 @@ export function timerIssues(draft: TimerDraftFields, limits: Limits = FALLBACK_L
 export function timerFromDraft(
   draft: TimerDraftFields,
   limits: Limits = FALLBACK_LIMITS,
-): { ok: true; timer: TimerOutput | null } | { ok: false; issues: Issue[] } {
+): { ok: true; timer: SentTimer | null } | { ok: false; issues: Issue[] } {
   if (!draft.timed) return { ok: true, timer: null };
   const issues = timerIssues(draft, limits);
   if (issues.length > 0) return { ok: false, issues };
@@ -1147,7 +1164,7 @@ const draftStepShape = z.object({
   alerts: z.array(draftAlertShape),
 });
 
-const draftLapTypeShape = draftStepShape;
+const draftLapTypeShape = draftStepShape.extend({ target_ms: z.number().nullable().optional() });
 
 const draftVariableShape = z.object({
   uid: z.string(),
@@ -1167,6 +1184,8 @@ const draftTimerShape = z.object({
   steps: z.array(draftStepShape),
   laps: z.array(draftLapTypeShape),
   variables: z.array(draftVariableShape),
+  auto_end_ms: z.number().nullable().optional(),
+  run_noun: z.string().nullable().optional(),
 });
 
 /**
@@ -1328,22 +1347,41 @@ export function makeTopicDraftSchema(limits: Limits = FALLBACK_LIMITS) {
     })
     .superRefine(...refineTimer(limits))
     .transform(
-      ({ name, slug, description, questions, schedule, timed, steps, laps, variables }) => ({
+      ({
         name,
         slug,
         description,
         questions,
         schedule,
-        timer: timed ? draftTimer({ steps, laps, variables }, limits) : null,
+        timed,
+        steps,
+        laps,
+        variables,
+        auto_end_ms,
+        run_noun,
+      }) => ({
+        name,
+        slug,
+        description,
+        questions,
+        schedule,
+        timer: timed ? draftTimer({ steps, laps, variables, auto_end_ms, run_noun }, limits) : null,
       }),
     );
 }
 
+/** The timer a draft sends: the normalised timer, its level-4 fields present only when set. */
+export type SentTimer = Omit<TimerOutput, 'laps' | 'auto_end_ms' | 'run_noun'> & {
+  laps: (Omit<TimerOutput['laps'][number], 'target_ms'> & { target_ms?: number })[];
+  auto_end_ms?: number;
+  run_noun?: string;
+};
+
 /** A valid timer draft ({@link timerIssues} passed) as the API's normalised timer. */
 function draftTimer(
-  d: Pick<TimerDraftFields, 'steps' | 'laps' | 'variables'>,
+  d: Pick<TimerDraftFields, 'steps' | 'laps' | 'variables' | 'auto_end_ms' | 'run_noun'>,
   limits: Limits,
-): TimerOutput {
+): SentTimer {
   const vars = usableVariables(d.variables, limits);
   const alerts = (list: readonly DraftAlert[]) =>
     list.map((a) => {
@@ -1365,8 +1403,13 @@ function draftTimer(
       key: builderStrip(l.key),
       label: builderStrip(l.label),
       alerts: alerts(l.alerts),
+      // The level-4 fields (run-epic.md §1.6, §1.7) are sent only when set: a server still at
+      // level 3 refuses a key it doesn't know, and an unset one reads null either way.
+      ...(l.target_ms != null ? { target_ms: l.target_ms } : {}),
     })),
     variables: [...vars].map(([name, ms]) => ({ name, ms })),
+    ...(d.auto_end_ms != null ? { auto_end_ms: d.auto_end_ms } : {}),
+    ...(d.run_noun != null ? { run_noun: d.run_noun } : {}),
   };
 }
 
@@ -1394,11 +1437,13 @@ export function makeVersionDraftSchema(limits: Limits = FALLBACK_LIMITS) {
       schedule: scheduleDraftShape,
     })
     .superRefine(...refineTimer(limits))
-    .transform(({ questions, change_note, timed, steps, laps, variables }) => ({
-      questions,
-      change_note,
-      timer: timed ? draftTimer({ steps, laps, variables }, limits) : null,
-    }));
+    .transform(
+      ({ questions, change_note, timed, steps, laps, variables, auto_end_ms, run_noun }) => ({
+        questions,
+        change_note,
+        timer: timed ? draftTimer({ steps, laps, variables, auto_end_ms, run_noun }, limits) : null,
+      }),
+    );
 }
 
 export type VersionDraftOutput = z.output<ReturnType<typeof makeVersionDraftSchema>>;

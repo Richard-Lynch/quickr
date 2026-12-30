@@ -18,6 +18,7 @@ function segment(kind: TimingSegment['kind'], start: number, end: number): Timin
     lap_type: null,
     event_id: null,
     opened_by: null,
+    excluded: false,
   };
 }
 
@@ -30,9 +31,17 @@ function timing(segments: TimingSegment[], pauses: [number, number][] = []): Tim
     complete: true,
     edited: false,
     terminal_id: null,
+    marks: [],
+    auto_ended: false,
     segments,
     skipped: [],
-    pauses: pauses.map(([start, end]) => ({ start: at(start), end: at(end), id: null })),
+    pauses: pauses.map(([start, end]) => ({
+      start: at(start),
+      end: at(end),
+      id: null,
+      start_id: null,
+      end_id: null,
+    })),
   };
 }
 
@@ -136,8 +145,8 @@ describe('removeControl (content-display.md §3.2)', () => {
     opened(segment('lap', 50, 60), 'skip', 'e5'),
   ]);
   t.pauses = [
-    { start: at(12), end: at(14), id: 'p0' },
-    { start: at(42), end: at(44), id: null },
+    { start: at(12), end: at(14), id: 'p0', start_id: null, end_id: null },
+    { start: at(42), end: at(44), id: null, start_id: null, end_id: null },
   ];
   const control = (kind: 'segment' | 'pause', index: number) => {
     const row = timingRows(t).find((r) => r.kind === kind && r.index === index);

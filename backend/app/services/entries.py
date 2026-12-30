@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -103,6 +103,7 @@ def entry_out(s: Entry) -> EntryOut:
         meta=s.meta,
         answers=[_answer_out(a) for a in s.answers],
         timing=None if s.timing is None else Timing.model_validate(s.timing),
+        excluded=s.excluded,
     )
 
 
@@ -191,6 +192,7 @@ async def create_entry(db: AsyncSession, ref: str, body: EntryCreate, channel: C
         captured_at=body.captured_at or func.now(),
         notes=body.notes,
         meta=body.meta,
+        excluded=bool(body.excluded),
         answers=answer_rows(topic.id, typed),
     )
     db.add(entry)
@@ -244,8 +246,10 @@ async def update_entry(db: AsyncSession, entry_id: UUID, body: EntryUpdate) -> E
             )
         version = await db.get_one(TopicVersion, s.topic_version_id)
         # timers2.md §3.3: an edit nulls the segment and pause ids and keeps terminal_id.
+        # run-epic.md §1.3: and the marks inside the new range, with their ids.
         kept = s.timing.get("terminal_id")
-        timing = edited_timing(body.timing, version_timer(version), terminal_id=kept)
+        marks = run_fold.timing_from_json(s.timing).marks
+        timing = edited_timing(body.timing, version_timer(version), terminal_id=kept, marks=marks)
     elif body.captured_at is not None and s.timing is not None:
         raise InvalidRequest(
             "a timed entry's captured_at is the end of its run: edit the run's times instead",
@@ -270,6 +274,8 @@ async def update_entry(db: AsyncSession, entry_id: UUID, body: EntryUpdate) -> E
         s.notes = body.notes
     if body.meta is not None:
         s.meta = body.meta
+    if body.excluded is not None:
+        s.excluded = body.excluded
     if timing is not None:
         s.timing = run_fold.timing_json(timing)
         s.captured_at = run_fold.from_ms(timing.ended_at)  # T1
@@ -294,6 +300,7 @@ def fold_timer(timer: StoredTimer | None) -> run_fold.Timer:
     return run_fold.Timer(
         steps=tuple(run_fold.Step(s.key, s.label) for s in timer.steps),
         laps=tuple(run_fold.LapType(lap.key, lap.label) for lap in timer.laps),
+        auto_end_ms=timer.auto_end_ms,
     )
 
 
@@ -303,12 +310,18 @@ def version_timer(version: TopicVersion) -> run_fold.Timer:
 
 
 def edited_timing(
-    edit: TimingEdit, timer: run_fold.Timer, *, terminal_id: str | None = None
+    edit: TimingEdit,
+    timer: run_fold.Timer,
+    *,
+    terminal_id: str | None = None,
+    marks: Sequence[run_fold.Mark] = (),
 ) -> run_fold.Timing:
     """The entry's ``Timing`` rebuilt from an edit (timers.md §3.8), or 422 at the first field
     that breaks a rule: step keys of the run's version, each at most once (T4); segments of
-    non-negative length (T2); sorted, disjoint pauses within the run (T3); at most 7 days."""
+    non-negative length (T2); sorted, disjoint pauses within the run (T3); at most 7 days. A
+    ``lap_type`` is a lap's only, and a key of the version's lap types (run-epic.md §1.2)."""
     by_key = {step.key: step for step in timer.steps}
+    lap_keys = {lap.key for lap in timer.laps}
     seen: set[str] = set()
 
     def bad(loc: list[str | int], message: str) -> InvalidRequest:
@@ -331,6 +344,10 @@ def edited_timing(
             raise bad(["segments", i, "step"], "a step segment names its step, a lap names none")
         if seg.step is not None:
             claim(seg.step, ["segments", i, "step"])
+        if seg.lap_type is not None and seg.kind == "step":
+            raise bad(["segments", i, "lap_type"], "a step segment has no lap type")
+        if seg.lap_type is not None and seg.lap_type not in lap_keys:
+            raise bad(["segments", i, "lap_type"], f"'{seg.lap_type}' is not a lap type of the run's version")
         ended_at = run_fold.to_ms(seg.ended_at)
         if ended_at < previous:
             raise bad(["segments", i, "ended_at"], "before the segment's start")
@@ -362,7 +379,16 @@ def edited_timing(
         floor = pause.end
     skipped = sorted(edit.skipped, key=list(by_key).index)  # in step order (§2.3)
     timing = run_fold.make_timing(
-        started_at, parts, skipped, pauses, timer=timer, edited=True, terminal_id=terminal_id
+        started_at,
+        parts,
+        skipped,
+        pauses,
+        timer=timer,
+        edited=True,
+        terminal_id=terminal_id,
+        lap_types=[seg.lap_type for seg in edit.segments],  # run-epic.md §1.2
+        excluded=[seg.excluded for seg in edit.segments],  # §1.4
+        marks=marks,
     )
     try:
         run_fold.check_timing(timing, captured_at=timing.ended_at)  # T1 to T5

@@ -56,6 +56,7 @@ const entry = (id: string, value = 1): EntryOut => ({
   meta: {},
   answers: [{ key: 'hours', type: 'int', value }],
   timing: null,
+  excluded: false,
 });
 
 function seed() {

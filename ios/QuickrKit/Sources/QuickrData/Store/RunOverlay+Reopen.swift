@@ -77,11 +77,12 @@ extension RunOverlay {
         s.endedAt = nil
         s.open = RunOpenSegment(
             index: segments.count, kind: last.kind, step: last.step, label: last.label, startedAt: last.startedAt,
-            lapType: last.lapType)
+            lapType: last.lapType, excluded: last.excluded, eventId: last.eventId, openedBy: last.openedBy)
         s.nextStep = steps?.first { !done.contains($0.key) }?.key
         s.pausedSince = nil
         s.segments = segments
         s.pauses = state.pauses + [RunPause(start: endedAt, end: reopen.at, id: state.terminalId)]
+        s.lastActivityAt = s.pauses.map(\.end).reduce(last.startedAt, max)  // as the fold's (run-epic.md §1.6)
         s.effects[reopen.id.lowercased()] = .applied
         s.terminalId = nil
         if let laps, !laps.isEmpty {
@@ -111,9 +112,21 @@ extension RunOverlay {
         let info = try book.info(stored.topicId, stored.version)
         // M1-REVIEW P2-5 (R26): the removes queued before the reopen apply to the entry's timing
         // first, as the server folds them (`entryProjection` skips them once this run is shown).
-        for (_, payload) in mine[..<at] where payload.type == .remove {
-            guard let target = payload.event.target?.lowercased() else { continue }
-            timing = removing(target, from: timing, laps: info.timer?.laps)
+        // With a move among them (lap-move.md §3.5), a fold v5 of the run's cached events and those
+        // edits, when the events are here.
+        if mine[..<at].contains(where: { $0.1.type == .move }), case .ready(let cached) = try entryRun(db, id: id),
+            let folded = try? RunFold.fold(
+                runId: id, timer: cached.timer,
+                events: cached.run.foldEvents + mine[..<at].compactMap { queuedEvent($0.0, $0.1) }),
+            var moved = try? RunFold.projectTiming(folded, steps: cached.timer.steps)
+        {
+            moved.terminalId = moved.terminalId ?? timing.terminalId
+            timing = moved
+        } else {
+            for (_, payload) in mine[..<at] where payload.type == .remove {
+                guard let target = payload.event.target?.lowercased() else { continue }
+                timing = removing(target, from: timing, laps: info.timer?.laps)
+            }
         }
         let closed = RunState(
             status: .stopped, startedAt: timing.startedAt, endedAt: timing.endedAt, open: nil, nextStep: nil,
@@ -125,12 +138,14 @@ extension RunOverlay {
             state = closed
             state.effects = [reopen.id: .void(.reverted), discard.0.id.lowercased(): .applied]
         }
+        let last = timing.segments.last
+        let opener = timing.segments.count == 1 ? id.lowercased() : last?.eventId?.lowercased()
         return LocalRun(
             id: id, topicId: try .wire(stored.topicId, "entry.topic_id"), topic: mine[at].1.topic,
             version: stored.version, status: state.status, state: state,
             events: mine.compactMap { queuedEvent($0.0, $0.1) }, aliases: [], server: nil, queued: queued,
             steps: info.steps, requiresAnswers: info.requiresAnswers, hasQuestions: info.hasQuestions,
-            timer: info.timer, resuming: discard == nil)
+            timer: info.timer, resuming: discard == nil, resumingOpenerId: discard == nil ? opener : nil)
     }
 
     /// The server layer's entry `id`: its topic, version and timing. Nil when absent or
@@ -149,9 +164,11 @@ extension RunOverlay {
 
     /// What the local view of runs changes about entries: the ids not to show as entries (a
     /// locally open or finishing run's: the run represents it, OQ-14; counts, due state and stats
-    /// still count it), and the timings re-projected by this device's queued removes of a run
-    /// that isn't in the view (the entry stays, pending, its revision unchanged, until the ack's
-    /// entry replaces it).
+    /// still count it), and the timings re-projected by this device's queued removes and moves of
+    /// a run that isn't in the view (the entry stays, pending, its revision unchanged, until the
+    /// ack's entry replaces it). A queued move projects through a local fold v5 of the run's
+    /// cached events and the queued ones (lap-move.md §3.5, `movedTiming`); without them the
+    /// timing shows its removes only.
     struct EntryProjection: Sendable {
         var hidden: Set<String> = []
         var timings: [String: Timing] = [:]
@@ -176,7 +193,7 @@ extension RunOverlay {
         var projection = EntryProjection()
         projection.hidden = Set(runs.filter { $0.isOpen || $0.status == .finishing }.map(\.id))
         let filter = topicId == nil ? "" : "AND topic_id = ?"
-        let removes = try Row.fetchAll(
+        let edits = try Row.fetchAll(
             db,
             sql: """
                 SELECT * FROM outbox_item
@@ -184,16 +201,24 @@ extension RunOverlay {
                 ORDER BY seq
                 """,
             arguments: StatementArguments(topicId.map { [$0] } ?? [])
-        ).map(OutboxItem.init(row:)).compactMap { item -> (String, String)? in
-            guard let payload = try? item.runEventPayload(), payload.type == .remove,
+        ).map(OutboxItem.init(row:)).compactMap { item -> (id: String, type: RunEventType, target: String)? in
+            guard let payload = try? item.runEventPayload(), let type = payload.type, type == .remove || type == .move,
                 let target = payload.event.target?.lowercased(),
                 !runs.contains(where: { $0.answers(to: item.entityId) })
             else { return nil }
-            return (item.entityId.lowercased(), target)
+            return (item.entityId.lowercased(), type, target)
         }
-        guard !removes.isEmpty else { return projection }
+        guard !edits.isEmpty else { return projection }
+        // lap-move.md §3.5: a run with a queued move, whose events are here, is folded whole (its
+        // removes included).
+        var folded: Set<String> = []
+        for id in Set(edits.filter { $0.type == .move }.map(\.id)) {
+            guard let timing = try movedTiming(db, id: id) else { continue }
+            projection.timings[id] = timing
+            folded.insert(id)
+        }
         let book = VersionBook(db)
-        for (id, target) in removes {
+        for (id, type, target) in edits where type == .remove && !folded.contains(id) {
             guard let stored = try storedEntry(db, id: id), let timing = projection.timings[id] ?? stored.timing else {
                 continue
             }

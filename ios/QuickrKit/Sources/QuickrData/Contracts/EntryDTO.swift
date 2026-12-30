@@ -85,9 +85,11 @@ public struct EntryDTO: Codable, Sendable, Hashable, WireResponse {
     public var answers: [AnswerDTO]
     /// A finished run's times; `nil` for an untimed entry (timers.md §2.3).
     @RequiredKey public var timing: TimingDTO?
+    /// Bad data (run-epic.md §1.4); false from a level-3 server, which sends no such key.
+    @AddedKey public var excluded: Bool
 
     enum CodingKeys: String, CodingKey {
-        case id, version, revision, source, channel, notes, meta, answers, timing
+        case id, version, revision, source, channel, notes, meta, answers, timing, excluded
         case topicId = "topic_id"
         case capturedAt = "captured_at"
         case createdAt = "created_at"
@@ -104,7 +106,8 @@ public struct EntryDTO: Codable, Sendable, Hashable, WireResponse {
         return Entry(
             id: try .wire(id, "entry.id"), topicId: try .wire(topicId, "entry.topic_id"), version: version,
             revision: revision, source: source, channel: channel, capturedAt: capturedAt, createdAt: createdAt,
-            updatedAt: updatedAt, notes: notes, meta: meta, answers: byKey, timing: try timing?.toDomain())
+            updatedAt: updatedAt, notes: notes, meta: meta, answers: byKey, timing: try timing?.toDomain(),
+            excluded: excluded)
     }
 }
 
@@ -157,17 +160,20 @@ public struct EntryUpdateDTO: Codable, Sendable, Hashable {
     public var meta: [String: String]?
     /// A stopped run's times, replaced as a whole (timers.md §3.8); never with `capturedAt`.
     public var timing: TimingEditDTO?
+    /// The entry's bad-data flag (run-epic.md §1.4); sent only when set.
+    public var excluded: Bool?
     public var expectedRevision: Int?
 
     enum CodingKeys: String, CodingKey {
-        case answers, source, notes, meta, timing
+        case answers, source, notes, meta, timing, excluded
         case capturedAt = "captured_at"
         case expectedRevision = "expected_revision"
     }
 
     public init(
         answers: [String: AnswerValue?]? = nil, source: String? = nil, capturedAt: Date? = nil, notes: String? = nil,
-        meta: [String: String]? = nil, timing: TimingEditDTO? = nil, expectedRevision: Int? = nil
+        meta: [String: String]? = nil, timing: TimingEditDTO? = nil, excluded: Bool? = nil,
+        expectedRevision: Int? = nil
     ) {
         self.answers = answers?.mapValues { $0.map(WireAnswer.init) }
         self.source = source
@@ -175,6 +181,7 @@ public struct EntryUpdateDTO: Codable, Sendable, Hashable {
         self.notes = notes
         self.meta = meta
         self.timing = timing
+        self.excluded = excluded
         self.expectedRevision = expectedRevision
     }
 

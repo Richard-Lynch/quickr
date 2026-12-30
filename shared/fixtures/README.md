@@ -5,33 +5,35 @@ Generated from the backend and checked by every platform (the Swift tests in
 `make vectors` (it needs the test database, like `make check`) and commit the
 result.
 
-| File                           | Generator                                                                                         | Checked by                                                                                                                                    |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `due-vectors.json`             | `backend/tests/test_due_vectors.py` (real `services/schedule.py`)                                 | pytest drift check; Swift `QuickrCore` due tests (M1)                                                                                         |
-| `quicklog-vectors.json`        | `backend/tests/test_quicklog_vectors.py` (`services/quicklog.py`)                                 | pytest drift check; `frontend/src/lib/quickLog.vectors.test.ts`; Swift (M1)                                                                   |
-| `answer-text-vectors.json`     | `backend/tests/test_answer_text_vectors.py` (`services/answers.py`)                               | pytest drift check; `frontend/src/lib/answerText.vectors.test.ts`; Swift `AnswerTextVectorTests`                                              |
-| `jsnumber-vectors.json`        | `frontend/scripts/gen-jsnumber-vectors.js` (V8 `String(x)`, run once by hand)                     | Swift `JSNumberVectorTests`; pytest (`js_number_string` in `services/quicklog.py`)                                                            |
-| `notification-vectors.json`    | `backend/tests/test_notification_vectors.py` (`services/notification.py`)                         | pytest drift check; Swift notification categories (M3, spec test N1)                                                                          |
-| `apns-payload-vectors.json`    | `backend/tests/test_apns_payload_vectors.py` (`push/apns.render`)                                 | pytest drift check; Swift DEBUG demo reminder (`DueReminderVectorTests`, M3 media)                                                            |
-| `action-entry-id-vectors.json` | `backend/tests/test_action_entry_id_vectors.py` (`services/notification.py`)                      | pytest drift check; `frontend/src/lib/pushActions.test.ts`; Swift action handler (M3)                                                         |
-| `home-vectors.json`            | `backend/tests/test_home_vectors.py` (`list_topics`, test database)                               | pytest drift check; Swift home list ordering, status filter and search (M2)                                                                   |
-| `home-due-vectors.json`        | `frontend/src/lib/home.vectors.test.ts` (`dueParts`, `splitByDue`, `dueCount`, vitest)            | vitest drift check; Swift home due pill, sections and `dueCount` (M2, R11)                                                                    |
-| `entries-vectors.json`         | `backend/tests/test_entries_vectors.py` (`list_entries`, test database)                           | pytest drift check; Swift topic entry list filters, order and sources (M2)                                                                    |
-| `entries-range-vectors.json`   | `frontend/src/lib/entries.vectors.test.ts` (`rangeStart`, `parseRange`)                           | vitest drift check; Swift entries range filter (M2)                                                                                           |
-| `stats-vectors.json`           | `backend/tests/test_stats_vectors.py` (the app, via ASGI)                                         | pytest drift check; input of `stats-chart-vectors.json`; Swift stats decoding and requests (M6)                                               |
-| `stats-chart-vectors.json`     | `frontend/src/components/charts/stats.vectors.test.ts` (the PWA's chart code; also reads `timing-stats-vectors.json`) | vitest drift check; Swift chart models and Overview summaries (M6), activity strip, sparklines and lap-type stats (T2 M4) |
-| `builder-vectors.json`         | `backend/tests/test_builder_vectors.py` (`schemas/questions.py`, `services/compat.py`, `slugify`) | pytest drift check; Swift `BuilderVectorTests`                                                                                                |
-| `schedule-vectors.json`        | `frontend/src/lib/schedule.vectors.test.ts` (`schedule.ts`, vitest)                               | vitest drift check; Swift schedule editor (TOPIC, M2)                                                                                         |
-| `builder-ui-vectors.json`      | `frontend/src/lib/builderUi.vectors.test.ts` (`builder.ts`, `questionSummary.ts`, vitest)         | vitest drift check; Swift builder screens and versions list (BUILDER-UI, M6; timed cases I-MANAGE)                                            |
-| `run-fold-vectors.json`        | `backend/tests/test_run_fold_vectors.py` (`services/run_fold.py`)                                 | pytest drift check; vitest `runFold.vectors.test.ts` (`lib/runs/fold.ts`, F-CORE); Swift `RunFoldVectorTests`                                 |
-| `timing-stats-vectors.json`    | `backend/tests/test_timing_stats_vectors.py` (`services/timing_stats.py`)                         | pytest drift check; `getTopicTiming` (T-STATS); vitest `timingStats.vectors.test.ts` (`lib/runs/stats.ts`, F-CORE); Swift timing chart models |
-| `duration-format-vectors.json` | `backend/tests/test_duration_vectors.py` (`run_fold.fmt_duration`)                                | pytest drift check; vitest `format.vectors.test.ts` (`lib/runs/format.ts` `fmtDuration`, F-CORE); Swift `fmtDuration` (I-CORE)                |
-| `live-activity-vectors.json`   | `backend/tests/test_live_activity_vectors.py` (`services/push/live_activity.py`)                  | pytest drift check; Swift `LiveActivityVectorTests` (I-LA)                                                                                    |
-| `entry-summary-vectors.json`   | `backend/tests/test_entry_summary_vectors.py` (`services/summary.py`)                             | pytest drift check; vitest `entrySummary.vectors.test.ts` (F4-SUMMARYLINE); Swift `EntrySummaryVectorTests` (I4-SUMMARYLINE)                  |
-| `timer-expr-vectors.json`      | `backend/tests/test_timer_expr_vectors.py` (`services/timer_expr.py`)                             | pytest drift check; vitest `timerExpr.vectors.test.ts` (F1-BUILDER); Swift `TimerExprVectorTests` (I1-CORE)                                   |
-| `appearance-vectors.json`      | `backend/tests/test_appearance_vectors.py` (`services/appearance.py`)                             | pytest drift check; vitest `appearance.test.ts`; Swift `TopicThemeTests` (palette, icons, tags)                                               |
-| `theme-vectors.json`           | `scripts/gen-themes.py` from `shared/themes.json` (`make themes`, not `make vectors`)             | `gen-themes.py --check` (CI `frontend` job); vitest `themes.test.ts`; Swift `ThemeCatalogTests`                                               |
-| `api/*.json`                   | `backend/tests/test_api_fixtures.py` (the app, via ASGI)                                          | pytest drift check; Swift `QuickrData` decoding tests (M1)                                                                                    |
+| File                           | Generator                                                                                                             | Checked by                                                                                                                                    |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `due-vectors.json`             | `backend/tests/test_due_vectors.py` (real `services/schedule.py`)                                                     | pytest drift check; Swift `QuickrCore` due tests (M1)                                                                                         |
+| `quicklog-vectors.json`        | `backend/tests/test_quicklog_vectors.py` (`services/quicklog.py`)                                                     | pytest drift check; `frontend/src/lib/quickLog.vectors.test.ts`; Swift (M1)                                                                   |
+| `answer-text-vectors.json`     | `backend/tests/test_answer_text_vectors.py` (`services/answers.py`)                                                   | pytest drift check; `frontend/src/lib/answerText.vectors.test.ts`; Swift `AnswerTextVectorTests`                                              |
+| `jsnumber-vectors.json`        | `frontend/scripts/gen-jsnumber-vectors.js` (V8 `String(x)`, run once by hand)                                         | Swift `JSNumberVectorTests`; pytest (`js_number_string` in `services/quicklog.py`)                                                            |
+| `notification-vectors.json`    | `backend/tests/test_notification_vectors.py` (`services/notification.py`)                                             | pytest drift check; Swift notification categories (M3, spec test N1)                                                                          |
+| `apns-payload-vectors.json`    | `backend/tests/test_apns_payload_vectors.py` (`push/apns.render`)                                                     | pytest drift check; Swift DEBUG demo reminder (`DueReminderVectorTests`, M3 media)                                                            |
+| `action-entry-id-vectors.json` | `backend/tests/test_action_entry_id_vectors.py` (`services/notification.py`)                                          | pytest drift check; `frontend/src/lib/pushActions.test.ts`; Swift action handler (M3)                                                         |
+| `home-vectors.json`            | `backend/tests/test_home_vectors.py` (`list_topics`, test database)                                                   | pytest drift check; Swift home list ordering, status filter and search (M2)                                                                   |
+| `home-due-vectors.json`        | `frontend/src/lib/home.vectors.test.ts` (`dueParts`, `splitByDue`, `dueCount`, vitest)                                | vitest drift check; Swift home due pill, sections and `dueCount` (M2, R11)                                                                    |
+| `entries-vectors.json`         | `backend/tests/test_entries_vectors.py` (`list_entries`, test database)                                               | pytest drift check; Swift topic entry list filters, order and sources (M2)                                                                    |
+| `entries-range-vectors.json`   | `frontend/src/lib/entries.vectors.test.ts` (`rangeStart`, `parseRange`)                                               | vitest drift check; Swift entries range filter (M2)                                                                                           |
+| `stats-vectors.json`           | `backend/tests/test_stats_vectors.py` (the app, via ASGI)                                                             | pytest drift check; input of `stats-chart-vectors.json`; Swift stats decoding and requests (M6)                                               |
+| `stats-chart-vectors.json`     | `frontend/src/components/charts/stats.vectors.test.ts` (the PWA's chart code; also reads `timing-stats-vectors.json`) | vitest drift check; Swift chart models and Overview summaries (M6), activity strip, sparklines and lap-type stats (T2 M4)                     |
+| `builder-vectors.json`         | `backend/tests/test_builder_vectors.py` (`schemas/questions.py`, `services/compat.py`, `slugify`)                     | pytest drift check; Swift `BuilderVectorTests`                                                                                                |
+| `schedule-vectors.json`        | `frontend/src/lib/schedule.vectors.test.ts` (`schedule.ts`, vitest)                                                   | vitest drift check; Swift schedule editor (TOPIC, M2)                                                                                         |
+| `builder-ui-vectors.json`      | `frontend/src/lib/builderUi.vectors.test.ts` (`builder.ts`, `questionSummary.ts`, vitest)                             | vitest drift check; Swift builder screens and versions list (BUILDER-UI, M6; timed cases I-MANAGE)                                            |
+| `run-fold-vectors.json`        | `backend/tests/test_run_fold_vectors.py` (`services/run_fold.py`)                                                     | pytest drift check; vitest `runFold.vectors.test.ts` (`lib/runs/fold.ts`, F-CORE); Swift `RunFoldVectorTests`                                 |
+| `run-cycle-vectors.json`       | `backend/tests/test_run_cycle_vectors.py` (`run_fold.cycles`)                                                         | pytest drift check; the clients' ports of the cycle function (run-epic.md §1.6; streams 2a, 2b)                                               |
+| `run-auto-end-vectors.json`    | `backend/tests/test_auto_end.py` (`run_fold.auto_end_at`)                                                             | pytest drift check only: the server alone ends a run (run-epic.md §1.6)                                                                       |
+| `timing-stats-vectors.json`    | `backend/tests/test_timing_stats_vectors.py` (`services/timing_stats.py`)                                             | pytest drift check; `getTopicTiming` (T-STATS); vitest `timingStats.vectors.test.ts` (`lib/runs/stats.ts`, F-CORE); Swift timing chart models |
+| `duration-format-vectors.json` | `backend/tests/test_duration_vectors.py` (`run_fold.fmt_duration`)                                                    | pytest drift check; vitest `format.vectors.test.ts` (`lib/runs/format.ts` `fmtDuration`, F-CORE); Swift `fmtDuration` (I-CORE)                |
+| `live-activity-vectors.json`   | `backend/tests/test_live_activity_vectors.py` (`services/push/live_activity.py`)                                      | pytest drift check; Swift `LiveActivityVectorTests` (I-LA)                                                                                    |
+| `entry-summary-vectors.json`   | `backend/tests/test_entry_summary_vectors.py` (`services/summary.py`)                                                 | pytest drift check; vitest `entrySummary.vectors.test.ts` (F4-SUMMARYLINE); Swift `EntrySummaryVectorTests` (I4-SUMMARYLINE)                  |
+| `timer-expr-vectors.json`      | `backend/tests/test_timer_expr_vectors.py` (`services/timer_expr.py`)                                                 | pytest drift check; vitest `timerExpr.vectors.test.ts` (F1-BUILDER); Swift `TimerExprVectorTests` (I1-CORE)                                   |
+| `appearance-vectors.json`      | `backend/tests/test_appearance_vectors.py` (`services/appearance.py`)                                                 | pytest drift check; vitest `appearance.test.ts`; Swift `TopicThemeTests` (palette, icons, tags)                                               |
+| `theme-vectors.json`           | `scripts/gen-themes.py` from `shared/themes.json` (`make themes`, not `make vectors`)                                 | `gen-themes.py --check` (CI `frontend` job); vitest `themes.test.ts`; Swift `ThemeCatalogTests`                                               |
+| `api/*.json`                   | `backend/tests/test_api_fixtures.py` (the app, via ASGI)                                                              | pytest drift check; Swift `QuickrData` decoding tests (M1)                                                                                    |
 
 ## Drift checks
 
@@ -303,15 +305,15 @@ version, whose key never changes.
   (`withStepLabel`: a locked step keeps its key, a new one re-derives it as
   `new_step` does).
 - `timer_output[]`: `{name, draft: {timed, steps, laps, variables}, expected:
-  {timer, issues}}` (`timerFromDraft`: the normalised timer a publish sends,
+{timer, issues}}` (`timerFromDraft`: the normalised timer a publish sends,
   with `at_ms` filled, or every issue at the draft's paths, `["steps", 0,
-  "key"]`, `["laps", 0, "key"]`, `["steps", 0, "alerts", 1, "at"]`,
+"key"]`, `["laps", 0, "key"]`, `["steps", 0, "alerts", 1, "at"]`,
   `["variables"]`, with `timer` null). Keys of steps and lap types share one
   namespace; labels may repeat, as on the server. The steps-only cases are the
   v1 builder's.
 - `timer_changes[]`: `{name, base, next, expected}` (`timerChanges`: the review
   sheet's timing lines, steps then lap types, variables and alerts). `steps
-  only: …` cases are v1 timers.
+only: …` cases are v1 timers.
 
 Timer v2 (timers2.md §1.6, §12.1). A step draft gains `alerts`; a lap-type draft
 is `{key, label, locked, alerts}`; an alert draft is `{key, label, at, locked}`
@@ -531,7 +533,7 @@ Generator version 2 adds three sections (content-display.md §4.2, §4.3); the m
   - `y = P + (hi - mean) / (hi - lo) * (H - 2P)` (y grows downward: `hi` at `P`, `lo` at
     `H - P`), or `H / 2` when `hi = lo`.
   - `path` is `[x, y]` per drawn point, each rounded half up to 0.01 (`Math.round(v * 100) /
-    100`); `last` is `{x, y, value}` of `d[n-1]` (the rounded coordinates and the unrounded
+100`); `last` is `{x, y, value}` of `d[n-1]` (the rounded coordinates and the unrounded
     mean), the marked point; `min` = `lo` and `max` = `hi`, the end labels.
 - `timing_models[]`: `stepsByBucket(series, bucket)` for the `timing-stats-vectors.json` case of
   the same `name` (its `expected.series`), bucketed in `tz`: `steps_by_bucket` is `SeriesPoint[]`
@@ -545,7 +547,7 @@ Generator version 3 adds the lap-type stats (content-display.md §4.1; models in
   rule as `steps_by_bucket` over each run's `series[].lap_types` instead of its `steps`. Per
   bucket (runs grouped by the bucket of their `captured_at` in `tz`, oldest first): `count` =
   the runs in the bucket; `option_counts[k]` = `floor(sum of lap_types[k] over the bucket's
-  runs / count)` for every lap-type key `k` any of those runs has, a run without `k` counting
+runs / count)` for every lap-type key `k` any of those runs has, a run without `k` counting
   0; `mean`, `min`, `max` null. A bucket whose runs have no typed laps is still listed, with
   `option_counts` `{}`. Lap-type keys and step keys are separate: a lap type `run` never reads
   a step `run`'s time (case `lap_types_in_series`), nor the other way round. Untyped laps are
@@ -571,8 +573,8 @@ Generator version 3 adds the lap-type stats (content-display.md §4.1; models in
     per bar, `[key, ms]` bottom up in legend order, zeros left out; `labelled` per chart
     width `W` (`meta.widths`) as for a stacked `series[]` chart: with `n` bars, gap `g` = 3
     (`BARS_LAYOUT`), bar width `bw = min(36, (W - g(n-1)) / n)` and `offset = (W - (bw·n +
-    g(n-1))) / 2`, bar `i`'s label centre is `offset + i(bw + g) + bw/2`, and `pickLabels(xs,
-    52)` keeps, from the last bar backwards, each bar whose centre is at least 52 px left of
+g(n-1))) / 2`, bar `i`'s label centre is `offset + i(bw + g) + bw/2`, and `pickLabels(xs,
+52)` keeps, from the last bar backwards, each bar whose centre is at least 52 px left of
     the last kept one (the last bar is always kept; the `pick[]` cases pin this rule);
     `labels.short` / `labels.long` = `formatBucket(start)` in `tz`.
     Values are milliseconds; the tooltip shows them with `fmtDuration`.
@@ -582,10 +584,23 @@ Generator version 3 adds the lap-type stats (content-display.md §4.1; models in
 The run fold ([docs/specs/timers.md](../../docs/specs/timers.md) §4) and the
 timing projection (§2.3), as changed by fold v4
 ([timers2.md](../../docs/specs/timers2.md) §3: lap types, `reopen`, `remove`;
-its §3.4 pseudocode is normative). Every client folds a run's events with its
+its §3.4 pseudocode is normative) and fold v5
+([lap-move.md](../../docs/specs/lap-move.md) §3.3: `move`, pause provenance
+`start_id`/`end_id`). Every client folds a run's events with its
 own port and must reach the same state, effects and timing. Generator version
-4; the case list is timers2.md §12.1, read from the spec by the generator's
-coverage test.
+6; the case lists are timers2.md §12.1 and lap-move.md §5.1, read from the
+specs by the generator's coverage tests, and run-epic.md §1.10.
+
+Fold v6 ([run-epic.md](../../docs/specs/run-epic.md) §1.2 to §1.6: a lap that
+names its type, `mark`, `exclude`, a `move` of the start, the stop or a mark,
+the automatic stop, `reopen` with `gap: "active"`, `last_activity_at`) has its
+own list, **`cases_v6[]`**, in the same shape: `cases[]` gives the same output
+under fold v5 and v6, so a client still on v5 runs `cases[]` and a v6 port runs
+both. In `cases_v6` an event also carries `lap_type`, `label`, `kind`,
+`excluded`, `gap` and `auto`, each **only when set** (absent means null, or
+false for `auto`). Two v5 cases, `move-start-no-target` and
+`move-stop-no-target`, are gone: v6 makes the start and the stop targets
+(`move_start_*`, `move_stop*`).
 
 - `meta`: `run_id` (every case's run), `max_run_ms` (7 days) and `semantics`:
   the rules in prose.
@@ -593,8 +608,9 @@ coverage test.
   fold reads of the run version's timer (timers2.md §3.1). Cases refer to them
   by id.
 - `cases[]`: `{name, timer, events, frozen, expected}`. `events` are
-  `{id, type, at, seg, step, pause_id, target}` in server arrival order
-  (`target` names the stop a `reopen` reopens or the event a `remove` removes). `frozen` is
+  `{id, type, at, seg, step, pause_id, target, to}` in server arrival order
+  (`target` names the stop a `reopen` reopens, the event a `remove` removes or
+  the boundary a `move` retimes; `to` is a `move`'s new instant, else `null`). `frozen` is
   `null` or `{after, reason}`: events from arrival index `after` on are void
   with `reason` (`run_edited`, `entry_deleted` or `already_closed`) and not
   folded, as the server does once a run is edited, its entry deleted or the run

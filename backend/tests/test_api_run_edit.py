@@ -61,7 +61,12 @@ async def patch(client: httpx.AsyncClient, entry: Any, body: dict[str, Any], sta
 
 # --- the edit (§3.8) ------------------------------------------------------------------------------
 
-NO_IDS = {"lap_type": None, "event_id": None, "opened_by": None}  # an edited segment's (timers2.md §3.3)
+NO_IDS = {
+    "lap_type": None,
+    "event_id": None,
+    "opened_by": None,
+    "excluded": False,
+}  # an edited segment's (timers2.md §3.3)
 
 
 async def test_edit_rebuilds_the_timing(client: httpx.AsyncClient) -> None:
@@ -102,9 +107,19 @@ async def test_edit_rebuilds_the_timing(client: httpx.AsyncClient) -> None:
             },
         ],
         "skipped": [],
-        "pauses": [{"start": "2026-10-23T08:00:40Z", "end": "2026-10-23T08:00:55Z", "id": None}],
+        "pauses": [
+            {
+                "start": "2026-10-23T08:00:40Z",
+                "end": "2026-10-23T08:00:55Z",
+                "id": None,
+                "start_id": None,
+                "end_id": None,
+            }
+        ],
         # timers2.md §3.3: an edit nulls the segment and pause ids and keeps the terminal stop's.
         "terminal_id": entry["timing"]["terminal_id"],
+        "marks": [],
+        "auto_ended": False,
     }
     assert entry["timing"]["terminal_id"] is not None
     assert edited["captured_at"] == timing["ended_at"]  # T1
@@ -178,6 +193,22 @@ INVALID: list[tuple[str, dict[str, Any], int, str, list[str | int]]] = [
         422,
         "invalid_request",
         ["timing", "segments", 0, "step"],
+    ),
+    # run-epic.md §1.2: a lap type is a lap's, and a key of the run version's lap types (it has none).
+    (
+        "lap type on a step",
+        edit(0, [("shower", 50)])
+        | {"segments": [{"kind": "step", "step": "shower", "ended_at": at(50), "lap_type": "run"}]},
+        422,
+        "invalid_request",
+        ["timing", "segments", 0, "lap_type"],
+    ),
+    (
+        "lap type the version doesn't have",
+        edit(0, [("shower", 50)]) | {"segments": [{"kind": "lap", "ended_at": at(50), "lap_type": "run"}]},
+        422,
+        "invalid_request",
+        ["timing", "segments", 0, "lap_type"],
     ),
     # T3: pauses sorted, disjoint, within [started_at, ended_at].
     (

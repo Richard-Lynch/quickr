@@ -57,6 +57,7 @@ const entry = (id: string): EntryOut => ({
   meta: {},
   answers: [],
   timing: null,
+  excluded: false,
 });
 
 const item: OutboxItem<EntryCreatePayload> = {

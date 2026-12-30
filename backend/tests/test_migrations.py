@@ -437,7 +437,7 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
             labels = list(
                 (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
             )
-            assert labels[-2:] == ["reopen", "remove"]
+            assert labels[-5:-3] == ["reopen", "remove"]  # then 'move' (b9c6d2e7f548), ...
             await conn.execute(
                 text(
                     "INSERT INTO run_events (id, run_id, type, at, source, target_id) VALUES"
@@ -454,6 +454,8 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
                 "steps": [{"key": "a", "label": "A", "alerts": []}],
                 "laps": [],
                 "variables": [],
+                "auto_end_ms": None,  # run-epic.md §1.6: read as null, not stored
+                "run_noun": None,
             }
 
         await _alembic(command.downgrade, before)
@@ -477,5 +479,128 @@ async def test_timers_v2_round_trip(clean_db: None) -> None:
         await _alembic(command.upgrade, "head")  # re-adding the values is a no-op
         async with get_engine().connect() as conn:
             assert await conn.scalar(text("SELECT count(*) FROM run_events WHERE target_id IS NULL")) == 3
+    finally:
+        await _alembic(command.upgrade, "head")
+
+
+async def test_run_event_move_round_trip(clean_db: None) -> None:
+    """b9c6d2e7f548 (lap-move.md §3.2): the 'move' type and ``run_events.to_at``, null for the
+    events already stored. A downgrade drops the column and leaves the enum value (Postgres can't
+    drop it)."""
+    before = "a8b5c1d6e437"
+    await _alembic(command.downgrade, before)
+    try:
+        async with get_engine().begin() as conn:
+            await _insert_v1_data_at_head(conn, channel="ios")
+            await _insert_run(conn, 5, "running")
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source) VALUES"
+                    f" ('{T}b', '{T}5', 'lap', '2026-01-01T08:07:00Z', 'phone')"
+                )
+            )
+        await _alembic(command.upgrade, "head")
+        async with get_engine().begin() as conn:
+            assert await conn.scalar(text(f"SELECT to_at FROM run_events WHERE id = '{T}b'")) is None
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert labels[-3] == "move"  # then 'mark' and 'exclude' (c0d7e3f8a659)
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source, target_id, to_at) VALUES"
+                    f" ('{T}c', '{T}5', 'move', '2026-01-01T08:08:00Z', 'phone', '{T}b',"
+                    " '2026-01-01T08:06:30Z')"
+                )
+            )
+        await _alembic(command.downgrade, before)
+        async with get_engine().connect() as conn:
+            columns = set(
+                (
+                    await conn.execute(
+                        text(
+                            "SELECT column_name FROM information_schema.columns"
+                            " WHERE table_name = 'run_events'"
+                        )
+                    )
+                ).scalars()
+            )
+            assert "to_at" not in columns
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert "move" in labels  # left in place
+        await _alembic(command.upgrade, "head")  # re-adding the value is a no-op
+    finally:
+        await _alembic(command.upgrade, "head")
+
+
+async def test_run_epic_round_trip(clean_db: None) -> None:
+    """c0d7e3f8a659 (run-epic.md §1.1): the 'mark' and 'exclude' types, the six run event columns
+    (null for the events already stored) and ``entries.excluded`` (false for the entries already
+    stored). A downgrade drops the columns and the events of the new types, and leaves the enum
+    values (Postgres can't drop them)."""
+    before = "b9c6d2e7f548"
+    new_columns = {"lap_type", "label", "kind", "excluded", "gap", "auto"}
+
+    async def columns(conn: AsyncConnection, table: str) -> set[str]:
+        rows = await conn.execute(
+            text("SELECT column_name FROM information_schema.columns WHERE table_name = :t"), {"t": table}
+        )
+        return set(rows.scalars())
+
+    await _alembic(command.downgrade, before)
+    try:
+        async with get_engine().begin() as conn:
+            await _insert_v1_data_at_head(conn, channel="ios")
+            await _insert_run(conn, 5, "running")
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source) VALUES"
+                    f" ('{T}b', '{T}5', 'lap', '2026-01-01T08:07:00Z', 'phone')"
+                )
+            )
+        await _alembic(command.upgrade, "head")
+        async with get_engine().begin() as conn:
+            stored = (
+                await conn.execute(
+                    text(
+                        f"SELECT lap_type, label, kind, excluded, gap, auto FROM run_events WHERE id = '{T}b'"
+                    )
+                )
+            ).one()
+            assert tuple(stored) == (None,) * 6
+            assert await conn.scalar(text(f"SELECT excluded FROM entries WHERE id = '{T}3'")) is False
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert labels[-2:] == ["mark", "exclude"]
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source, label, kind) VALUES"
+                    f" ('{T}c', '{T}5', 'mark', '2026-01-01T08:08:00Z', 'phone', 'cough', 'mark')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO run_events (id, run_id, type, at, source, target_id, excluded) VALUES"
+                    f" ('{T}d', '{T}5', 'exclude', '2026-01-01T08:09:00Z', 'phone', '{T}b', true)"
+                )
+            )
+            await conn.execute(text(f"UPDATE entries SET excluded = true WHERE id = '{T}3'"))
+        await _alembic(command.downgrade, before)
+        async with get_engine().connect() as conn:
+            assert not new_columns & await columns(conn, "run_events")
+            assert "excluded" not in await columns(conn, "entries")
+            # The older fold refuses a type it doesn't know: those events are gone, the lap stays.
+            kept = list((await conn.execute(text("SELECT type::text FROM run_events"))).scalars())
+            assert kept == ["lap"]
+            labels = list(
+                (await conn.execute(text("SELECT unnest(enum_range(NULL::run_event_type))::text"))).scalars()
+            )
+            assert {"mark", "exclude"} <= set(labels)  # left in place
+        await _alembic(command.upgrade, "head")  # re-adding the values is a no-op
+        async with get_engine().connect() as conn:
+            assert await conn.scalar(text(f"SELECT excluded FROM entries WHERE id = '{T}3'")) is False
     finally:
         await _alembic(command.upgrade, "head")

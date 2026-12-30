@@ -14,9 +14,12 @@ import type { RunEventPayload } from '../../lib/outbox/kinds';
 import type { OutboxItem } from '../../lib/outbox/types';
 import {
   BackdateRefused,
+  MoveRefused,
+  moveRun,
   RunVersionMismatch,
   startRun,
   tapRun,
+  type FetchedRun,
   type RunContext,
   type StartResult,
   type TapBody,
@@ -173,6 +176,22 @@ export interface RunActions {
     opts?: Pick<TapOptions, 'entry' | 'target' | 'at'>,
   ) => Promise<OutboxItem<RunEventPayload> | null>;
   /**
+   * A `move` of the boundary or pause edge `target` (its event id: a lap's or next's, a user
+   * pause's or resume's) to `to`, epoch ms (lap-move.md §3.5). Confirmed in the adjust-time
+   * sheet, so no cooldown. The window check runs against the local view at the confirm (with
+   * `fetched`, the entry's `getRun` events, for a stopped run no longer in the view); a
+   * failure **rejects** with `MoveRefused` (nothing queued) for the sheet to show. A live move
+   * records the open segment's alerts now past as fired (§3.6). Null: the run's events aren't
+   * here (Move is unavailable: "Connect to move times.").
+   */
+  move: (
+    runId: string,
+    ctx: RunContext,
+    target: string,
+    to: number,
+    opts?: { fetched?: FetchedRun | null },
+  ) => Promise<OutboxItem<RunEventPayload> | null>;
+  /**
    * Send the run's answers as `finish` (§3.6) and wait briefly for the server. Throws the
    * Problem body when it refuses them (the new item is dropped, as a rejected new entry
    * is). `fixItemId` re-sends a failed finish with new answers instead.
@@ -307,8 +326,34 @@ export function useRunActions(): RunActions {
       }
     };
 
+    const move: RunActions['move'] = async (runId, ctx, target, to, moveOpts = {}) => {
+      setBusy(true);
+      try {
+        const item = await moveRun(deps, runId, ctx, target, to, {
+          fetched: moveOpts.fetched ?? null,
+          recordFired: recordFiredAlerts,
+        });
+        if (item) {
+          buzz();
+          void kickOutbox(true);
+        }
+        return item;
+      } catch (err) {
+        if (err instanceof MoveRefused) throw err;
+        if (err instanceof RunVersionMismatch) mismatch();
+        else {
+          console.error('[runs] move failed', err);
+          toast({ title: 'That move wasn’t saved', description: String(err), tone: 'danger' });
+        }
+        return null;
+      } finally {
+        setBusy(false);
+      }
+    };
+
     return {
       busy,
+      move,
       // The cooldown starts at the tap, before the await: Start becomes Next under the finger.
       start: (ctx, startOpts) =>
         coolingDown(ctx.topic.id)

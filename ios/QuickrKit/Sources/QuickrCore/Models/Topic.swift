@@ -153,20 +153,35 @@ public struct TopicTimer: Codable, Sendable, Hashable {
     public var steps: [Step]
     public var laps: [LapType]
     public var variables: [Variable]
+    /// Stuck on one stage this long ends the run (run-epic.md §1.6); nil: off. Written only when
+    /// set, so a timer without it encodes as before.
+    public var autoEndMs: Int?
+    /// What a run of this topic is called ("Bowl", run-epic.md §1.6); nil: "run".
+    public var runNoun: String?
 
-    public init(steps: [Step], laps: [LapType] = [], variables: [Variable] = []) {
+    public init(
+        steps: [Step], laps: [LapType] = [], variables: [Variable] = [], autoEndMs: Int? = nil, runNoun: String? = nil
+    ) {
         self.steps = steps
         self.laps = laps
         self.variables = variables
+        self.autoEndMs = autoEndMs
+        self.runNoun = runNoun
     }
 
-    enum CodingKeys: String, CodingKey { case steps, laps, variables }
+    enum CodingKeys: String, CodingKey {
+        case steps, laps, variables
+        case autoEndMs = "auto_end_ms"
+        case runNoun = "run_noun"
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         steps = try c.decode([Step].self, forKey: .steps)
         laps = try c.decodeIfPresent([LapType].self, forKey: .laps) ?? []
         variables = try c.decodeIfPresent([Variable].self, forKey: .variables) ?? []
+        autoEndMs = try c.decodeIfPresent(Int.self, forKey: .autoEndMs)
+        runNoun = try c.decodeIfPresent(String.self, forKey: .runNoun)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -174,6 +189,8 @@ public struct TopicTimer: Codable, Sendable, Hashable {
         try c.encode(steps, forKey: .steps)
         try c.encode(laps, forKey: .laps)
         try c.encode(variables, forKey: .variables)
+        try c.encodeIfPresent(autoEndMs, forKey: .autoEndMs)
+        try c.encodeIfPresent(runNoun, forKey: .runNoun)
     }
 
     /// The step or lap type keyed `key` (one namespace per timer, §1.1): its alerts.
@@ -218,20 +235,28 @@ public struct TopicTimer: Codable, Sendable, Hashable {
         /// 1..64 characters (`ShortLabel`).
         public var label: String
         public var alerts: [Alert]
+        /// The target for this type's total counted time in one run (run-epic.md §1.7); nil: none.
+        /// Written only when set.
+        public var targetMs: Int?
 
-        public init(key: String, label: String, alerts: [Alert] = []) {
+        public init(key: String, label: String, alerts: [Alert] = [], targetMs: Int? = nil) {
             self.key = key
             self.label = label
             self.alerts = alerts
+            self.targetMs = targetMs
         }
 
-        enum CodingKeys: String, CodingKey { case key, label, alerts }
+        enum CodingKeys: String, CodingKey {
+            case key, label, alerts
+            case targetMs = "target_ms"
+        }
 
         public init(from decoder: any Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             key = try c.decode(String.self, forKey: .key)
             label = try c.decode(String.self, forKey: .label)
             alerts = try c.decodeIfPresent([Alert].self, forKey: .alerts) ?? []
+            targetMs = try c.decodeIfPresent(Int.self, forKey: .targetMs)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -239,6 +264,7 @@ public struct TopicTimer: Codable, Sendable, Hashable {
             try c.encode(key, forKey: .key)
             try c.encode(label, forKey: .label)
             try c.encode(alerts, forKey: .alerts)
+            try c.encodeIfPresent(targetMs, forKey: .targetMs)
         }
     }
 

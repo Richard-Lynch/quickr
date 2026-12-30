@@ -33,6 +33,9 @@ function runOf(
           label: 'Shower',
           started_at: start + 20_000,
           lap_type: null,
+          excluded: false,
+          event_id: null,
+          opened_by: null,
         }
       : opts.open;
   return {
@@ -55,6 +58,8 @@ function runOf(
       terminal_id: null,
       next_lap_type: null,
       lap_count: 0,
+      marks: [],
+      last_activity_at: null,
     },
     events: [],
     aliases: [],
@@ -255,6 +260,9 @@ describe('the active card (laid out top down, §3.2, §6.2)', () => {
         label: 'Run',
         started_at: Date.now() - 20_000,
         lap_type: 'run',
+        excluded: false,
+        event_id: null,
+        opened_by: 'start',
       },
     });
     render(

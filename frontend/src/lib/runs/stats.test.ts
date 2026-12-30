@@ -44,6 +44,8 @@ describe('timingStats lap types', () => {
         best_ms: 30_000,
         median_ms: 45_000,
         mean_ms: 45_000,
+        target_ms: null,
+        runs_met: 0,
       },
     ]);
   });

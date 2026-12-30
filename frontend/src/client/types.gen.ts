@@ -594,6 +594,12 @@ export type EntryCreate = {
      * Topic version the answers were written against. Defaults to current.
      */
     version?: number | null;
+    /**
+     * Excluded
+     *
+     * Bad data (run-epic.md §1.4); null or absent: false.
+     */
+    excluded?: boolean | null;
 };
 
 /**
@@ -653,6 +659,12 @@ export type EntryOut = {
      * A finished run's times; null for an untimed entry.
      */
     timing: Timing | null;
+    /**
+     * Excluded
+     *
+     * Bad data (run-epic.md §1.4): listed and counted, left out of every aggregate.
+     */
+    excluded: boolean;
 };
 
 /**
@@ -715,6 +727,12 @@ export type EntryUpdate = {
      * Optional optimistic-concurrency guard: the revision this change was based on. When it no longer matches, the change is rejected with 409 stale_revision.
      */
     expected_revision?: number | null;
+    /**
+     * Excluded
+     *
+     * Bad data (run-epic.md §1.4); null or absent: unchanged.
+     */
+    excluded?: boolean | null;
     /**
      * A timed entry's new run times (timers.md §3.8); requires expected_revision and excludes captured_at.
      */
@@ -1611,6 +1629,12 @@ export type LapTypeInput = {
      * Alerts
      */
     alerts?: Array<AlertInput>;
+    /**
+     * Target Ms
+     *
+     * The target for this lap type's total counted time in one run (run-epic.md §1.7); null: none.
+     */
+    target_ms?: number | null;
 };
 
 /**
@@ -1634,6 +1658,12 @@ export type LapTypeOutput = {
      * Alerts
      */
     alerts: Array<AlertOutput>;
+    /**
+     * Target Ms
+     *
+     * The target for this lap type's total counted time in one run (run-epic.md §1.7); null: none.
+     */
+    target_ms: number | null;
 };
 
 /**
@@ -2145,7 +2175,7 @@ export type RunEventEffect = {
     /**
      * Reason
      */
-    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | null;
+    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | 'out_of_range' | null;
 };
 
 /**
@@ -2163,7 +2193,7 @@ export type RunEventIn = {
     /**
      * Type
      */
-    type: 'start' | 'next' | 'lap' | 'skip' | 'pause' | 'resume' | 'stop' | 'finish' | 'discard' | 'reopen' | 'remove';
+    type: 'start' | 'next' | 'lap' | 'skip' | 'pause' | 'resume' | 'stop' | 'finish' | 'discard' | 'reopen' | 'remove' | 'move' | 'mark' | 'exclude';
     /**
      * At
      *
@@ -2191,9 +2221,45 @@ export type RunEventIn = {
     /**
      * Target
      *
-     * reopen and remove only: the event acted on. remove (required): a pause, a lap, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores.
+     * reopen, remove, move and exclude only: the event acted on. remove (required): a pause, a lap, a mark, or a reopened stop. reopen: the run's terminal stop; null means the current terminal, which the server resolves and stores. move (required): the next, lap, pause, resume or mark whose instant it changes, or the run's start event or its terminal stop (run-epic.md §1.5). exclude (required): the event that opened the segment, a lap or a next, or the start event for the first segment.
      */
     target?: string | null;
+    /**
+     * To
+     *
+     * move only (required): the target's new instant. Stored truncated to whole milliseconds. Not before 2000-01-01, at most 24h ahead.
+     */
+    to?: string | null;
+    /**
+     * Lap Type
+     *
+     * lap only: the lap type this lap opens, a key of the run version's lap types; null or absent: the type after the previous lap's (run-epic.md §1.2).
+     */
+    lap_type?: string | null;
+    /**
+     * Label
+     *
+     * mark only: its label.
+     */
+    label?: string | null;
+    /**
+     * Kind
+     *
+     * mark only: an open string; 'mark' when absent (run-epic.md §1.3).
+     */
+    kind?: string | null;
+    /**
+     * Excluded
+     *
+     * exclude only (required): the target's segment is, or isn't, bad data.
+     */
+    excluded?: boolean | null;
+    /**
+     * Gap
+     *
+     * reopen only: 'pause' (or absent), the time since the stop becomes a pause; 'active', the stop is undone whole and that time is active time of the lap it closed (run-epic.md §1.6).
+     */
+    gap?: 'pause' | 'active' | null;
     /**
      * Topic Id
      *
@@ -2246,7 +2312,7 @@ export type RunEventOut = {
     /**
      * Type
      */
-    type: 'start' | 'next' | 'lap' | 'skip' | 'pause' | 'resume' | 'stop' | 'finish' | 'discard' | 'reopen' | 'remove';
+    type: 'start' | 'next' | 'lap' | 'skip' | 'pause' | 'resume' | 'stop' | 'finish' | 'discard' | 'reopen' | 'remove' | 'move' | 'mark' | 'exclude';
     /**
      * At
      */
@@ -2266,9 +2332,51 @@ export type RunEventOut = {
     /**
      * Target
      *
-     * A reopen's or remove's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md §4.2); null for other types.
+     * A reopen's, remove's or move's target as stored: a reopen sent without one carries the stop the server resolved it to (timers2.md §4.2); null for other types.
      */
     target: string | null;
+    /**
+     * To
+     *
+     * A move's new instant for its target (lap-move.md §3.2); null for other types.
+     */
+    to: string | null;
+    /**
+     * Lap Type
+     *
+     * A lap's named type; null for other types.
+     */
+    lap_type: string | null;
+    /**
+     * Label
+     *
+     * A mark's label; null for other types.
+     */
+    label: string | null;
+    /**
+     * Kind
+     *
+     * A mark's kind as sent; null for other types.
+     */
+    kind: string | null;
+    /**
+     * Excluded
+     *
+     * An exclude's flag; null for other types.
+     */
+    excluded: boolean | null;
+    /**
+     * Gap
+     *
+     * A reopen's gap as sent; null for other types.
+     */
+    gap: 'pause' | 'active' | null;
+    /**
+     * Auto
+     *
+     * true on a stop the server made: an automatic end (run-epic.md §1.6). Output only: a client can't send it.
+     */
+    auto: boolean | null;
     /**
      * Arrival
      *
@@ -2282,7 +2390,7 @@ export type RunEventOut = {
     /**
      * Reason
      */
-    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | null;
+    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | 'out_of_range' | null;
     /**
      * Source
      */
@@ -2319,7 +2427,7 @@ export type RunEventResultEvent = {
     /**
      * Reason
      */
-    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | null;
+    reason: 'merged' | 'already_closed' | 'run_edited' | 'entry_deleted' | 'before_start' | 'after_stop' | 'too_long' | 'stale' | 'no_step' | 'already_paused' | 'not_paused' | 'reverted' | 'not_stopped' | 'deleted' | 'no_target' | 'out_of_range' | null;
 };
 
 /**
@@ -2354,6 +2462,24 @@ export type RunOpenSegment = {
      * The lap type's key; null for a step or an untyped lap.
      */
     lap_type: string | null;
+    /**
+     * Excluded
+     *
+     * Bad data (run-epic.md §1.4).
+     */
+    excluded: boolean;
+    /**
+     * Event Id
+     *
+     * Its opener, as TimingSegment.event_id; null for the start's segment.
+     */
+    event_id: string | null;
+    /**
+     * Opened By
+     *
+     * As TimingSegment.opened_by.
+     */
+    opened_by: 'start' | 'next' | 'lap' | 'skip' | null;
 };
 
 /**
@@ -2491,6 +2617,18 @@ export type RunState = {
      * Closed lap segments.
      */
     lap_count: number;
+    /**
+     * Marks
+     *
+     * Applied marks, by instant then id.
+     */
+    marks: Array<TimingMark>;
+    /**
+     * Last Activity At
+     *
+     * The latest instant something happened in an open run: the open segment's start, the last resume, or the last applied reopen (run-epic.md §1.6). null once the run is closed, and on a state stored before fold v6.
+     */
+    last_activity_at: string | null;
 };
 
 /**
@@ -2735,6 +2873,18 @@ export type TimerInput = {
      * Variables
      */
     variables?: Array<Variable>;
+    /**
+     * Auto End Ms
+     *
+     * A running run whose open segment has seen no activity for this long is stopped by the server (run-epic.md §1.6); null: off.
+     */
+    auto_end_ms?: number | null;
+    /**
+     * Run Noun
+     *
+     * What a run of this topic is called ('Bowl'); null: 'run'.
+     */
+    run_noun?: string | null;
 };
 
 /**
@@ -2761,6 +2911,18 @@ export type TimerOutput = {
      * Variables
      */
     variables: Array<Variable>;
+    /**
+     * Auto End Ms
+     *
+     * A running run whose open segment has seen no activity for this long is stopped by the server (run-epic.md §1.6); null: off.
+     */
+    auto_end_ms: number | null;
+    /**
+     * Run Noun
+     *
+     * What a run of this topic is called ('Bowl'); null: 'run'.
+     */
+    run_noun: string | null;
 };
 
 /**
@@ -2822,6 +2984,18 @@ export type Timing = {
      * The applied stop that closed the run (a reopen names it); null on a pre-v2 stored timing. Kept by an edit.
      */
     terminal_id: string | null;
+    /**
+     * Marks
+     *
+     * By instant then id (run-epic.md §1.3).
+     */
+    marks: Array<TimingMark>;
+    /**
+     * Auto Ended
+     *
+     * The terminal stop is an automatic end (run-epic.md §1.6): the client offers Carry on.
+     */
+    auto_ended: boolean;
 };
 
 /**
@@ -2896,6 +3070,18 @@ export type TimingEditSegment = {
      * Each segment starts where the previous one ended.
      */
     ended_at: string;
+    /**
+     * Lap Type
+     *
+     * A lap's type, a key of the run version's lap types (run-epic.md §1.2); null or absent: the type after the previous lap's. Not for a step.
+     */
+    lap_type?: string | null;
+    /**
+     * Excluded
+     *
+     * The segment is bad data (run-epic.md §1.4).
+     */
+    excluded?: boolean;
 };
 
 /**
@@ -2932,6 +3118,18 @@ export type TimingLapTypeStats = {
      * Mean Ms
      */
     mean_ms: number | null;
+    /**
+     * Target Ms
+     *
+     * The current version's target for the type (run-epic.md §1.7).
+     */
+    target_ms: number | null;
+    /**
+     * Runs Met
+     *
+     * Non-excluded runs in range whose summed time of the type reached the target of their own version.
+     */
+    runs_met: number;
 };
 
 /**
@@ -2955,6 +3153,36 @@ export type TimingLaps = {
 };
 
 /**
+ * TimingMark
+ *
+ * A marked instant of a run (run-epic.md §1.3).
+ */
+export type TimingMark = {
+    /**
+     * Id
+     *
+     * The mark event's id.
+     */
+    id: string;
+    /**
+     * At
+     *
+     * The marked instant, after any move.
+     */
+    at: string;
+    /**
+     * Label
+     */
+    label: string | null;
+    /**
+     * Kind
+     *
+     * Open: a client treats a kind it doesn't know as a plain 'mark'.
+     */
+    kind: string;
+};
+
+/**
  * TimingPause
  */
 export type TimingPause = {
@@ -2972,6 +3200,18 @@ export type TimingPause = {
      * The pause event's id (a gap pause carries its stop's id); null on a pre-v2 stored timing and after an edit.
      */
     id: string | null;
+    /**
+     * Start Id
+     *
+     * The user pause event that began the pause; null when a gap began it, on a pre-v5 stored timing and after an edit (lap-move.md §3.2).
+     */
+    start_id: string | null;
+    /**
+     * End Id
+     *
+     * The user resume event that ended the pause; null when a gap resume or the stop ended it, on a pre-v5 stored timing and after an edit (lap-move.md §3.2).
+     */
+    end_id: string | null;
 };
 
 /**
@@ -3048,6 +3288,12 @@ export type TimingSegment = {
      * The type of the event named by event_id ('start' for the first segment); null on a pre-v2 stored timing and after an edit.
      */
     opened_by: 'start' | 'next' | 'lap' | 'skip' | null;
+    /**
+     * Excluded
+     *
+     * Bad data (run-epic.md §1.4): its time stays in the run's total and leaves every sum, average and target. Set by an exclude event, by an edit, or derived while an automatic stop that closed it is the run's terminal (§1.6).
+     */
+    excluded: boolean;
 };
 
 /**
@@ -3096,6 +3342,24 @@ export type TimingSeriesPoint = {
     lap_types: {
         [key: string]: number;
     };
+    /**
+     * Excluded
+     *
+     * The entry is bad data (run-epic.md §1.4).
+     */
+    excluded: boolean;
+    /**
+     * Counted Ms
+     *
+     * active_ms less the excluded segments' active time (run-epic.md §1.4).
+     */
+    counted_ms: number;
+    /**
+     * Cycles
+     *
+     * The run's cycles (run-epic.md §1.6).
+     */
+    cycles: number;
 };
 
 /**
@@ -3516,6 +3780,12 @@ export type TopicTiming = {
      * Runs
      */
     runs: number;
+    /**
+     * Excluded Runs
+     *
+     * How many of `runs` are bad data (run-epic.md §1.4); they feed no summary.
+     */
+    excluded_runs: number;
     /**
      * Complete Runs
      */

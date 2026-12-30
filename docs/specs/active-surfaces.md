@@ -277,7 +277,10 @@ different rows.
    `QuickrBadge` neutral) sits on each typed lap row. The table contains **no
    buttons**: the `ViewThatFits` row of Lap/Skip/Pause
    (`RunScreen.swift:303-334`) is removed, as is the bottom safe-area bar
-   (`:172-218`).
+   (`:172-218`). **Amended by lap-move.md §4.2 (D5, Phase B):** closed rows and
+   the open segment's row are tappable navigation (with a chevron and the
+   `.isButton` trait) that opens the boundary sheet `run.boundary` (Move…,
+   Remove…). They are not controls, and none duplicates one.
 
 The whole screen scrolls; the controls are not pinned. Rationale: a pinned 72
 pt + 56 pt stack hides a third of the table on a small phone; the header +

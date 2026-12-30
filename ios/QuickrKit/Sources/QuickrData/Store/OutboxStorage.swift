@@ -143,6 +143,19 @@ extension OutboxItem {
     /// The decoded payload.
     public func payload() throws -> OutboxPayload { try OutboxPayload.decode(kind: kind, json: payloadJSON) }
 
+    /// The API level the server must report before this item is sent (run-epic.md §1.9): 3 for a
+    /// `move` (lap-move.md §3.7), 1 otherwise. Skeleton: no item needs 4 yet, because none of the
+    /// level-4 shapes (a typed lap, a mark, an exclude, a reopen with `gap`, a move of the start,
+    /// the stop or a mark, an entry write with `excluded`) is written; stream 2 (ports) adds them
+    /// here and holds an item above the server's level in the flush.
+    /// Throws when the payload doesn't decode.
+    public var needsLevel: Int {
+        get throws {
+            guard let event = try runEventPayload()?.event else { return 1 }
+            return event.type == RunEventType.move.rawValue ? 3 : 1
+        }
+    }
+
     /// A `run.event` item's payload; nil for any other kind.
     public func runEventPayload() throws -> RunEventPayload? {
         guard kind == .runEvent, case .runEvent(let payload) = try payload() else { return nil }

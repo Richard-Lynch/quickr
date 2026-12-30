@@ -27,7 +27,7 @@ import Testing
     static let pushEndpoint = "https://web.push.apple.com/QGuQyavXutnMlB5k"
     /// The run of the timed v2 topic; its start event has the run's id (timers.md §3.2).
     static let runId = UUID(uuidString: "55555555-5555-4555-8555-000000000001")!
-    static let eventIds = (1...10).map { String(format: "66666666-6666-4666-8666-%012d", $0) }
+    static let eventIds = (1...17).map { String(format: "66666666-6666-4666-8666-%012d", $0) }
     static let device = RunEventInDTO.Device(apnsToken: apnsToken, liveActivity: false)
     /// A feedback row the pytest replay inserts (feedback.md §12.4).
     static let feedbackId = UUID(uuidString: "00000000-0000-4000-8000-0000000000f1")!
@@ -246,6 +246,10 @@ import Testing
             _ = try await client.updateEntry(
                 id: runId, EntryUpdateDTO(timing: TimingEditDTO(edit), expectedRevision: 1))
         },
+        // run-epic.md §1.4: the entry is bad data; nothing else is sent.
+        Case(name: "updateEntry.excluded") { client in
+            _ = try await client.updateEntry(id: entryIds[0], EntryUpdateDTO(excluded: true))
+        },
         Case(name: "deleteEntry") { client in
             _ = try await client.deleteEntry(id: entryIds[0])
         },
@@ -282,6 +286,41 @@ import Testing
         runEvent(
             "remove",
             RunEventInDTO(id: eventIds[9], type: "remove", at: at("2026-03-05T08:09:30.5Z"), target: eventIds[3])),
+        // lap-move.md §3.2: on the finished run, a move of its lap 10 s earlier (a late merge).
+        runEvent(
+            "move",
+            RunEventInDTO(
+                id: eventIds[10], type: "move", at: at("2026-03-05T08:09:45Z"), target: eventIds[2],
+                to: at("2026-03-05T08:02:50.75Z"))),
+        // Fold v6 (run-epic.md §1.2 to §1.6). A lap that names its type, on a run of the version
+        // `publishTopicVersion.timer_v2` publishes (lap types run, rest); a mark on the open run;
+        // and on the finished run: its lap flagged as bad data, its start and its stop moved, and
+        // Carry on (a reopen whose gap stays active time). The automatic stop is the server's own:
+        // no client sends one.
+        runEvent(
+            "lap_typed",
+            RunEventInDTO(id: eventIds[11], type: "lap", at: at("2026-03-05T08:01:00Z"), seg: 0, lapType: "rest")),
+        runEvent(
+            "mark",
+            RunEventInDTO(id: eventIds[12], type: "mark", at: at("2026-03-05T08:01:40.5Z"), label: "cough")),
+        runEvent(
+            "exclude",
+            RunEventInDTO(
+                id: eventIds[13], type: "exclude", at: at("2026-03-05T08:10:00Z"), target: eventIds[2], excluded: true)),
+        runEvent(
+            "move_start",
+            RunEventInDTO(
+                id: eventIds[14], type: "move", at: at("2026-03-05T08:10:10Z"), target: runId.wireString,
+                to: at("2026-03-05T07:59:30Z"))),
+        runEvent(
+            "move_stop",
+            RunEventInDTO(
+                id: eventIds[15], type: "move", at: at("2026-03-05T08:10:20Z"), target: eventIds[5],
+                to: at("2026-03-05T08:06:30Z"))),
+        runEvent(
+            "reopen_active",
+            RunEventInDTO(
+                id: eventIds[16], type: "reopen", at: at("2026-03-05T08:10:30Z"), target: eventIds[5], gap: "active")),
         // Push
         Case(name: "createPushSubscription") { client in
             let json =

@@ -324,7 +324,11 @@ describe('timer drafts (timers.md §2.1)', () => {
       laps: [],
       variables: [],
     });
-    expect(stopwatch.data?.timer).toEqual({ steps: [], laps: [], variables: [] });
+    expect(stopwatch.data?.timer).toEqual({
+      steps: [],
+      laps: [],
+      variables: [],
+    });
   });
 
   it('refuses blank, duplicate and too many steps at their paths', () => {
@@ -506,7 +510,13 @@ describe('timer v2 drafts (timers2.md §1)', () => {
       ok: true,
       timer: {
         steps: [{ key: 'a', label: bom, alerts: [] }],
-        laps: [{ key: 'b', label: bom, alerts: [{ key: 'c', label: bom, at: '1s', at_ms: 1000 }] }],
+        laps: [
+          {
+            key: 'b',
+            label: bom,
+            alerts: [{ key: 'c', label: bom, at: '1s', at_ms: 1000 }],
+          },
+        ],
         variables: [],
       },
     });

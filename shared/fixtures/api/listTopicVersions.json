@@ -92,7 +92,9 @@
         }
       ],
       "timer": {
+        "auto_end_ms": null,
         "laps": [],
+        "run_noun": null,
         "steps": [
           {
             "alerts": [],

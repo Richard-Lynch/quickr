@@ -103,7 +103,9 @@ async def test_reopen_a_stopped_run(client: httpx.AsyncClient) -> None:
     state = out["state"]
     assert (state["status"], state["terminal_id"], state["paused_since"]) == ("running", None, None)
     # The gap is a pause that carries its stop's id; the open lap spans it (§3.4).
-    assert state["pauses"] == [{"start": ts(90), "end": ts(110), "id": stop}]
+    assert state["pauses"] == [
+        {"start": ts(90), "end": ts(110), "id": stop, "start_id": None, "end_id": None}
+    ]
     assert state["open"]["started_at"] == ts(60)
     assert next(e for e in out["events"] if e["id"] == reopen)["target"] == stop
     assert await log_rows(before) == [("run", "upsert", run.id)]
@@ -192,7 +194,9 @@ async def test_restop_replaces_the_entry_timing(client: httpx.AsyncClient) -> No
         ("Lap 2", 70_000, 20_000),
         ("Lap 3", 30_000, 0),
     ]
-    assert timing["pauses"] == [{"start": ts(90), "end": ts(110), "id": stop}]
+    assert timing["pauses"] == [
+        {"start": ts(90), "end": ts(110), "id": stop, "start_id": None, "end_id": None}
+    ]
     assert await log_rows(before) == [("entry", "upsert", run.id), ("run", "delete", run.id)]
     assert run.id not in await tombstoned(FeedKind.run)
     assert result["run"]["state"]["terminal_id"] == restop
@@ -409,7 +413,9 @@ async def test_a_stored_v1_timing_is_served_with_null_ids(client: httpx.AsyncCli
     assert [(s["lap_type"], s["event_id"], s["opened_by"]) for s in timing["segments"]] == [
         (None, None, None)
     ]
-    assert timing["pauses"] == [{"start": ts(40), "end": ts(50), "id": None}]
+    assert timing["pauses"] == [
+        {"start": ts(40), "end": ts(50), "id": None, "start_id": None, "end_id": None}
+    ]
 
 
 async def test_timing_edit_while_the_run_is_open_conflicts(client: httpx.AsyncClient) -> None:

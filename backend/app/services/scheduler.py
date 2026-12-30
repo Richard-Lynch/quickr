@@ -55,6 +55,7 @@ from app.models import Answer, Entry, PushSlotDelivery, Run, RunStatus, Topic, T
 from app.schemas.api import QuickLogDescriptor
 from app.schemas.questions import Question
 from app.services import push as push_svc
+from app.services import runs as runs_svc
 from app.services.appearance import reminder_title
 from app.services.feed import feed_identity
 from app.services.notification import MAX_SHOWN_OPTIONS, descriptor, truncate
@@ -345,7 +346,8 @@ async def _mark_notified(db: AsyncSession, marks: list[Slot]) -> None:
 
 
 async def run_forever(interval_seconds: float) -> None:
-    """Tick forever. Errors are logged and never stop the loop."""
+    """Tick forever: the due reminders, then the automatic end of runs stuck on one stage
+    (docs/specs/run-epic.md §1.6). Errors are logged and never stop the loop."""
     while True:
         try:
             async with get_sessionmaker()() as db:
@@ -354,6 +356,13 @@ async def run_forever(interval_seconds: float) -> None:
             raise
         except Exception:
             log.exception("scheduler tick failed")
+        try:  # its own session and failure: a reminder problem never stops runs from ending
+            async with get_sessionmaker()() as db:
+                await runs_svc.auto_end_tick(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("automatic run end failed")
         await asyncio.sleep(interval_seconds)
 
 

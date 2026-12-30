@@ -134,8 +134,8 @@ import Testing
         #expect(unknown?.failure == .notOffered, "no such run here")
     }
 
-    @Test("A2 · Pause earlier can't go back past an alert that has fired (alert_floor)")
-    func pauseAlertFloor() async throws {
+    @Test("B3 · Pause earlier may go back past an alert that has fired: alert_floor is retired (lap-move.md §3.6)")
+    func pauseAlertFloorRetired() async throws {
         let laps = [
             TopicTimer.LapType(
                 key: "run", label: "Run",
@@ -143,11 +143,8 @@ import Testing
         ]
         let (h, writes, runId) = try await stopwatch(laps: laps)
         let run = try #require(try h.localRun(runId))
-        #expect(run.backdateRange(.pause, serverNow: ms(60)) == (ms(20) + 1)...ms(60))
-        #expect(run.backdateRange(.lap, serverNow: ms(60)) == (ms(0) + 1)...ms(60), "a lap isn't bound by alerts")
-        let refused = await refusal { try await writes.tap(.pause, runId: runId, at: ms(15)) }
-        #expect(refused?.failure == .range)
-        #expect(try await writes.tap(.pause, runId: runId, at: ms(25)) != nil)
+        #expect(run.backdateRange(.pause, serverNow: ms(60)) == (ms(0) + 1)...ms(60), "no alert floor")
+        #expect(try await writes.tap(.pause, runId: runId, at: ms(15)) != nil)
     }
 
     @Test("A2 · the sheet's range: floor + 1 ms to the plain stamp, nil when nothing can be backdated")

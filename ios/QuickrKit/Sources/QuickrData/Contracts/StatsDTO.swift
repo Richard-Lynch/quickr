@@ -231,12 +231,19 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
         @RequiredKey public var bestMs: Int?
         @RequiredKey public var medianMs: Int?
         @RequiredKey public var meanMs: Int?
+        /// run-epic.md §1.7: the current version's target, and the non-excluded runs in range
+        /// whose sum reached the target of their own version.
+        /// Absent from a level-3 server (§1.9): no target, none met.
+        public var targetMs: Int?
+        @AddedKey public var runsMet: Int
 
         enum CodingKeys: String, CodingKey {
             case key, label, laps
             case bestMs = "best_ms"
             case medianMs = "median_ms"
             case meanMs = "mean_ms"
+            case targetMs = "target_ms"
+            case runsMet = "runs_met"
         }
     }
 
@@ -275,9 +282,21 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
         public var steps: [String: Int]
         /// Each lap type and its lap segments' summed `active_ms` (untyped laps left out).
         public var lapTypes: [String: Int]
+        /// run-epic.md §1.4, §1.6: the entry is bad data; its active time less its excluded
+        /// segments'; its cycles.
+        /// Absent from a level-3 server (§1.9): not excluded, no cycles, and `countedMs` nil,
+        /// which reads as `activeMs` (`counted`).
+        @AddedKey public var excluded: Bool
+        public var countedMs: Int?
+        @AddedKey public var cycles: Int
+
+        /// The time that counts in trends: `countedMs`, or all of `activeMs` when the server
+        /// sent none.
+        public var counted: Int { countedMs ?? activeMs }
 
         enum CodingKeys: String, CodingKey {
-            case complete, steps
+            case complete, steps, excluded, cycles
+            case countedMs = "counted_ms"
             case lapTypes = "lap_types"
             case entryId = "entry_id"
             case capturedAt = "captured_at"
@@ -295,9 +314,12 @@ public struct TopicTimingDTO: Codable, Sendable, Hashable, WireResponse {
     public var laps: Laps
     public var paused: Paused
     public var series: [Point]
+    /// How many of `runs` are bad data (run-epic.md §1.4); 0 from a level-3 server.
+    @AddedKey public var excludedRuns: Int
 
     enum CodingKeys: String, CodingKey {
         case runs, total, steps, laps, paused, series
+        case excludedRuns = "excluded_runs"
         case completeRuns = "complete_runs"
         case lapTypes = "lap_types"
     }

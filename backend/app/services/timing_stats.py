@@ -60,6 +60,9 @@ class LapTypeStats:
     best_ms: int | None
     median_ms: int | None
     mean_ms: int | None
+    # run-epic.md §1.7: the wire's fields; the stats stream fills them in.
+    target_ms: int | None = None
+    runs_met: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +88,11 @@ class SeriesPoint:
     complete: bool
     steps: Mapping[str, int]
     lap_types: Mapping[str, int]  # active_ms per lap type; untyped laps are left out
+    # run-epic.md §1.4, §1.6: the wire's fields. ``counted_ms`` is the active time less the
+    # excluded segments'; ``excluded`` and ``cycles`` are the stats stream's to fill in.
+    counted_ms: int = 0
+    excluded: bool = False
+    cycles: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +105,7 @@ class TopicTiming:
     laps: LapStats
     paused: PausedStats
     series: tuple[SeriesPoint, ...]
+    excluded_runs: int = 0  # run-epic.md §1.4: the stats stream fills it in
 
 
 def median(values: Sequence[int]) -> int | None:
@@ -197,6 +206,7 @@ def timing_stats(
                 complete=t.complete,
                 steps=steps,
                 lap_types=by_type,
+                counted_ms=t.active_ms - sum(s.active_ms for s in t.segments if s.excluded),
             )
         )
 

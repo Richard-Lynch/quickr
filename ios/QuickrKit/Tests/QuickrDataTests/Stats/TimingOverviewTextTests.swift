@@ -13,7 +13,7 @@ import Testing
 
     /// Three runs, two complete: best 4:00, median 4:30, mean 4:40 differ; a retired step.
     static let three = """
-        {"runs": 3, "complete_runs": 2,
+        {"runs": 3, "complete_runs": 2, "excluded_runs": 0,
          "total": {"best_ms": 240000, "median_ms": 270000, "mean_ms": 280000},
          "steps": [
            {"key": "shower", "label": "Shower", "current": true, "done": 3, "skipped": 0,
@@ -28,7 +28,7 @@ import Testing
          "series": [
            {"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "2026-03-04T11:05:30Z",
             "started_at": "2026-03-04T11:00:00Z", "active_ms": 3725000, "paused_ms": 0, "complete": true, "steps": {},
-            "lap_types": {}}]}
+            "lap_types": {}, "excluded": false, "counted_ms": 0, "cycles": 0}]}
         """
 
     @Test func bestMedianAndMeanAreOverCompleteRuns() throws {
@@ -47,7 +47,7 @@ import Testing
     /// the 1st), the floored mean with min and max.
     @Test func runTimesAverageByBucket() throws {
         func point(_ end: String, _ ms: Int) -> String {
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "\#(end)", "started_at": "\#(end)", "active_ms": \#(ms), "paused_ms": 0, "complete": false, "steps": {}, "lap_types": {}}"#
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "\#(end)", "started_at": "\#(end)", "active_ms": \#(ms), "paused_ms": 0, "complete": false, "steps": {}, "lap_types": {}, "excluded": false, "counted_ms": 0, "cycles": 0}"#
         }
         let series = [
             point("2026-03-02T09:00:00Z", 100), point("2026-03-02T21:00:00Z", 201),  // Monday
@@ -78,8 +78,8 @@ import Testing
     /// `stepsByBucket`: each step's mean per run in the bucket, a run without the step as 0.
     @Test func timePerStepStacksByBucket() throws {
         let series = [
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "2026-03-02T09:00:00Z", "started_at": "2026-03-02T08:00:00Z", "active_ms": 300, "paused_ms": 0, "complete": true, "steps": {"dress": 100, "shower": 200}, "lap_types": {}}"#,
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000002", "captured_at": "2026-03-02T19:00:00Z", "started_at": "2026-03-02T18:00:00Z", "active_ms": 101, "paused_ms": 0, "complete": false, "steps": {"shower": 101}, "lap_types": {}}"#,
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "2026-03-02T09:00:00Z", "started_at": "2026-03-02T08:00:00Z", "active_ms": 300, "paused_ms": 0, "complete": true, "steps": {"dress": 100, "shower": 200}, "lap_types": {}, "excluded": false, "counted_ms": 0, "cycles": 0}"#,
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000002", "captured_at": "2026-03-02T19:00:00Z", "started_at": "2026-03-02T18:00:00Z", "active_ms": 101, "paused_ms": 0, "complete": false, "steps": {"shower": 101}, "lap_types": {}, "excluded": false, "counted_ms": 0, "cycles": 0}"#,
         ].joined(separator: ",")
         let head = Self.three.components(separatedBy: #""series":"#)[0]
         let text = TimingOverviewText(try Self.decode(head + #""series": [\#(series)]}"#))
@@ -100,15 +100,17 @@ import Testing
     @Test func lapTypeCardsAndTimePerLapType() throws {
         let rows = """
             "lap_types": [
-              {"key": "run", "label": "Run", "laps": 3, "best_ms": 45000, "median_ms": 60000, "mean_ms": 58333},
+              {"key": "run", "label": "Run", "laps": 3, "best_ms": 45000, "median_ms": 60000, "mean_ms": 58333,
+               "target_ms": null, "runs_met": 0},
               {"key": "constructor", "label": "Constructor", "laps": 1, "best_ms": 20000, "median_ms": 20000,
-               "mean_ms": 20000},
-              {"key": "old", "label": "Old", "laps": 0, "best_ms": null, "median_ms": null, "mean_ms": null}],
+               "mean_ms": 20000, "target_ms": null, "runs_met": 0},
+              {"key": "old", "label": "Old", "laps": 0, "best_ms": null, "median_ms": null, "mean_ms": null,
+               "target_ms": null, "runs_met": 0}],
             """
         let series = [
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "2026-03-02T09:00:00Z", "started_at": "2026-03-02T08:00:00Z", "active_ms": 300, "paused_ms": 0, "complete": true, "steps": {"run": 999}, "lap_types": {"run": 100, "constructor": 20000}}"#,
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000002", "captured_at": "2026-03-02T19:00:00Z", "started_at": "2026-03-02T18:00:00Z", "active_ms": 101, "paused_ms": 0, "complete": false, "steps": {}, "lap_types": {"run": 101}}"#,
-            #"{"entry_id": "0a000000-0000-4000-8000-000000000003", "captured_at": "2026-03-03T19:00:00Z", "started_at": "2026-03-03T18:00:00Z", "active_ms": 50, "paused_ms": 0, "complete": true, "steps": {}, "lap_types": {}}"#,
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000001", "captured_at": "2026-03-02T09:00:00Z", "started_at": "2026-03-02T08:00:00Z", "active_ms": 300, "paused_ms": 0, "complete": true, "steps": {"run": 999}, "lap_types": {"run": 100, "constructor": 20000}, "excluded": false, "counted_ms": 0, "cycles": 0}"#,
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000002", "captured_at": "2026-03-02T19:00:00Z", "started_at": "2026-03-02T18:00:00Z", "active_ms": 101, "paused_ms": 0, "complete": false, "steps": {}, "lap_types": {"run": 101}, "excluded": false, "counted_ms": 0, "cycles": 0}"#,
+            #"{"entry_id": "0a000000-0000-4000-8000-000000000003", "captured_at": "2026-03-03T19:00:00Z", "started_at": "2026-03-03T18:00:00Z", "active_ms": 50, "paused_ms": 0, "complete": true, "steps": {}, "lap_types": {}, "excluded": false, "counted_ms": 0, "cycles": 0}"#,
         ].joined(separator: ",")
         let head = Self.three.components(separatedBy: #""lap_types": [],"#)[0]
         let rest = Self.three.components(separatedBy: #""lap_types": [],"#)[1].components(separatedBy: #""series":"#)[0]

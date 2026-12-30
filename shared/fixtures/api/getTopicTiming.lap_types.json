@@ -1,6 +1,7 @@
 {
   "body": {
     "complete_runs": 1,
+    "excluded_runs": 0,
     "lap_types": [
       {
         "best_ms": 120000,
@@ -8,7 +9,9 @@
         "label": "Run",
         "laps": 2,
         "mean_ms": 135000,
-        "median_ms": 135000
+        "median_ms": 135000,
+        "runs_met": 0,
+        "target_ms": null
       },
       {
         "best_ms": 30000,
@@ -16,7 +19,9 @@
         "label": "Rest",
         "laps": 1,
         "mean_ms": 30000,
-        "median_ms": 30000
+        "median_ms": 30000,
+        "runs_met": 0,
+        "target_ms": null
       }
     ],
     "laps": {
@@ -34,7 +39,10 @@
         "active_ms": 300000,
         "captured_at": "2026-03-04T11:55:00Z",
         "complete": true,
+        "counted_ms": 300000,
+        "cycles": 0,
         "entry_id": "0a000000-0000-4000-8000-000000000006",
+        "excluded": false,
         "lap_types": {
           "rest": 30000,
           "run": 270000

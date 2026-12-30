@@ -17,8 +17,9 @@ import Synchronization
 ///
 /// The runs also take run events (`POST /runs/{id}/events`, M4-UITEST part 2): each is M1's
 /// `FakeServerRun` replaying its events (`events`) through the real fold, so a `remove` drops the
-/// pause or merges the lap, bumps the entry's revision and feeds it, and a `reopen` answers a
-/// running run.
+/// pause or merges the lap, a `move` retimes a boundary (fold v5, lap-move.md §3), bumps the
+/// entry's revision and feeds it, and a `reopen` answers a running run. `GET /runs/{id}` serves
+/// the run with its events (an entry's Move reads them, §3.5).
 enum FakeLapTypes {
     static let flag = "-QuickrSeedTypedTopic"
     static let topicId = UUID(uuidString: "00000000-0000-4000-8000-0000000000c4")!
@@ -34,9 +35,9 @@ enum FakeLapTypes {
           "type": "int", "unit": null}]
         """#
     static let timer = #"""
-        {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": []},
-                               {"key": "rest", "label": "Rest", "alerts": []}],
-         "variables": []}
+        {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": [], "target_ms": null},
+                               {"key": "rest", "label": "Rest", "alerts": [], "target_ms": null}],
+         "variables": [], "auto_end_ms": null, "run_noun": null}
         """#
     static let lapTypes: [TopicTimer.LapType] = [.init(key: "run", label: "Run"), .init(key: "rest", label: "Rest")]
 
@@ -92,7 +93,10 @@ enum FakeLapTypes {
             var inLap = 0
             if let pause = run.pause, pause.lap == i {
                 let begin = at + pause.at * 1000
-                pauses.append(RunPause(start: begin, end: begin + pause.length * 1000, id: eventId(run, 90)))
+                pauses.append(
+                    RunPause(
+                        start: begin, end: begin + pause.length * 1000, id: eventId(run, 90),
+                        startId: eventId(run, 90), endId: eventId(run, 91)))
                 inLap = pause.length * 1000
             }
             let end = at + seconds * 1000 + inLap
@@ -147,7 +151,7 @@ enum FakeLapTypes {
             "id": run.id.wireString, "topic_id": topicId.wireString, "version": 1, "revision": 1, "source": "ios",
             "channel": "ios", "captured_at": end, "created_at": end, "updated_at": end, "notes": "",
             "meta": [String: String](), "answers": [["key": "effort", "type": "int", "value": run.effort]],
-            "timing": timingJSON(timing),
+            "timing": timingJSON(timing), "excluded": false,
         ]
     }
 
@@ -156,18 +160,22 @@ enum FakeLapTypes {
         [
             "started_at": RunInstant.format(t.startedAt), "ended_at": RunInstant.format(t.endedAt),
             "active_ms": t.activeMs, "paused_ms": t.pausedMs, "complete": t.complete, "edited": t.edited,
-            "terminal_id": t.terminalId ?? NSNull(),
+            "terminal_id": t.terminalId ?? NSNull(), "marks": [[String: Any]](), "auto_ended": t.autoEnded,
             "segments": t.segments.map { s -> [String: Any] in
                 [
                     "kind": s.kind.rawValue, "step": s.step ?? NSNull(), "label": s.label,
                     "started_at": RunInstant.format(s.startedAt), "ended_at": RunInstant.format(s.endedAt),
                     "active_ms": s.activeMs, "paused_ms": s.pausedMs, "lap_type": s.lapType ?? NSNull(),
                     "event_id": s.eventId ?? NSNull(), "opened_by": s.openedBy?.rawValue ?? NSNull(),
+                    "excluded": s.excluded,
                 ]
             },
             "skipped": t.skipped,
             "pauses": t.pauses.map { p -> [String: Any] in
-                ["start": RunInstant.format(p.start), "end": RunInstant.format(p.end), "id": p.id ?? NSNull()]
+                [
+                    "start": RunInstant.format(p.start), "end": RunInstant.format(p.end), "id": p.id ?? NSNull(),
+                    "start_id": p.startId ?? NSNull(), "end_id": p.endId ?? NSNull(),
+                ]
             },
         ]
     }
@@ -189,6 +197,13 @@ enum FakeLapTypes {
             return record(run, request, headers: headers, appendToFeed: appendToFeed)
         }
         guard request.method == .get else { return nil }
+        // lap-move.md §3.5: getRun, so an entry's Move has the run's events (as the events left it).
+        if parts.count == 4, parts[2] == "runs", let run = runs.first(where: { $0.id.wireString == parts[3].lowercased() }) {
+            let server = book.withLock { $0.runs[run.id] } ?? serverRun(run)
+            if let body = try? WireCoding.encoder().encode(RunDTO(server.domain)) {
+                return HTTPResponse(status: 200, headers: headers, body: body)
+            }
+        }
         func ok(_ object: Any) -> HTTPResponse {
             HTTPResponse(
                 status: 200, headers: headers, body: (try? JSONSerialization.data(withJSONObject: object)) ?? Data())
@@ -289,7 +304,8 @@ enum FakeLapTypes {
         }
         let event = RunEvent(
             id: body.id.lowercased(), type: type, at: at, seg: body.seg, step: body.step,
-            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased())
+            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased(),
+            to: body.to.flatMap(RunInstant.parse))
         let outcome = book.withLock { book in
             var server = book.runs[run.id] ?? serverRun(run)
             if server.bodies[event.id] != nil { return server.outcome(event.id, status: 200, entryChanged: false) }

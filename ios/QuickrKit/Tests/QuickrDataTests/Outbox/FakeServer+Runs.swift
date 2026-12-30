@@ -73,10 +73,11 @@ extension FakeServer {
     @discardableResult
     func recordElsewhere(
         _ runId: String, _ type: RunEventType, at: Int, target: String? = nil, seg: Int? = nil,
-        id: String = UUID().wireString
+        to: Int? = nil, id: String = UUID().wireString
     ) -> Int {
         let event = RunEventInDTO(
-            id: id, type: type.rawValue, at: RunInstant.format(at), seg: seg, target: target)
+            id: id, type: type.rawValue, at: RunInstant.format(at), seg: seg, target: target,
+            to: to.map(RunInstant.format))
         let request = HTTPRequest(
             method: .post, url: Self.base.appending(path: "/api/v1/runs/\(runId)/events"),
             body: try! WireCoding.encoder().encode(event), timeout: .seconds(15))
@@ -90,11 +91,16 @@ extension FakeServer {
         else { return problem(422, "invalid_request", "bad body") }
         let path = pathId.lowercased()
         let eventId = body.id.lowercased()
+        // lap-move.md §3.2: a move needs `target` and `to`; `to` on any other type is 422.
+        let to = body.to.flatMap(RunInstant.parse)
+        if type == .move ? (to == nil || body.target == nil) : body.to != nil {
+            return problem(422, "invalid_request", "`to` and `target` go with a move")
+        }
         if state.deletedRuns.contains(path) { return problem(409, "run_deleted", "the run's topic was deleted") }
         let target = state.runAliases[path] ?? path
         let event = RunEvent(
             id: eventId, type: type, at: at, seg: body.seg, step: body.step, pauseId: body.pauseId?.lowercased(),
-            target: body.target?.lowercased())
+            target: body.target?.lowercased(), to: to)
 
         if var run = state.runs[target] {
             if let stored = run.bodies[eventId] {
@@ -103,6 +109,7 @@ extension FakeServer {
                     stored.type == body.type && RunInstant.parse(stored.at) == at && stored.seg == body.seg
                     && stored.step == body.step && stored.pauseId?.lowercased() == body.pauseId?.lowercased()
                     && stored.target?.lowercased() == body.target?.lowercased()
+                    && stored.to.flatMap(RunInstant.parse) == to
                     && (type != .start || body.topicId?.lowercased() == run.topicId.wireString)
                 guard same else {
                     return problem(409, "event_conflict", "already recorded with different content")

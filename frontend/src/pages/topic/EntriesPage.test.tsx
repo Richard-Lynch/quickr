@@ -121,6 +121,7 @@ const lap = (n: number, from: string, to: string, ms: number) => ({
   lap_type: null,
   event_id: null,
   opened_by: null,
+  excluded: false,
 });
 
 function entry(id: string, over: Partial<EntryOut>): EntryOut {
@@ -138,6 +139,7 @@ function entry(id: string, over: Partial<EntryOut>): EntryOut {
     meta: {},
     answers: [{ key: 'reps', type: 'int', value: 12 }],
     timing: null,
+    excluded: false,
     ...over,
   };
 }
@@ -152,6 +154,8 @@ const timed = entry(TIMED, {
     complete: true,
     edited: false,
     terminal_id: null,
+    marks: [],
+    auto_ended: false,
     segments: [
       lap(1, '2026-10-23T08:00:00Z', '2026-10-23T08:04:00Z', 240_000),
       lap(2, '2026-10-23T08:04:00Z', '2026-10-23T08:08:00Z', 240_000),

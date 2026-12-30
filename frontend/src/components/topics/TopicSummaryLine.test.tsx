@@ -39,6 +39,7 @@ const lap = (i: number) => ({
   lap_type: null,
   event_id: null,
   opened_by: null,
+  excluded: false,
 });
 
 const TIMING: Timing = {
@@ -49,6 +50,8 @@ const TIMING: Timing = {
   complete: true,
   edited: false,
   terminal_id: null,
+  marks: [],
+  auto_ended: false,
   segments: [lap(1), lap(2), lap(3)],
   pauses: [],
   skipped: [],
@@ -69,6 +72,7 @@ function entry(over: Partial<EntryOut> = {}): EntryOut {
     meta: {},
     answers: [{ key: 'weight', type: 'int', value: 72 }],
     timing: null,
+    excluded: false,
     ...over,
   };
 }

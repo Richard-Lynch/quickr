@@ -47,11 +47,12 @@ import Testing
     }
 
     /// Every key of a lap-type row is required, nullable ones too (sync §2.2), as are both
-    /// `lap_types` keys themselves.
+    /// `lap_types` keys themselves. The level-4 keys are the exception: a level-3 server sends
+    /// neither (run-epic.md §1.9; `FixtureCoverageTests.level3ResponseDecodes`).
     @Test func everyLapTypeKeyIsRequired() throws {
         let json = try Self.expected("lap_types_cycle")
         let rows = try #require(json["lap_types"] as? [[String: Any]])
-        for key in try #require(rows.first).keys {
+        for key in try #require(rows.first).keys where !["target_ms", "runs_met"].contains(key) {
             var row = rows[0]
             row[key] = nil
             var broken = json

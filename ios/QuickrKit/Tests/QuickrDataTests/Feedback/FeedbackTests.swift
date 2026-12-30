@@ -8,7 +8,8 @@ import Testing
 /// request, open sources and kinds, the service's paging and image cache, and the detail's status
 /// change and triage save.
 @Suite(.timeLimit(.minutes(5))) @MainActor struct FeedbackTests {
-    static let id = UUID(uuidString: "00000000-0000-4000-8000-000000000013")!
+    /// The fixtures' item (`shared/fixtures/api/getFeedback.json`).
+    static let id = UUID(uuidString: "00000000-0000-4000-8000-000000000014")!
 
     // MARK: Requests
 

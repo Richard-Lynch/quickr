@@ -81,7 +81,7 @@ still sent, for logs and for the update screen.
 One file, `shared/api-level.json`:
 
 ```json
-{ "api_level": 2, "min_client_level": { "ios": 2, "web": 2 } }
+{ "api_level": 3, "min_client_level": { "ios": 3, "web": 3 } }
 ```
 
 The values change over time. This mechanism ships as `api_level: 1` with
@@ -122,6 +122,14 @@ Activity content state and attributes (`live-activity-vectors.json`,
 `CONTENT_STATE_VERSION`), which the OpenAPI check can't see. Additive changes
 bump nothing. CI enforces the API part (§7). Push payloads stay pinned by their
 vectors and the `old clients` job.
+
+**Level history.**
+
+| Level | Minimum (ios, web) | Release | Why |
+| --- | --- | --- | --- |
+| 1 | 0, 0 | CV | The mechanism ships. |
+| 2 | 2, 2 | v0.4.0 | Timers v2 (timers2.md): new run event types and fold v4. |
+| 3 | 3, 3 | v0.5.0 | lap-move Phase B (lap-move.md §3.7): the `move` event, `out_of_range`, fold v5. |
 
 **A bump PR** edits `shared/api-level.json`, then runs `make api-level` (the
 generated copies above) and `make vectors` (the `getClientVersions` fixture).

@@ -88,7 +88,16 @@ describe('builder vectors: timers (timers2.md §1)', () => {
     const got = [...new Set(timerIssues(draft).map((i) => wirePath(i.path)))].sort();
     checkVerdict(got, c.expected.errors);
     const out = timerFromDraft(draft);
-    expect(canonical(out.ok ? out.timer : null)).toEqual(canonical(c.expected.timer));
+    // The draft sends its level-4 fields only when set (run-epic.md §1.9); the server's
+    // normalised timer has them as null.
+    const sent = out.ok ? out.timer : null;
+    const served = sent && {
+      ...sent,
+      laps: sent.laps.map((l) => ({ ...l, target_ms: l.target_ms ?? null })),
+      auto_end_ms: sent.auto_end_ms ?? null,
+      run_noun: sent.run_noun ?? null,
+    };
+    expect(canonical(served)).toEqual(canonical(c.expected.timer));
   });
 });
 
