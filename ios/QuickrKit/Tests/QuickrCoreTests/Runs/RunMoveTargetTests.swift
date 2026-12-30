@@ -38,7 +38,7 @@ import Testing
     @Test func everyVectorMoveAgreesWithTheTargetsBeforeIt() throws {
         let vectors = try RunFoldVectorTests.load()
         var checked = 0
-        for c in vectors.cases where c.frozen == nil {
+        for c in vectors.all where c.frozen == nil {
             let timer = try #require(vectors.timerSets[c.timer]).domain
             let events = try c.events.map { try $0.domain() }
             for (i, move) in events.enumerated() where move.type == .move {
@@ -82,8 +82,27 @@ import Testing
             Self.e(1, .lap, 60, seg: 0), Self.e(2, .lap, 90, seg: 1), Self.e(3, .stop, 120),
         ])
         #expect(stopped.target(for: .segmentStart(2))?.hi == Self.s(120), "the stop bounds the last")
-        #expect(stopped.target(id: Self.id(3)) == nil, "the stop isn't a target")
-        #expect(try Self.targets([]).isEmpty, "segment 0's start is the run's: not movable")
+        // Fold v6 (run-epic.md §1.5): the terminal stop and the run's start are targets too.
+        let end = try #require(stopped.target(for: .runEnd))
+        #expect((end.target, end.at, end.lo) == (Self.id(3), Self.s(120), Self.s(90)), "after the last boundary")
+        #expect(end.hi == Self.t0 + RunFold.maxRunMs + 1, "the run stays within 7 days")
+        #expect(end.accepts(Self.s(130), stampedAt: Self.s(200)) && !end.accepts(Self.s(90), stampedAt: Self.s(200)))
+        let begin = try #require(stopped.target(for: .runStart))
+        #expect((begin.target, begin.at, begin.hi) == (Self.runId, Self.t0, Self.s(60)), "before the first boundary")
+        #expect(begin.lo == Self.t0 - RunFold.startMoveBackMs, "at most 24 hours before the original start")
+        let only = try Self.targets([])
+        #expect(only.map(\.edge) == [.runStart], "an open run with no boundary: only its start, by now")
+        #expect(only.first?.hi == nil)
+    }
+
+    @Test("an applied mark is a target inside the run; a removed one isn't")
+    func markTargets() throws {
+        let mark = RunEvent(id: Self.id(1), type: .mark, at: Self.s(30), label: "a")
+        let targets = try Self.targets([mark, Self.e(2, .stop, 100)])
+        let found = try #require(targets.target(for: .mark(Self.id(1))))
+        #expect((found.at, found.lo, found.hi) == (Self.s(30), Self.t0, Self.s(100)))
+        let removed = try Self.targets([mark, Self.e(2, .remove, 40, target: 1)])
+        #expect(removed.target(for: .mark(Self.id(1))) == nil)
     }
 
     @Test("gaps are walls: a lap after a stop/reopen can't cross back into or over the gap")

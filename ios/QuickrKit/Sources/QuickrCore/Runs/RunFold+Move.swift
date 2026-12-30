@@ -19,8 +19,7 @@ public struct RunMoveTarget: Sendable, Hashable {
         /// Closed pause `index`'s end.
         case pauseEnd(Int)
         /// Fold v6 (run-epic.md §1.5, §1.3): the run's start (the target is the run id), its
-        /// current terminal stop, and a mark (by its event id). Skeleton: `moveTargets` lists none
-        /// of them yet; stream 2 (ports) adds their windows.
+        /// current terminal stop, and an applied mark (by its event id).
         case runStart
         case runEnd
         case mark(String)
@@ -64,13 +63,15 @@ extension RunFold {
     /// Every boundary and pause edge of the run that a move can retime now, with its window
     /// (lap-move.md §3.3): the local view's fold v5 of `events` (in arrival order, the queued ones
     /// last, so queued moves are already applied). Only for an open or stopped run (none for a
-    /// discarded one). A gap's edges, the run's start and its stop are never targets (`no_target`).
+    /// discarded one). A gap's edges are never targets (`no_target`). Fold v6 (run-epic.md §1.5,
+    /// §1.3) adds the run's start (`.runStart`), its terminal stop (`.runEnd`, a stopped run only)
+    /// and each applied mark (`.mark`); their windows already hold the 24-hour and 7-day bounds.
     public static func moveTargets(
         runId: String, timer: TopicTimer, events: [RunEvent], frozen: RunFrozen? = nil
     ) throws -> [RunMoveTarget] {
         let (state, retime) = try folded(runId: runId, timer: timer, events: events, frozen: frozen)
         guard state.status != .discarded else { return [] }
-        return retime.targets()
+        return retime.targets(marks: state.marks)
     }
 
     /// The event that opened the run's open segment: its `next` or `lap` (lowercase), or the run's
@@ -87,7 +88,8 @@ extension RunFold {
     /// `i + 1` (the closed segments', then the open one's); `edges[j]` is folded pause `P_j`'s
     /// `(start, end)` in time order, gap pauses included, the open one last with `end` nil.
     /// `walls` are the in-range gaps `(S.at, R.at)` whose gap pause isn't removed; `bEnd` is the
-    /// terminal stop's instant (nil: unbounded).
+    /// terminal stop's instant (nil: unbounded). Fold v6 (run-epic.md §1.5): `b0` and `bEnd` move
+    /// too, and so does each mark's instant (`markAt`).
     struct Retime {
         enum Mark: Hashable {
             case boundary(Int)
@@ -95,8 +97,16 @@ extension RunFold {
             case end(Int)
         }
 
-        let b0: Int
-        let bEnd: Int?
+        let runId: String
+        let originalStart: Int
+        var b0: Int
+        var bEnd: Int?
+        /// The terminal stop (lowercase id); nil while the run isn't stopped.
+        let terminalId: String?
+        /// The pause the terminal stop ended (a run stopped while paused): its end IS the stop.
+        let stopPause: Int?
+        /// Each mark's instant, after any move.
+        var markAt: [String: Int] = [:]
         let walls: [(stop: Int, reopen: Int)]
         var b: [Int]
         var edges: [(start: Int, end: Int?)]
@@ -106,9 +116,17 @@ extension RunFold {
         /// The open segment's opener (nil: the start).
         let opener: String?
 
-        init(_ clock: RunFold.Clock, startedAt: Int, walls: [(stop: Int, reopen: Int)], stoppedAt: Int?) {
+        init(
+            _ clock: RunFold.Clock, runId: String, startedAt: Int, walls: [(stop: Int, reopen: Int)], stop: RunEvent?,
+            stopEndedPause: Bool, marks: [RunEvent]
+        ) {
+            self.runId = runId
+            originalStart = startedAt
             b0 = startedAt
-            bEnd = stoppedAt
+            bEnd = stop?.at
+            terminalId = stop?.id.lowercased()
+            stopPause = stopEndedPause ? clock.pauses.count - 1 : nil
+            for e in marks { markAt[e.id.lowercased()] = e.at }
             opener = clock.openEvent.id
             self.walls = walls
             // With no closed segment, the open one is segment 0 (the start's): nothing to move.
@@ -169,6 +187,16 @@ extension RunFold {
             if let t = seen[target], t.type == .resume, removed[(t.pauseId ?? "").lowercased()] != nil {
                 return .void(.deleted)
             }
+            if let t = seen[target], let to = m.to, [.start, .stop, .mark].contains(t.type) {
+                // run-epic.md §1.5, §1.3
+                let reason: VoidReason?
+                switch t.type {
+                case .start: reason = moveStart(to: to, movedAt: m.at)
+                case .stop: reason = moveStop(target, to: to, movedAt: m.at)
+                default: reason = moveMark(target, to: to, movedAt: m.at)
+                }
+                return RunEffect(reason)
+            }
             // A stale or void tap, a resume that ended nothing, a gap's edge.
             guard let mark = movable[target], let to = m.to else { return .void(.noTarget) }
             let (lo, hi) = window(mark)
@@ -181,8 +209,75 @@ extension RunFold {
             return .applied
         }
 
-        /// The movable boundaries and edges at their current instants, in time order (then by id).
-        func targets() -> [RunMoveTarget] {
+        /// The start's window (run-epic.md §1.5), exclusive: after the original start less 24 hours
+        /// and before the first boundary, the first pause, the first gap and the end; the run stays
+        /// within 7 days of its end.
+        func startWindow() -> (lo: Int, hi: Int) {
+            let hi = min(
+                b.first ?? Int.max, edges.first?.start ?? Int.max, walls.map(\.stop).min() ?? Int.max,
+                bEnd ?? Int.max)
+            var lo = originalStart - RunFold.startMoveBackMs
+            if let bEnd { lo = max(lo, bEnd - RunFold.maxRunMs - 1) }
+            return (lo, hi)
+        }
+
+        /// The terminal stop's window (run-epic.md §1.5), exclusive: after the last boundary, the
+        /// last pause and the last gap; the run stays within 7 days. The pause that stop ended ends
+        /// with it, so its start is the bound.
+        func stopWindow() -> (lo: Int, hi: Int) {
+            var lo = b.last ?? b0
+            if let last = edges.last {
+                lo = max(lo, edges.count - 1 == stopPause ? last.start : last.end ?? last.start)
+            }
+            lo = max(lo, walls.map(\.reopen).max() ?? Int.min)
+            return (lo, b0 + RunFold.maxRunMs + 1)
+        }
+
+        mutating func moveStart(to: Int, movedAt: Int) -> VoidReason? {
+            let (lo, hi) = startWindow()
+            guard lo < to, to < min(hi, movedAt) else { return .outOfRange }
+            b0 = to
+            return nil
+        }
+
+        /// Only the current terminal stop: a reopened stop is a gap edge.
+        mutating func moveStop(_ target: String, to: Int, movedAt: Int) -> VoidReason? {
+            guard target == terminalId else { return .noTarget }
+            let (lo, hi) = stopWindow()
+            guard lo < to, to < min(hi, movedAt) else { return .outOfRange }
+            bEnd = to
+            if let stopPause { edges[stopPause].end = to }
+            return nil
+        }
+
+        /// A mark, to inside the run and before the move's own stamp. Gaps are no walls for a mark.
+        mutating func moveMark(_ target: String, to: Int, movedAt: Int) -> VoidReason? {
+            guard b0 < to, to < min(bEnd ?? Int.max, movedAt) else { return .outOfRange }
+            markAt[target] = to
+            return nil
+        }
+
+        /// The movable boundaries and edges at their current instants, in time order (then by id);
+        /// with them the run's start, its terminal stop and the applied `marks` (run-epic.md §1.5).
+        func targets(marks: [RunMark] = []) -> [RunMoveTarget] {
+            var extra: [RunMoveTarget] = []
+            let start = startWindow()
+            extra.append(
+                RunMoveTarget(
+                    target: runId, edge: .runStart, at: b0, lo: start.lo, hi: start.hi == Int.max ? nil : start.hi))
+            if let terminalId, let bEnd {
+                let stop = stopWindow()
+                extra.append(RunMoveTarget(target: terminalId, edge: .runEnd, at: bEnd, lo: stop.lo, hi: stop.hi))
+            }
+            for mark in marks {
+                extra.append(RunMoveTarget(target: mark.id, edge: .mark(mark.id), at: mark.at, lo: b0, hi: bEnd))
+            }
+            return (extra + boundaryTargets()).sorted {
+                $0.at != $1.at ? $0.at < $1.at : codePointLess($0.target, $1.target)
+            }
+        }
+
+        private func boundaryTargets() -> [RunMoveTarget] {
             movable.map { id, mark -> RunMoveTarget in
                 let (lo, hi) = window(mark)
                 let edge: RunMoveTarget.Edge
@@ -199,21 +294,24 @@ extension RunFold {
                     at = edges[k].end ?? Int.max
                 }
                 return RunMoveTarget(target: id, edge: edge, at: at, lo: lo, hi: hi == Int.max ? nil : hi)
-            }.sorted { $0.at != $1.at ? $0.at < $1.at : codePointLess($0.target, $1.target) }
+            }
         }
     }
 }
 
 extension RunFold.Clock {
-    /// Pass 3 (lap-move.md §3.3): judge each move in arrival order against the current instants
-    /// and retime the boundary or pause edge it names, then rebuild the segments and pauses from
-    /// the final instants. Runs after pass 2 (and the stop's end of an open pause) and before the
-    /// terminal closes the open segment. Returns the final instants.
+    /// Pass 3 (lap-move.md §3.3, run-epic.md §1.5): judge each move in arrival order against the
+    /// current instants and retime the boundary, pause edge, start, stop or mark it names, then
+    /// rebuild the segments and pauses from the final instants. Runs after pass 2 (and the stop's
+    /// end of an open pause) and before the terminal closes the open segment. Returns the final
+    /// instants: `b0` and `bEnd` are the run's start and (when stopped) its end after any move.
     mutating func retime(
-        startedAt: Int, arrival: RunFold.Arrival, walls: [(stop: Int, reopen: Int)], stoppedAt: Int?,
-        effects: inout [String: RunEffect]
+        runId: String, startedAt: Int, arrival: RunFold.Arrival, walls: [(stop: Int, reopen: Int)], stop: RunEvent?,
+        stopEndedPause: Bool, effects: inout [String: RunEffect]
     ) -> RunFold.Retime {
-        var r = RunFold.Retime(self, startedAt: startedAt, walls: walls, stoppedAt: stoppedAt)
+        var r = RunFold.Retime(
+            self, runId: runId, startedAt: startedAt, walls: walls, stop: stop, stopEndedPause: stopEndedPause,
+            marks: arrival.marks)
         guard !arrival.moves.isEmpty else { return r }
         for m in arrival.moves {
             effects[m.id.lowercased()] = r.move(m, seen: arrival.seen, removed: removed)
@@ -222,10 +320,10 @@ extension RunFold.Clock {
         let b = r.b
         closed = closed.enumerated().map { k, c in
             Closed(
-                step: c.step, startedAt: k == 0 ? startedAt : b[k - 1], endedAt: b[k], eventId: c.eventId,
-                openedBy: c.openedBy)
+                step: c.step, startedAt: k == 0 ? r.b0 : b[k - 1], endedAt: b[k], eventId: c.eventId,
+                openedBy: c.openedBy, named: c.named)
         }
-        if let last = b.last { openStart = last }
+        openStart = b.last ?? r.b0
         pauses = zip(pauses, r.edges).compactMap { p, e in
             e.end.map { RunPause(start: e.start, end: $0, id: p.id, startId: p.startId, endId: p.endId) }
         }

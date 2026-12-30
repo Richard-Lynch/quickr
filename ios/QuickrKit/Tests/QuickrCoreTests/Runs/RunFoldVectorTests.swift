@@ -4,7 +4,7 @@ import QuickrTestSupport
 import Testing
 
 /// R1 (timers.md §13.3) / R13 (timers2.md §12.3) / lap-move.md §5.1: Swift/Python parity for the run
-/// fold v5. Every case in
+/// fold v6 (run-epic.md §1). Every case (`cases` and `cases_v6`) in
 /// shared/fixtures/run-fold-vectors.json (generated from backend/app/services/run_fold.py by
 /// `make vectors`) gives the same state, effects and timing here, with instants parsed to integer
 /// milliseconds (no `Date`). One test walks every case, so none can be filtered out or skipped.
@@ -45,10 +45,16 @@ import Testing
         var meta: Meta
         var timerSets: [String: RunWire.Timer]
         var cases: [Case]
+        /// The cases that need fold v6 (run-epic.md §1.10); `cases` fold the same under v5 and v6.
+        var casesV6: [Case]
         var timings: [StoredTiming]
+
+        /// Every case, the earlier ones first.
+        var all: [Case] { cases + casesV6 }
 
         enum CodingKeys: String, CodingKey {
             case meta, cases, timings
+            case casesV6 = "cases_v6"
             case timerSets = "timer_sets"
         }
     }
@@ -60,18 +66,18 @@ import Testing
     @Test func casesHaveUniqueNamesAndTheSameLimit() throws {
         let vectors = try Self.load()
         // Generator 6 (docs/specs/run-epic.md §1.10) dropped two v5 cases that fold v6 reverses and
-        // added `cases_v6`, which this port runs once it is fold v6 (stream 2a); `cases` reads
-        // the same under v5 and v6.
+        // added `cases_v6`.
         #expect(vectors.cases.count >= 148)
+        #expect(vectors.casesV6.count >= 43)
         #expect(vectors.meta.generatorVersion == 6)
-        #expect(Set(vectors.cases.map(\.name)).count == vectors.cases.count)
+        #expect(Set(vectors.all.map(\.name)).count == vectors.all.count)
         #expect(vectors.meta.maxRunMs == RunFold.maxRunMs)
     }
 
     @Test func everyCaseMatchesTheReference() throws {
         let vectors = try Self.load()
         var ran: [String] = []
-        for c in vectors.cases {
+        for c in vectors.all {
             let timer = try #require(vectors.timerSets[c.timer], "\(c.name): unknown timer set \(c.timer)").domain
             let state = try RunFold.fold(
                 runId: vectors.meta.runId, timer: timer, events: c.events.map { try $0.domain() },
@@ -91,7 +97,7 @@ import Testing
             }
             ran.append(c.name)
         }
-        #expect(ran == vectors.cases.map(\.name), "every case ran")
+        #expect(ran == vectors.all.map(\.name), "every case ran")
     }
 
     /// M1-REVIEW (test evidence): `RunWire.State` and `WireTiming` decode the raw JSON with no
@@ -114,7 +120,9 @@ import Testing
             for s in timing["segments"] as? [Any] ?? [] { check(s, segment, "\(at).segments[]") }
             for p in timing["pauses"] as? [Any] ?? [] { check(p, pause, "\(at).pauses[]") }
         }
-        let cases = try #require(raw["cases"] as? [[String: Any]])
+        let cases =
+            try #require(raw["cases"] as? [[String: Any]]) + (try #require(raw["cases_v6"] as? [[String: Any]]))
+        let mark = keys(RunWire.Mark.CodingKeys.self)
         var states = 0
         for c in cases {
             let name = c["name"] as? String ?? "?"
@@ -127,6 +135,7 @@ import Testing
             }
             for s in state["segments"] as? [Any] ?? [] { check(s, segment, "\(name).state.segments[]") }
             for p in state["pauses"] as? [Any] ?? [] { check(p, pause, "\(name).state.pauses[]") }
+            for m in state["marks"] as? [Any] ?? [] { check(m, mark, "\(name).state.marks[]") }
             for (_, e) in state["effects"] as? [String: Any] ?? [:] {
                 check(e, ["effect", "reason"], "\(name).state.effects")
             }
@@ -152,7 +161,7 @@ import Testing
     @Test func v4CasesCoverTheNewReasons() throws {
         let vectors = try Self.load()
         var reasons: Set<String> = []
-        for c in vectors.cases {
+        for c in vectors.all {
             for effect in c.expected.state.effects.values { if let r = effect.reason { reasons.insert(r) } }
         }
         for reason in [VoidReason.reverted, .notStopped, .deleted, .noTarget, .outOfRange] {

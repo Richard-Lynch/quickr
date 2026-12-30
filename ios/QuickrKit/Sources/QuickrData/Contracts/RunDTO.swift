@@ -407,13 +407,15 @@ public struct RunDTO: Codable, Sendable, Hashable, WireResponse {
     }
 
     /// The state's `reopenId` (not on the wire) comes from the events: the open reopen
-    /// transaction a discard would revert (`RunFold.openReopen`).
+    /// transaction a discard would revert (`RunFold.openReopen`). So does `autoEnded`: the terminal
+    /// is a stop the server sent (`RunFold.autoEnded`, run-epic.md §1.6).
     public func toDomain() throws -> Run {
         let events = try events.map { try $0.toDomain() }
         var state = try state.toDomain()
         state.reopenId = RunFold.openReopen(
             events: events.sorted { $0.arrival < $1.arrival }.map(\.event), effects: state.effects,
             status: state.status)
+        state.autoEnded = RunFold.autoEnded(events: events.map(\.event), terminalId: state.terminalId)
         return Run(
             id: try .wire(id, "run.id"), topicId: try .wire(topicId, "run.topic_id"), version: version,
             status: try RunWire.status(status, "run.status"), revision: revision,
