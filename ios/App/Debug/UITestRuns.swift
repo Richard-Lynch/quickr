@@ -39,7 +39,10 @@ enum FakeRuns {
         let topic = type == .start ? body.topicId.flatMap(state.topic) : nil
         let event = RunEvent(
             id: body.id.lowercased(), type: type, at: at, seg: body.seg, step: body.step,
-            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased(), to: to)
+            pauseId: body.pauseId?.lowercased(), target: body.target?.lowercased(), to: to,
+            // The level-4 fields (run-epic.md §1.1), so a named lap folds here as on the server.
+            lapType: body.lapType, label: body.label, kind: body.kind, excluded: body.excluded,
+            gap: body.gap.flatMap(RunReopenGap.init(rawValue:)))
         let outcome = state.recordRun { book in
             book.record(event, body: body, answers: answers, path: pathId.lowercased(), topic: topic)
         }
