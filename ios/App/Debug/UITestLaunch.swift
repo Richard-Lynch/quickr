@@ -1026,7 +1026,8 @@ extension FakeServer {
             let laps = ["Inhale", "Hold", "Exhale", "Rest"].map {
                 #"{"key": "\#($0.lowercased())", "label": "\#($0)", "alerts": [], "target_ms": null}"#
             }
-            return #"{"steps": [], "laps": [\#(laps.joined(separator: ", "))], "variables": [], "auto_end_ms": null, "run_noun": null}"#
+            let all = laps.joined(separator: ", ")
+            return #"{"steps": [], "laps": [\#(all)], "variables": [], "auto_end_ms": null, "run_noun": null}"#
         }
         return #"""
             {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": \#(alerts), "target_ms": null},
