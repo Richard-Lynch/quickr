@@ -154,6 +154,8 @@ struct HoldPad: View {
                 return
             }
         }
+        // run-epic.md §3.1. Not a press on the lap type already open: it writes nothing.
+        if !(starts && run != nil && key == current) { RunActions.padTouched() }
         asked = key
         stages += 1
         let (previous, actions, store) = (chain, environment.runActions, environment.session?.store)

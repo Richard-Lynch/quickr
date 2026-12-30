@@ -73,8 +73,13 @@ public final class RunTicker {
             return
         }
         do {
+            var first = true
             for try await state in store.observeSyncState(refresh: session.refresh.stream()) {
-                offsetMs = state?.serverOffsetMs ?? 0
+                let offset = state?.serverOffsetMs ?? 0
+                // run-epic.md §3.1: every shown clock moves by the change (not by the first read).
+                if !first, offset != offsetMs { RunLatency.shared.correction(ms: offset - offsetMs, surface: "offset") }
+                first = false
+                offsetMs = offset
             }
         } catch {
             // the store closed: the next binding observes again

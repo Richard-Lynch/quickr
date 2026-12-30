@@ -43,11 +43,20 @@ extension AppEnvironment {
             return
         }
         let result = try await session.runWrites(store: store).tap(tap.tapType, runId: tap.runId, target: tap.target)
+        RunLatency.shared.intentMark(.write)
         await liveActivities.reconcile()
         // T2-M1 (M1-REVIEW P1-2, timers2.md §9.1): the run alerts too, while the hold is held.
         if result != nil { await rescheduleRunAlerts(store, session: session) }
         // end T2-M1
-        if result != nil { await flushAfterActivityTap(store, session: session) }
+        if result != nil {
+            let began = ContinuousClock.now
+            await flushAfterActivityTap(store, session: session)
+            let took = RunLatency.ms(since: began)
+            RunLatency.shared.note(
+                "activity \(tap.button.rawValue) flush: \(lastActivityTapFlush ?? "-") in \(took) ms")
+        } else {
+            RunLatency.shared.note("activity \(tap.button.rawValue): nothing written (void or stale)")
+        }
     }
 
     /// Whether a run started now would be shown here: the switch is on, iOS allows activities,
@@ -69,7 +78,9 @@ extension AppEnvironment {
     func observeRunsForLiveActivities() async {
         guard let session, let store = session.store else { return }
         do {
-            for try await _ in store.observeLocalRuns(refresh: session.refresh.stream()) {
+            var watch = RunLatencyWatch()
+            for try await runs in store.observeLocalRuns(refresh: session.refresh.stream()) {
+                watch.observe(runs)  // run-epic.md §3.1: `tap.ack` and `correction`
                 await liveActivities.reconcile()
             }
         } catch {

@@ -20,6 +20,9 @@ struct AppAboutSection: View {
             }
             NavigationLink("Licences") { LicencesView() }
                 .accessibilityIdentifier("settings.licences")
+            // run-epic.md §3.1 (M2-1): in every build, so a TestFlight phone can report its numbers.
+            NavigationLink("Run latency") { RunLatencyView() }
+                .accessibilityIdentifier("settings.runLatency")
         }
     }
 
