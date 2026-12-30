@@ -599,13 +599,16 @@ private struct StepRow: View {
 
     var body: some View {
         if let onTap {
-            Button(action: onTap) { content }
-                .buttonStyle(.plain)
+            // A tap gesture, not a Button: on iOS 27 a Button made one element this way still
+            // exposes its label as a second, nested button.
+            content
+                .onTapGesture(perform: onTap)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 .accessibilityValue(row.status.rawValue)
                 .accessibilityHint("Shows when it started, to move or remove it.")
                 .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, onTap)
                 .accessibilityIdentifier("run.step.\(row.id)")
         } else {
             content

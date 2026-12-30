@@ -236,7 +236,8 @@ final class EntriesTests: XCTestCase {
         XCTAssertEqual(run1.label, "Run 1, type Run, 1 minute 35 seconds", "the server's entry agrees")
         XCTAssertEqual(rest1.label, "Rest 1, type Rest, 25 seconds")
         XCTAssertTrue(app.buttons["entry.resume"].waitForExistence(timeout: 10), "not edited: Resume run stays")
-        XCTAssertTrue(find(app, "entry.timing.edit").exists, "Edit all times… is back after the ack")
+        XCTAssertTrue(
+            find(app, "entry.timing.edit").waitForExistence(timeout: 10), "Edit all times… is back after the ack")
         let after = XCTAttachment(screenshot: app.screenshot())
         after.name = "entry-move-after"
         after.lifetime = .keepAlways
