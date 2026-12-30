@@ -83,6 +83,26 @@ extension RunActionsTests {
         #expect(try h.localRuns().single?.state.open?.lapType == "rest")
     }
 
+    @Test("run-epic §2.9 · a slide while the start is still being written goes to the run it starts")
+    func padCallDuringStartInheritsItsRun() async throws {
+        let h = try OutboxHarness()
+        try h.timed(steps: [], laps: Self.runRest)
+        let actions = Self.real(h, clock: Clock())
+        // Both calls are made before either has run: the second has no run to name.
+        // (Main-actor tasks run in the order they were made.)
+        let ref = h.ref
+        let start = Task { await actions.pad([.start], topic: ref, run: nil) }
+        let slide = Task { await actions.pad([.lap(lapType: "rest", at: ms(0.2))], topic: ref, run: nil) }
+        let results = await [start.value, slide.value]
+        #expect(results == [PadWriteResult(written: 1, failed: nil), PadWriteResult(written: 1, failed: nil)])
+        let sent = try events(h)
+        #expect(sent.map(\.type) == ["start", "lap"])
+        #expect(try h.localRuns().single?.state.open?.lapType == "rest")
+        // Once the chain has drained, a call with no run has none to inherit.
+        let late = await actions.pad([.lap(lapType: "run", at: ms(0.4))], topic: h.ref, run: nil)
+        #expect(late == PadWriteResult(written: 0, failed: .lap(lapType: "run", at: ms(0.4))))
+    }
+
     @Test("run-epic §2.9 · a re-press right after a lift: the remove of the lap just written is written too")
     func testPadRemoveRightAfterItsLapIsWritten() async throws {
         let h = try OutboxHarness()
