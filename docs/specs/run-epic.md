@@ -149,8 +149,7 @@ a typed or flagged run would rename its laps and clear its flags. Round-trip tes
 
 **Shape.** A new event `mark`: `{id, type: "mark", at, label?, kind?}`. `at` is the marked instant, stamped like any
 tap, and may be backdated like "Lap at…". `label` is optional. `kind` is an open string: this spec writes only
-`"mark"`. **A client must treat a `kind` it doesn't know as a plain mark**, so a later kind (a bowl boundary inside a
-run, Q1) needs no bump.
+`"mark"`. **A client must treat a `kind` it doesn't know as a plain mark**, so a later kind needs no bump.
 
 **Fold v6, pass 1.** After the duplicate check and the frozen cut-off, a mark is collected, like a move. It never
 reaches pass 2: it has no `seg`, opens nothing and never changes `expected_seg`. After pass 3 each mark is judged, in
@@ -257,29 +256,32 @@ Old and new clients: as §1.2. No new fields. MCP: the `move` paragraph names th
 So Inhale → Rest → Inhale → Hold → Exhale → Rest is two cycles, and two Inhales in a row are two cycles.
 `TimingSeriesPoint.cycles` is the count.
 
-**A bowl is one run.** This is the main decision of this spec (D1, and Q1 asks the owner). It means:
+**A bowl is one run.** The owner confirmed it on 2026-12-30 (O1, §8): one saved session is one bowl. It means:
 
-| The owner's ask (F13)              | How it is met                                                                                                                                  |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| A level above the lap              | The run. `Timer.run_noun` ("Bowl") renames "run" in the UI for that topic: "New bowl", "Bowls per day".                                        |
-| Auto-end a very long stretch       | `Timer.auto_end_ms`. See below.                                                                                                                |
-| "Same bowl or new bowl" on restart | Same bowl is today's `reopen` (the gap becomes a pause, the sums carry on). New bowl is a `start`. §2.7 puts the choice in front of the owner. |
-| The target counts per bowl         | Per run, which is what the first PR built. §1.7 moves it onto the timer.                                                                       |
-| Bowls over time                    | The Overview's runs per day, week and month (§2.11).                                                                                           |
+| The owner's ask (F13)              | How it is met                                                                                                                                                                                                                               |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A level above the lap              | The run. `Timer.run_noun` ("Bowl") renames "run" in the UI for that topic: "New bowl", "Bowls per day".                                                                                                                                     |
+| Auto-end a very long stretch       | `Timer.auto_end_ms`: stuck on any stage for that long ends the run. See below.                                                                                                                                                              |
+| "Same bowl or new bowl" on restart | New bowl is a `start`. Same bowl is a `reopen`: after an automatic end it undoes the stop completely (below); after a stop the owner made, it is today's resume, where the gap becomes a pause. §2.7 puts the choice in front of the owner. |
+| The target counts per bowl         | Per run, which is what the first PR built. §1.7 moves it onto the timer.                                                                                                                                                                    |
+| Bowls over time                    | The Overview's runs per day, week and month (§2.11).                                                                                                                                                                                        |
 
-**Auto-end.** `Timer.auto_end_ms` (null: off; 1 minute to 24 hours). A run is **due** when it is running (not paused)
-and the open segment's active time has reached `auto_end_ms`, and:
+**Auto-end (the owner's rule, O2, §8).** "Stuck on ANY stage for more than 5 minutes is an 'I forgot' and should
+trigger a stop, as long as I can resume it easily (without losing any time)."
 
-- with two or more lap types, the open segment is a lap of the **last** type (Rest);
-- with fewer, any open lap.
+`Timer.auto_end_ms` (null: off; 1 minute to 24 hours). The builder suggests 5:00 when it is switched on, and Smoke is
+set to 300000 at release (§6). A run is **due** when it is running (not paused) and its open segment, **of any lap
+type or step**, has had `auto_end_ms` of active time with no tap. A paused run is never due: Pause is a deliberate
+stage, not a forgotten one.
 
-After a reopen ("same bowl") the count starts again: the active time is measured from the segment's start or from the
-last gap resume inside it, whichever is later. So a reopened run isn't due at once.
+The time is measured from the segment's start, or from the last applied reopen of the run, whichever is later. So a
+run that was just resumed isn't due at once; it gets a fresh `auto_end_ms`.
 
-A pure function `auto_end_at(state, timer) → instant | null` gives the instant that active time reached the limit. `run-auto-end-vectors.json` pins it.
+A pure function `auto_end_at(state, timer) → instant | null` gives the instant that time reached the limit.
+`run-auto-end-vectors.json` pins it.
 
 - **Who ends it.** The server's scheduler tick, and any level-4 client that sees a due run (on foreground, and on its
-  ticker). Both send the same event: `stop` with `auto: true`, `at = auto_end_at(...)`, and the id
+  ticker). Both send the same event: `stop` with `auto: true`, `at = auto_end_at(...)`, the id
   `uuid5(run id, "auto-end:" + the open segment's opener id + ":" + the number of applied reopens)`, and
   `target` = that opener's id (the run id for the first segment). So two senders collapse into one event. If their
   instants differ (one hadn't seen a tap), the second gets 409 `event_conflict` and drops its copy without a notice.
@@ -291,16 +293,31 @@ A pure function `auto_end_at(state, timer) → instant | null` gives the instant
   1 and 2 with the auto stop as a candidate terminal, checks the segment it closed, and refolds without it when the
   check fails. When a late tap voids an auto stop that had made an entry, the server treats the run as it does after
   a `reopen`: the entry is withdrawn the same way, and the run is open again.
-- **Fold.** An applied `stop` with `auto: true` also acts as `exclude(target = the segment it closes, true)` at its
-  arrival position. So the long trailing Rest stays out of Rest's numbers and out of `counted_ms`, also after a "same
-  bowl". A later `exclude(false)` undoes it.
-- **After it.** The run is stopped like any other (or `finishing`, if answers are required). The app shows "Ended
-  automatically after 10:00 of Rest" with **Same bowl**.
+- **While it is stopped.** The run is stopped like any other (or `finishing`, if answers are required), ending at
+  `auto_end_at`: the stuck lap is exactly `auto_end_ms` long. **While the auto stop is the run's terminal, the segment
+  it closed is `excluded`** (derived by the fold, with no `exclude` event; an explicit `exclude(false)` of that
+  segment overrides it). So the entry is counted as a bowl, and the stuck five minutes stay out of that lap type's
+  stats, out of the sums and the target, and out of `counted_ms` (the duration trend). A stuck Inhale never makes the
+  2:00 target look met.
+- **Resuming loses no time.** A `reopen` whose target is an **auto** stop undoes the stop completely. The pair
+  takes **no part** as a gap pause and gap resume (timers2.md §3.4), and is no wall for a move (lap-move.md §3.3):
+  - the stuck lap is open again from its **original start**, as if it had never been stopped;
+  - the time between the stop and the resume is active time of that lap, not a pause and not dropped;
+  - the derived `excluded` is gone, because the auto stop is no longer the terminal;
+  - taps stamped between the stop and the resume are judged as if the stop weren't there.
+
+  This reading of "without losing any time" is the coordinator's, and the owner can overrule it. The other reading
+  is today's resume, where the away time becomes a pause; that is a one-line change to this rule. Under the reading
+  used here, a bowl resumed after half an hour away has a half-hour lap: it counts in the sums, the target and the
+  stats again, and the owner trims it by dragging its end (§2.3) or marks it bad data (§2.8). The resume screen says
+  what the lap will become before the tap (§2.7).
+
+- A reopen of a stop the owner made is unchanged: the gap is a pause.
 
 | Who                    | Behaviour                                                                                                                                                             |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Old client, new server | 426.                                                                                                                                                                  |
-| New client, old server | The timer fields can't be saved yet (§1.9); an `auto` stop is held. The run simply stays open until the server is updated.                                            |
+| New client, old server | The timer fields can't be saved yet (§1.9); an `auto` stop and its reopen are held. The run simply stays open until the server is updated.                            |
 | Stats                  | `cycles` per point. Nothing else changes: a bowl is a run.                                                                                                            |
 | MCP                    | `run_action` stop takes `auto`; `create_topic` and `update_topic` take the timer fields; the instructions explain cycles, `run_noun` and auto-end in three sentences. |
 | PWA later              | The cycle function is ported with the fold (§1.9). The UI needs the prompt, the noun and the auto-end sender.                                                         |
@@ -358,17 +375,17 @@ are optional.
 
 ### 1.10 Vectors and fixtures
 
-| File                                                                      | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `shared/fixtures/run-fold-vectors.json`                                   | New v6 cases: `typed_lap_basic`, `typed_lap_skips_stage`, `typed_lap_unknown_key`, `untyped_equals_v5`, `typed_then_untyped_rotates`, `typed_remove_keeps_names`, `mark_applied`, `mark_before_start`, `mark_after_stop`, `mark_removed`, `mark_moved`, `mark_late_merge`, `exclude_lap`, `exclude_first_segment`, `exclude_last_wins`, `exclude_removed_target`, `exclude_open_segment`, `move_start_earlier`, `move_start_later`, `move_start_out_of_range`, `move_stop`, `move_stop_reopened_is_no_target`, `auto_stop_excludes`, `auto_stop_then_reopen`, `auto_stop_stale_is_void`, `auto_stop_voided_by_late_tap`, `auto_stop_rearms_after_reopen`, `move_stop_paused_run`, `move_stop_seven_days`, `no_lap_types_unchanged`, `laps_after_steps`. Every existing case must still pass unchanged. |
-| `shared/fixtures/run-cycle-vectors.json`                                  | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `shared/fixtures/run-auto-end-vectors.json`                               | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `shared/fixtures/timing-stats-vectors.json`                               | Excluded entry, excluded lap, `counted_ms`, `cycles`, `target_ms`, `runs_met`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `shared/fixtures/stats-vectors.json`, `entries-vectors.json`              | Excluded entries: counted, left out of aggregates, filterable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `shared/fixtures/stats-chart-vectors.json`                                | Runs per day, week, month; the trend's median and quartiles (§2.11).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `shared/fixtures/live-activity-vectors.json`, `apns-payload-vectors.json` | `lap_index`, `cycle`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `shared/fixtures/api/`                                                    | New `recordRunEvent.lap_typed.json`, `.mark.json`, `.exclude.json`, `.stop_auto.json`, `.move_start.json`, `.move_stop.json`, `updateEntry.excluded.json`; `getRun`, `listRuns`, `listChanges.run`, `getEntry.v1_timing`, `getTopicTiming`, the topic fixtures and `getClientVersions` regenerated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `shared/fixtures/requests/`                                               | A request golden for each new `recordRunEvent` shape and for `updateEntry.excluded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| File                                                                      | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shared/fixtures/run-fold-vectors.json`                                   | New v6 cases: `typed_lap_basic`, `typed_lap_skips_stage`, `typed_lap_unknown_key`, `untyped_equals_v5`, `typed_then_untyped_rotates`, `typed_remove_keeps_names`, `mark_applied`, `mark_before_start`, `mark_after_stop`, `mark_removed`, `mark_moved`, `mark_late_merge`, `exclude_lap`, `exclude_first_segment`, `exclude_last_wins`, `exclude_removed_target`, `exclude_open_segment`, `move_start_earlier`, `move_start_later`, `move_start_out_of_range`, `move_stop`, `move_stop_reopened_is_no_target`, `auto_stop_any_lap_type`, `auto_stop_paused_never_due`, `auto_stop_excludes_while_terminal`, `auto_stop_reopen_restores_lap_whole` (no pause, original start, no exclusion), `auto_stop_reopen_is_no_wall`, `user_stop_reopen_still_pauses`, `lap_removed_within_grace_is_unbroken` (§2.9), `auto_stop_stale_is_void`, `auto_stop_voided_by_late_tap`, `auto_stop_rearms_after_reopen`, `move_stop_paused_run`, `move_stop_seven_days`, `no_lap_types_unchanged`, `laps_after_steps`. Every existing case must still pass unchanged. |
+| `shared/fixtures/run-cycle-vectors.json`                                  | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `shared/fixtures/run-auto-end-vectors.json`                               | New.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `shared/fixtures/timing-stats-vectors.json`                               | Excluded entry, excluded lap, `counted_ms`, `cycles`, `target_ms`, `runs_met`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `shared/fixtures/stats-vectors.json`, `entries-vectors.json`              | Excluded entries: counted, left out of aggregates, filterable.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `shared/fixtures/stats-chart-vectors.json`                                | Runs per day, week, month; the trend's median and quartiles (§2.11).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `shared/fixtures/live-activity-vectors.json`, `apns-payload-vectors.json` | `lap_index`, `cycle`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `shared/fixtures/api/`                                                    | New `recordRunEvent.lap_typed.json`, `.mark.json`, `.exclude.json`, `.stop_auto.json`, `.move_start.json`, `.move_stop.json`, `updateEntry.excluded.json`; `getRun`, `listRuns`, `listChanges.run`, `getEntry.v1_timing`, `getTopicTiming`, the topic fixtures and `getClientVersions` regenerated.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `shared/fixtures/requests/`                                               | A request golden for each new `recordRunEvent` shape and for `updateEntry.excluded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## 2. iOS design
 
@@ -528,12 +545,20 @@ The action list shows what each will do in times, not in words alone: "Rest 3 be
 - **Noun.** Where the UI says "run" for a topic with `run_noun`, it says the noun: "Bowl 12 · today", "New bowl".
 - **Builder.** The timer editor gains "Called" (the noun), "End automatically after" (a duration, off by default) and,
   on each lap type, "Target per {noun}". Changing them makes a topic version, like any timer change.
-- **Auto-end.** The app ends a due run itself (§1.6), on foreground and on its ticker, so it also works offline. The
-  run screen then shows the stopped run with "Ended automatically after 10:00 of Rest" and **Same bowl**.
+- **Builder.** "End automatically after" suggests 5:00 when switched on, with the caption "Stops the {noun} when one
+  stage runs this long with no tap. You can carry on without losing time."
+- **Auto-end.** The app ends a due run itself (§1.6), on foreground and on its ticker, so it also works offline.
+- **After an automatic end, one tap carries on.** The stopped run shows a banner on the run screen, the home tile and
+  the entry's detail: "Ended automatically · Rest 4 ran 5:00 with no tap", with one primary button, **Carry on**. Under
+  the button, one line says what the tap does: "Rest 4 continues from 14:02 · it will be 31:40". The tap sends one
+  `reopen`; the lap, the clocks, the sums and the timeline are back as if the stop had never happened (§1.6). Meanwhile
+  the entry lists the stuck lap with the "Bad data" badge and "ended automatically", and its total leaves it out.
 - **Same bowl or new bowl.** When the topic's last run is resumable (today's rule, `RunPresentation.resumable`), the
-  idle run screen and the home tile offer both, new first: **New bowl** (start) and **Same bowl · 1:12 of 2:00**
-  (reopen). The hold pad's first press means New bowl; Same bowl is a button above the pad. Nothing asks in a dialog:
-  the pad's first press must stay instant.
+  idle run screen and the home tile offer both: **New bowl** (start) and **Same bowl · 1:12 of 2:00** (reopen). After
+  an automatic end, Same bowl is the **Carry on** above and comes first. After a stop the owner made, New bowl comes
+  first and Same bowl is today's resume (the gap is a pause). The hold pad's first press means New bowl; Same bowl is
+  a button above the pad. Nothing asks in a dialog: the pad's first press must stay instant.
+
 - **Targets.** `LapSumsRow` reads the target from the run's timer version. A tap on a type opens the builder's target
   field instead of the on-device editor. `LapTargets` is deleted after its migration (§1.7). Reaching a target gives
   one success haptic and turns the column green; it never stops the run.
@@ -548,15 +573,15 @@ The action list shows what each will do in times, not in words alone: "Rest 3 be
 
 ### 2.9 The hold pad, shipped (M7-3, F19)
 
-**Who gets it.** A timer with no steps and two to four lap types. Stages map by position, as in the prototype:
+**Who gets it.** A timer with no steps and two or more lap types. Stages map by position:
 
-| Lap types | Press | Slide right | Slide left | Lift |
-| --------- | ----- | ----------- | ---------- | ---- |
-| 2         | 1st   | none        | none       | 2nd  |
-| 3         | 1st   | 2nd         | none       | 3rd  |
-| 4         | 1st   | 2nd         | 3rd        | 4th  |
+| Gesture                                    | Opens                                                     |
+| ------------------------------------------ | --------------------------------------------------------- |
+| Press                                      | The 1st lap type                                          |
+| Each slide past the ring, in any direction | The next lap type in order, up to the one before the last |
+| Lift, from any stage                       | The last lap type, by name                                |
 
-For Smoke: press Inhale, right Hold, left Exhale, lift Rest.
+For Smoke: press Inhale, slide Hold, slide again Exhale, lift Rest.
 
 **Typed laps.** Each stage reached sends one `lap` naming its type (the press on an idle topic sends `start`). A stage
 passed over sends nothing. The prototype's `padLaps` and `lapsToReach` are deleted. While the server is behind, the
@@ -569,24 +594,63 @@ then re-centres on the finger for the next swap.
 - **The ring's radius depends on speed.** A slow drift needs 64 pt to count; a flick needs less, down to 28 pt at
   600 pt/s and above, linear between. The drawn ring shows the slow radius; the faster threshold is felt, not drawn.
   This keeps a resting finger's wobble from swapping, and makes a deliberate flick short.
-- **Direction.** Right opens the 2nd type, left the 3rd, as in the table. **Any other direction (up or down) opens
-  the next stage in order.** So "any direction" works for stepping through, and left and right still let a stage be
-  skipped. Q3 asks whether the owner wants direction to matter at all.
-- The stage's name and colour fill the ring; the two side stages are labelled arrows outside it.
+- **Direction doesn't matter (the owner's rule, O3, §8).** A slide past the ring in any direction opens the next
+  stage in order. Once the stage before the last is open, a further crossing does nothing: only the lift opens the
+  last.
+- The stage's name and colour fill the ring; the next stage's name sits outside it, all the way round.
 
 **Gesture rules.**
 
-- Stages only move forward within one press: Inhale → Hold → Exhale, or Inhale → Exhale. A crossing that would go
-  back does nothing.
+- Stages only move forward within one press. Nothing goes back.
+- The lift names the last type directly. So stages skipped by lifting record nothing: Inhale then lift is Inhale,
+  Rest.
+- Two quick crossings pass through a stage, and that stage is recorded as a short lap: Inhale, a brief Hold, Exhale.
+  The owner accepts this. The Undo chip (below) or the row's "Remove, time to next" (§2.6) clears it.
 - A haptic on each stage and a different one on the lift.
 - The screen doesn't scroll while a finger is on the pad. A system-cancelled touch (a call, an alert) counts as a lift.
 
-**A slipped finger.** A lift opens Rest at once (instant response matters more). Then:
+**The lift's grace window (the owner's rule, O4, §8).** "If it's lifted for less than 5 seconds I should be able to
+re-press to resume the same sub-lap I'd lifted from with no pause."
 
-- **Regrab:** a press within 1.0 s of the lift removes that Rest lap (`remove`, which merges it back) and carries on
-  in the stage the finger left. Nothing new is recorded.
-- **Undo chip:** for 5 s after a lift the pad shows "Undo Rest". It does the same remove.
-- A slide into the wrong stage is fixed the same way: the chip names the last stage opened.
+- **What the owner sees.** On a lift the ring doesn't snap back to the full circle. It **grows back over 5 seconds**,
+  as a countdown, still in the colour of the stage the finger left, with "Press to continue Hold". When it reaches
+  full size the window is over and the pad is the Rest pad. With Reduce Motion the ring steps once a second and shows
+  the seconds left.
+- **A press inside the window** resumes the **same stage** the finger left, as one unbroken lap: no Rest, no pause,
+  and the stage's clock includes the seconds the finger was up. The press carries on as a normal press (it can slide
+  on to the next stage).
+- **No press inside the window:** Rest stands, and it started **at the instant of the lift**, not five seconds later.
+- **How it is written: Rest is sent at once, and undone on a re-press.** The lift writes the Rest `lap` at the lift
+  instant, exactly as today. A press inside the window writes one `remove` of that lap, which merges it back into the
+  stage before it (timers2.md §3.2): the result is one segment from the stage's original start, with no trace of the
+  Rest. The vector `lap_removed_within_grace_is_unbroken` pins that. The other way (hold the lap back for five
+  seconds, then send it backdated) was rejected:
+
+  | Case                                                | Sent at once, undone on re-press (chosen)                                                                                                                   | Held back, then backdated                                                                                 |
+  | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+  | The app is backgrounded or killed inside the window | Rest is already written, from the lift instant. Correct.                                                                                                    | The lap exists only in memory: it is lost, and the stage runs on for ever, until auto-end.                |
+  | Offline                                             | Both events queue; the `remove` waits for its target, as every remove does.                                                                                 | Works, but only if the pending lap is also persisted, which is the first column with extra steps.         |
+  | Live Activity, widget, other devices                | They show Rest within the usual delay, which is what happened in all but the re-press case. On a re-press they return to the stage with its original start. | They show the old stage for five seconds after every lift: late on every cycle to be right on a rare one. |
+  | The record                                          | Two events for a re-press (a lap and its remove). The timing holds neither.                                                                                 | One event.                                                                                                |
+
+- **What shows during the window.** The state line, the clocks, the sums, the timeline and the Live Activity all show
+  **Rest**, counting from the lift: they show what is recorded. Only the pad shows the countdown and the stage it
+  would resume. On a re-press they all return to the stage at once, with its clock where it would be had the finger
+  never left; Rest's sum drops back. Nothing eases: it is a correction the owner asked for, made under their finger.
+- **Starting a new cycle inside the window.** A press inside the window always resumes. For a new Inhale sooner than
+  five seconds after a lift, the countdown carries a small "New Inhale" button; it ends the window and opens Inhale.
+  Buttons mode has no window.
+- **The window ends early** when the app leaves the foreground, the run is paused or stopped, or another device's
+  event for the run arrives. Rest stands in each case.
+- **Every lift has a window**, also a second lift after a re-press. Each re-press is one more lap-and-remove pair.
+- **Auto-end.** The window is seconds and auto-end is minutes, so neither triggers the other. A stage resumed by a
+  re-press keeps its original start, so its auto-end clock was never reset by the lift. If the run was auto-ended and
+  carried on (§2.7), the pad is the full circle: there is no window to resume.
+- **This replaces the slipped-finger regrab** of the earlier draft (one second) and the "Undo Rest" chip: the window
+  is both, and five seconds long.
+
+**A wrong slide.** For 5 s after a slide opens a stage, the pad shows "Undo Hold" (the stage just opened). It sends a
+`remove` of that lap, so the stage before it carries on unbroken. This is the only chip left on the pad.
 
 **Input mode.** A two-way switch above the input block: **Pad** or **Buttons**, remembered per topic on the device,
 Pad by default where it is offered. Buttons is today's tap mode, unchanged, plus a long press on Lap that lists the
@@ -601,9 +665,9 @@ Too vague to build as a feature: there is no intensity input and no agreement on
 cut that closes the item as "prototyped":
 
 - Behind a Debug setting, "Rhythm track (prototype)".
-- While the pad is pressed, the finger's vertical position in the pad (0 to 1) is sampled ten times a second as
-  "intensity", and drawn as a scrolling line above the pad, over the last 30 s, coloured by stage. With the setting
-  on, up and down no longer swap the stage (§2.9); left and right do.
+- While the pad is pressed, the finger's distance from the ring's centre, as a share of the ring's radius (0 to 1),
+  is sampled ten times a second as "intensity", and drawn as a scrolling line above the pad, over the last 30 s,
+  coloured by stage. It reads only movement inside the ring, so it changes nothing about the swaps (§2.9).
 - Nothing is stored, synced or put on the wire. The samples die with the screen.
 - The owner tries it on TestFlight and says what it should mean. That answer starts a spec of its own.
 
@@ -794,8 +858,9 @@ new file), `QuickrData/Entries/**` for `excluded`; `frontend/src/lib/runs/fold.t
 - `test_api_timing.py::test_excluded_entry_counts_but_feeds_no_summary`, `::test_excluded_lap_left_out_of_type`,
   `::test_counted_ms`, `::test_runs_met_uses_each_runs_version`.
 - `test_api_stats.py::test_excluded_entry_left_out_of_numeric`; `test_api_entries.py::test_excluded_filter`.
-- `test_auto_end.py::test_tick_stops_due_run_once`, `::test_paused_run_is_not_due`,
-  `::test_auto_stop_excludes_trailing_lap`.
+- `test_auto_end.py::test_tick_stops_due_run_once`, `::test_any_lap_type_is_due`, `::test_paused_run_is_not_due`,
+  `::test_auto_stop_excludes_stuck_lap_while_stopped`, `::test_reopen_of_auto_stop_restores_lap_with_no_pause`,
+  `::test_reopened_run_gets_a_fresh_limit`, `::test_stuck_inhale_does_not_meet_target`.
 - `test_mcp.py::test_run_action_mark_exclude_typed_lap`, `::test_update_entry_excluded`.
 - iOS: `StatsChartVectorTests` (grains and quartiles); `StatsUITests.testRunsPerWeekChart`,
   `.testTrendPointsToggle`; `EntriesTests.testBadDataBadgeAndFilter`.
@@ -836,7 +901,9 @@ It creates `RunInputArea.swift` as an empty slot in its first commit and hands t
 - `RunUITests.testStateTimelineInputAndSumsFitAboveTheFold`, `.testSwipeRemovesLiveLapAndUndoRestoresIt`,
   `.testMarkButtonAddsMark`, `.testSelectedLapHighlightsInTableAndTimeline`, `.testRowActionRemoveTimeToNextLive`,
   `.testCycleNumberInStateLineAndTableHeaders`.
-- `RunUITests+Bowls`: `testSameBowlReopens`, `testNewBowlStarts`, `testAutoEndShowsNotice`.
+- `RunUITests+Bowls`: `testSameBowlReopens`, `testNewBowlStarts`, `testAutoEndShowsBannerWithCarryOn`,
+  `testCarryOnAfterAutoEndLosesNoTime` (the lap's start and the total are what they would be with no stop),
+  `testCarryOnIsOneTapFromHomeTile`, `testAutoEndedEntryShowsStuckLapAsBadData`.
 - `RunUITests+Sums.testTargetComesFromTimer`; `LapTargetMigrationTests.testLocalTargetMovesToTimerOnce`.
 - `HomeTests.testSearchIsAboveActiveNow`, `.testEmptyDueNowIsHidden`.
 - `ActiveCardUITests.testCardShowsColouredStateCycleAndCompactTimeline`; `LiveActivityVectorTests` with `lap_index`
@@ -851,11 +918,17 @@ It creates `RunInputArea.swift` as an empty slot in its first commit and hands t
 **Acceptance:**
 
 - `HoldPadModelTests`: `testPressOpensFirstType`, `testLiftFromInhaleSendsOnlyRest`,
-  `testSlideRightThenLeftSendsHoldThenExhale`, `testSlideBackDoesNothing`, `testVerticalCrossingOpensNextStage`,
+  `testTwoCrossingsSendHoldThenExhale`, `testAnyDirectionOpensNextStage`, `testCrossingAtLastMiddleStageDoesNothing`,
+  `testQuickDoubleCrossingRecordsShortLap`,
   `testSlowDriftNeeds64Points`, `testFlickSwapsAt28Points`, `testRingRecentresAfterASwap`,
-  `testRegrabWithinOneSecondRemovesRest`, `testRegrabAfterOneSecondStartsNewCycle`, `testCancelledTouchIsALift`,
-  `testStageMapForTwoThreeFourTypes`.
-- `RunUITests+Pad`: `testOnePressRecordsACycleWithNoFillerLaps`, `testUndoRestChip`, `testInputModeIsRemembered`,
+  `testLiftWritesRestAtTheLiftInstant`, `testRepressInsideGraceWindowRemovesRestAndResumesSameStage`,
+  `testRepressAfterFiveSecondsStartsNewCycle`, `testWindowEndsWhenAppLeavesForeground`,
+  `testNewInhaleButtonEndsTheWindow`, `testSecondLiftGetsItsOwnWindow`, `testCancelledTouchIsALift`,
+  `testStageMapForTwoToFiveTypes`.
+- `RunUITests+Pad`: `testOnePressRecordsACycleWithNoFillerLaps`, `testRepressInsideGraceWindowLeavesOneUnbrokenLapAndNoRest` (the
+  named test for O4: lift from Hold, press again after two seconds; the table shows one Hold whose time includes the
+  two seconds, no Rest row and no pause), `testGraceWindowExpiryKeepsRestFromTheLiftInstant`,
+  `testCountdownRingShowsDuringTheWindow`, `testUndoChipAfterAWrongSlide`, `testInputModeIsRemembered`,
   `testVoiceOverActionsSendTypedLaps`, `testPadShrinksToRingOnPress`.
 - The rhythm track: `RunUITests+Pad.testRhythmTrackOnlyWithDebugSetting`.
 
@@ -898,7 +971,6 @@ It creates `RunInputArea.swift` as an empty slot in its first commit and hands t
 | M4-2 labels                 | Rename needs an edit event                                                          | A label at creation only; remove and re-add to change it.                                                 |
 | M5-1 free tags              | Open-ended                                                                          | One flag, `excluded`.                                                                                     |
 | F18 split a closed lap live | Needs an insert event that shifts every later `seg` (lap-move.md §3.1 explains why) | Live: "Lap at…" on the open lap only. Closed laps: Edit times after the stop.                             |
-| F19 "any direction"         | It conflicts with skipping a stage by direction                                     | Left and right pick the stage; up and down step to the next. Q3.                                          |
 | The timeline's zoom         | Pinch plus follow plus handles is the riskiest gesture mix                          | If it isn't solid by the stream's last day, `regular` ships with follow only, and zoom stays in `editor`. |
 
 ## 5. Test and proof plan
@@ -909,27 +981,27 @@ and TypeScript all run it.
 **UI tests and screenshots.** Each item is proved by a named UI test and by screenshots attached to its sub-PR, taken
 by the test on iPhone 16 Pro Max in light and dark:
 
-| Item       | UI test                                                                                                                       | Screenshots                                                                                                 |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| M3-3       | `RunUITests.testStateTimelineInputAndSumsFitAboveTheFold`                                                                     | Run screen at lap 1 and at lap 30; the largest accessibility text size                                      |
-| M3-1       | `TimelineUITests`                                                                                                             | The bar in `compact`, `regular`, `editor`; a run with a pause, a gap, marks, an excluded lap; a 200-lap run |
-| M4-1       | `TimelineUITests.testDragLapBoundaryOnEntry`, `.testDragRunStart`, `.testDragRunEnd`                                          | Mid-drag with the loupe; a handle stopped at its window; a hollow handle                                    |
-| M4-2       | `RunUITests.testMarkButtonAddsMark`                                                                                           | A mark on the bar and in the table; the "Mark at…" sheet                                                    |
-| M1-3, F20  | `ActiveCardUITests.testCardShowsColouredStateCycleAndCompactTimeline`, `RunUITests.testCycleNumberInStateLineAndTableHeaders` | Run screen, card, Lock Screen and Dynamic Island in each of the four Smoke states, and paused               |
-| M1-5       | `HomeTests.testSearchIsAboveActiveNow`                                                                                        | Home with two active runs                                                                                   |
-| M1-6, F18  | `RunUITests.testSwipeRemovesLiveLapAndUndoRestoresIt`, `.testRowActionRemoveTimeToNextLive`                                   | A half-swiped row; the Undo toast; the row actions with their time previews                                 |
-| M5-1       | `EntriesTests.testBadDataBadgeAndFilter`                                                                                      | A flagged entry, a flagged lap, the filter                                                                  |
-| M5-2       | `StatsUITests.testRunsPerWeekChart`, `.testTrendPointsToggle`                                                                 | Each grain; the trend with and without points                                                               |
-| M6-1, M6-2 | `RunUITests+Bowls`, `RunUITests+Sums.testTargetComesFromTimer`                                                                | The same/new choice; the auto-end notice; a target reached; the builder fields                              |
-| M7-3, F19  | `RunUITests+Pad`                                                                                                              | The pad at rest, shrunk to the ring, in each stage, the Undo chip, Buttons mode                             |
-| M7-2       | `RunUITests+Pad.testRhythmTrackOnlyWithDebugSetting`                                                                          | The track                                                                                                   |
-| M2         | `PerfRunTapUITests`                                                                                                           | The Debug latency screen                                                                                    |
+| Item       | UI test                                                                                                                       | Screenshots                                                                                                         |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| M3-3       | `RunUITests.testStateTimelineInputAndSumsFitAboveTheFold`                                                                     | Run screen at lap 1 and at lap 30; the largest accessibility text size                                              |
+| M3-1       | `TimelineUITests`                                                                                                             | The bar in `compact`, `regular`, `editor`; a run with a pause, a gap, marks, an excluded lap; a 200-lap run         |
+| M4-1       | `TimelineUITests.testDragLapBoundaryOnEntry`, `.testDragRunStart`, `.testDragRunEnd`                                          | Mid-drag with the loupe; a handle stopped at its window; a hollow handle                                            |
+| M4-2       | `RunUITests.testMarkButtonAddsMark`                                                                                           | A mark on the bar and in the table; the "Mark at…" sheet                                                            |
+| M1-3, F20  | `ActiveCardUITests.testCardShowsColouredStateCycleAndCompactTimeline`, `RunUITests.testCycleNumberInStateLineAndTableHeaders` | Run screen, card, Lock Screen and Dynamic Island in each of the four Smoke states, and paused                       |
+| M1-5       | `HomeTests.testSearchIsAboveActiveNow`                                                                                        | Home with two active runs                                                                                           |
+| M1-6, F18  | `RunUITests.testSwipeRemovesLiveLapAndUndoRestoresIt`, `.testRowActionRemoveTimeToNextLive`                                   | A half-swiped row; the Undo toast; the row actions with their time previews                                         |
+| M5-1       | `EntriesTests.testBadDataBadgeAndFilter`                                                                                      | A flagged entry, a flagged lap, the filter                                                                          |
+| M5-2       | `StatsUITests.testRunsPerWeekChart`, `.testTrendPointsToggle`                                                                 | Each grain; the trend with and without points                                                                       |
+| M6-1, M6-2 | `RunUITests+Bowls`, `RunUITests+Sums.testTargetComesFromTimer`                                                                | The same/new choice; the auto-end notice; a target reached; the builder fields                                      |
+| M7-3, F19  | `RunUITests+Pad`                                                                                                              | The pad at rest, shrunk to the ring, in each stage, the grace countdown at 1 s and 4 s, the Undo chip, Buttons mode |
+| M7-2       | `RunUITests+Pad.testRhythmTrackOnlyWithDebugSetting`                                                                          | The track                                                                                                           |
+| M2         | `PerfRunTapUITests`                                                                                                           | The Debug latency screen                                                                                            |
 
 **Gates.** Each sub-PR: `make check`, the `ios gate`, the `compat gate`. The integration PR to `main`: the same,
 plus one independent review with no open P0 or P1.
 
 **Device checks the owner makes** (not automatable): the pad's feel and haptics over five real cycles; twenty Lock
-Screen taps for M2-1; one bowl left to auto-end; one offline bowl synced later.
+Screen taps for M2-1; one bowl left to auto-end and carried on, checking no time is lost; one offline bowl synced later.
 
 ## 6. Release and deploy order
 
@@ -945,8 +1017,8 @@ A level bump, so the app goes first (the `client-versions` skill).
 6. The server, in the IaaC repo: a pre-deploy dump, then the **frontend image first**, then the backend (it runs the
    migration and raises the minimum). An open PWA tab reloads onto the new bundle.
 7. The app's queue drains. Check: a typed lap, a mark and a flagged lap from before step 6 are on the server.
-8. The owner sets up Smoke once: the noun "Bowl", the auto-end time, and confirms the Inhale target that the
-   migration moved onto the timer.
+8. Smoke is set up once, through the API: the noun "Bowl" and `auto_end_ms` 300000 (the owner's five minutes, on).
+   The owner confirms the Inhale target that the migration moved onto the timer.
 
 Rollback: before step 6, nothing on the server has changed. After step 6 there is **no rollback of the backend image
 once any level-4 data is stored**: a level-4 event, an entry with `excluded`, an edited timing with the new fields, or
@@ -958,43 +1030,46 @@ forward, or restore the pre-deploy dump and accept losing what came after it.
 
 The owner can overrule any of these.
 
-| #   | Decision                                                                                                                                                            | Reason                                                                                                                       |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| D1  | A bowl is one run. Auto-end stops the run; "same bowl" is reopen; "new bowl" is start.                                                                              | It meets every ask of F13 with one timer field and no new grouping level, and it is what the per-run target already assumes. |
-| D2  | A cycle is derived (it starts at each lap of the first type), never stored.                                                                                         | No event can disagree with it, and old runs get cycles for free.                                                             |
-| D3  | An unnamed lap takes the type after the previous lap's type; labels count laps of the same type.                                                                    | Identical to today for untyped runs, and stable when laps are named or removed.                                              |
-| D4  | Per-lap bad data is a run event (`exclude`); per-entry is an entry field.                                                                                           | A late merge re-projects the timing from events, so a field on the timing would be lost.                                     |
-| D5  | An excluded entry or lap is still counted, and its time stays in the run's total; it leaves every average, sum and target.                                          | "Out of metrics, still counted as sessions."                                                                                 |
-| D6  | An excluded entry is left out of question stats too, not only timing.                                                                                               | One meaning of "bad data" everywhere.                                                                                        |
-| D7  | An automatic end flags the trailing lap as bad data.                                                                                                                | Ten minutes of forgotten Rest shouldn't raise Rest's average.                                                                |
-| D8  | Auto-end applies only while the last lap type is open (any lap with fewer than two types), never while paused.                                                      | It is the "forgot to stop" case; a long Hold is data.                                                                        |
-| D9  | The auto stop has a derived id, sent by server and clients alike.                                                                                                   | It works offline and can't double-stop.                                                                                      |
-| D10 | Start and end become move targets in the fold.                                                                                                                      | The owner asked for start and end handles; Edit times is online-only and marks the run edited.                               |
-| D11 | Marks have an optional label, no rename, and an open `kind`.                                                                                                        | Smallest useful marker; room for bowl boundaries later.                                                                      |
-| D12 | Lap colours come from the type's position and a shared palette; no colour on the wire.                                                                              | Nothing to configure, same on both clients.                                                                                  |
-| D13 | The target is `LapType.target_ms`, per run; the on-device targets migrate automatically.                                                                            | The owner has one target and one device; a prompt adds nothing.                                                              |
-| D14 | While the server is behind, level-4 items wait in the queue.                                                                                                        | The app ships before the server; waiting loses nothing, and a fallback path would be code used for an hour.                  |
-| D15 | Pad stages map by position; stages only move forward; a slipped lift is fixed by regrab (1 s) or an Undo chip (5 s), both a `remove`.                               | No new wire, and the lift stays instant.                                                                                     |
-| D16 | "Same bowl or new bowl" is two buttons, never a dialog; the pad's first press is always a new bowl.                                                                 | A dialog would sit between the finger and the first Inhale.                                                                  |
-| D17 | Chart buckets are ISO weeks in the device's time zone; spread is the quartile band.                                                                                 | One rule both clients can pin with vectors.                                                                                  |
-| D18 | M2-2 to M2-4 are built only if M2-1 shows the budget broken.                                                                                                        | The epic says measure first.                                                                                                 |
-| D19 | The rhythm view is a debug-only prototype with nothing stored.                                                                                                      | §4.10.                                                                                                                       |
-| D20 | The PWA gets the fold port and types in this PR, and no screens.                                                                                                    | The web minimum rises with the level.                                                                                        |
-| D21 | The cycle number replaces the lap's ordinal in the state line, and the lap table is grouped by cycle.                                                               | F20: visible, and part of the layout. For Smoke the two numbers are the same thing.                                          |
-| D22 | The pad is a circle that shrinks to a ring; the swap distance runs from 64 pt (slow) to 28 pt (a flick). Left and right pick a stage, up and down step to the next. | F19, kept compatible with skipping a stage.                                                                                  |
-| D23 | "Give the time to the next lap" is a remove followed by a move, not a new event.                                                                                    | F18 with no wire; a half-applied pair is still a valid run.                                                                  |
+| #   | Decision                                                                                                                                                                                                              | Reason                                                                                                                       |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| D1  | A bowl is one run. Auto-end stops the run; "same bowl" is reopen; "new bowl" is start. **Confirmed by the owner (O1).**                                                                                               | It meets every ask of F13 with one timer field and no new grouping level, and it is what the per-run target already assumes. |
+| D2  | A cycle is derived (it starts at each lap of the first type), never stored.                                                                                                                                           | No event can disagree with it, and old runs get cycles for free.                                                             |
+| D3  | An unnamed lap takes the type after the previous lap's type; labels count laps of the same type.                                                                                                                      | Identical to today for untyped runs, and stable when laps are named or removed.                                              |
+| D4  | Per-lap bad data is a run event (`exclude`); per-entry is an entry field.                                                                                                                                             | A late merge re-projects the timing from events, so a field on the timing would be lost.                                     |
+| D5  | An excluded entry or lap is still counted, and its time stays in the run's total; it leaves every average, sum and target.                                                                                            | "Out of metrics, still counted as sessions."                                                                                 |
+| D6  | An excluded entry is left out of question stats too, not only timing.                                                                                                                                                 | One meaning of "bad data" everywhere.                                                                                        |
+| D7  | While an automatic end stands, the stuck lap is bad data (derived, not an event). Resuming clears it.                                                                                                                 | Five forgotten minutes shouldn't move an average or meet a target; a resumed lap is real again (O2).                         |
+| D8  | Auto-end applies to any open stage, never while paused; a resumed run gets a fresh limit. **The owner's rule (O2).**                                                                                                  | "Stuck on any stage"; Pause is deliberate.                                                                                   |
+| D9  | The auto stop has a derived id, sent by server and clients alike.                                                                                                                                                     | It works offline and can't double-stop.                                                                                      |
+| D10 | Start and end become move targets in the fold.                                                                                                                                                                        | The owner asked for start and end handles; Edit times is online-only and marks the run edited.                               |
+| D11 | Marks have an optional label, no rename, and an open `kind`.                                                                                                                                                          | Smallest useful marker; room for bowl boundaries later.                                                                      |
+| D12 | Lap colours come from the type's position and a shared palette; no colour on the wire.                                                                                                                                | Nothing to configure, same on both clients.                                                                                  |
+| D13 | The target is `LapType.target_ms`, per run; the on-device targets migrate automatically.                                                                                                                              | The owner has one target and one device; a prompt adds nothing.                                                              |
+| D14 | While the server is behind, level-4 items wait in the queue.                                                                                                                                                          | The app ships before the server; waiting loses nothing, and a fallback path would be code used for an hour.                  |
+| D15 | Pad stages map by position and only move forward; the lift names the last type. The lift's Rest is written at once and removed by a re-press inside 5 s (O4); a wrong slide has a 5 s Undo chip. Both are a `remove`. | No new wire; correct when the app dies inside the window; other surfaces are never five seconds late.                        |
+| D16 | "Same bowl or new bowl" is two buttons, never a dialog; the pad's first press is always a new bowl.                                                                                                                   | A dialog would sit between the finger and the first Inhale.                                                                  |
+| D17 | Chart buckets are ISO weeks in the device's time zone; spread is the quartile band.                                                                                                                                   | One rule both clients can pin with vectors.                                                                                  |
+| D18 | M2-2 to M2-4 are built only if M2-1 shows the budget broken.                                                                                                                                                          | The epic says measure first.                                                                                                 |
+| D19 | The rhythm view is a debug-only prototype with nothing stored.                                                                                                                                                        | §4.10.                                                                                                                       |
+| D20 | The PWA gets the fold port and types in this PR, and no screens.                                                                                                                                                      | The web minimum rises with the level.                                                                                        |
+| D21 | The cycle number replaces the lap's ordinal in the state line, and the lap table is grouped by cycle.                                                                                                                 | F20: visible, and part of the layout. For Smoke the two numbers are the same thing.                                          |
+| D22 | The pad is a circle that shrinks to a ring; the swap distance runs from 64 pt (slow) to 28 pt (a flick). Any direction opens the next stage. **The owner's rule (O3).**                                               | F19.                                                                                                                         |
+| D23 | "Give the time to the next lap" is a remove followed by a move, not a new event.                                                                                                                                      | F18 with no wire; a half-applied pair is still a valid run.                                                                  |
+| D24 | Resuming an automatic end undoes it completely: the lap runs on from its original start and the away time is that lap's active time, not a pause.                                                                     | The coordinator's reading of "without losing any time" (O2). The other reading, away time as a pause, is a one-line change.  |
+| D25 | Auto-end has no server default. It is off unless a timer sets it; Smoke is set to 5:00 at release.                                                                                                                    | A default would start stopping other topics' runs unasked.                                                                   |
+| D26 | During the lift's grace window every surface but the pad shows Rest; a press inside the window always resumes, and a "New Inhale" button starts a new cycle early.                                                    | Surfaces show what is recorded; the owner asked for re-press to mean resume.                                                 |
 
-## 8. Open questions for the owner
+## 8. Owner decisions (2026-12-30)
 
-1. **Q1, bowls.** Is one saved session always one bowl? D1 says yes. If you smoke several bowls in one sitting and
-   want them kept as **one** entry with bowls inside it, say so: that adds a bowl boundary inside the run (the marker
-   event is shaped to carry it) and per-bowl sums, about one more stream.
-2. **Q2, auto-end time.** What stretch of Rest means "I forgot to stop"? The spec leaves it off until you set it on
-   Smoke; 10 minutes is the suggested value.
-3. **Q3, the pad's directions.** You asked for a stage swap "in any direction". D22 keeps right for Hold and left for
-   Exhale (so either can be skipped) and makes up and down mean "the next stage". If direction shouldn't matter at
-   all, every swap becomes "the next stage", and skipping Hold means passing through it quickly: it would record a
-   short Hold.
+The three questions this spec asked, as the owner answered them, and one requirement added the same day. No question
+is open.
+
+| #   | Question or note                             | The owner's answer                                                                                                                                    | What it changed                                                                                                                                                                   |
+| --- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O1  | Is one saved session always one bowl?        | Yes: one session is one bowl.                                                                                                                         | Nothing; D1 stands. No bowl boundary inside a run.                                                                                                                                |
+| O2  | How long a stretch means "I forgot to stop"? | "Stuck on ANY stage for more than 5 minutes is an 'I forgot' and should trigger a stop, as long as I can resume it easily (without losing any time)." | §1.6: every stage, not only Rest; 5:00, on for Smoke; a resume that undoes the stop whole (D24, the coordinator's reading). §2.7: the Carry on banner. D7, D8, D25.               |
+| O3  | Should the pad's slide direction matter?     | "Any direction = next stage."                                                                                                                         | §2.9: no left and right; the lift names Rest; a quick double slide may record a short lap, which the owner accepts. D22.                                                          |
+| O4  | A debounce on the lift                       | "If it's lifted for less than 5 seconds (visual animation?) I should be able to re-press to resume the same sub-lap I'd lifted from with no pause."   | §2.9: the 5-second grace window with a countdown ring; Rest is written at the lift and removed by a re-press. It replaces the one-second regrab and the Undo Rest chip. D15, D26. |
 
 ## 9. Review resolution (Codex, one round, 2026-12-30)
 
