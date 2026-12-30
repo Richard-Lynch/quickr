@@ -42,8 +42,19 @@ export const RUN_EVENT_TYPES: readonly RunEventType[] = [
   'exclude',
 ];
 
-/** What a `move` may name (lap-move.md §3.3): a boundary's opener or a user pause edge. */
-export const MOVE_TARGET_TYPES: readonly RunEventType[] = ['next', 'lap', 'pause', 'resume'];
+/**
+ * What a `move` may name (lap-move.md §3.3): a boundary's opener or a user pause edge; and
+ * (fold v6, run-epic.md §1.5, §1.3) a mark, the run's own start and its terminal stop.
+ */
+export const MOVE_TARGET_TYPES: readonly RunEventType[] = [
+  'next',
+  'lap',
+  'pause',
+  'resume',
+  'mark',
+  'start',
+  'stop',
+];
 
 export type VoidReason =
   | 'merged'
@@ -268,9 +279,15 @@ export interface RunState {
   readonly marks: readonly Mark[];
   /**
    * The latest instant something happened in an open run (run-epic.md §1.6): the open
-   * segment's start or the last closed pause's end; null once the run is closed.
+   * segment's start, the last closed pause's end or the last applied reopen's `at`; null once
+   * the run is closed.
    */
   last_activity_at: number | null;
+  /**
+   * Not on the wire: the terminal is an automatic stop (run-epic.md §1.6). The fold sets it
+   * (absent: false) and `projectTiming` carries it to `Timing.auto_ended`, which is served.
+   */
+  auto_ended?: boolean;
   /**
    * Not on the wire (as iOS's `RunState.reopenId`): the applied reopen that cleared the
    * current terminal of an open run, so a discard now reverts it (timers2.md §3.4, §4.1;

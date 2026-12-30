@@ -832,7 +832,7 @@ describe('EntryEditPage entry actions: rows', () => {
 });
 
 describe('EntryEditPage Edit times with lap types', () => {
-  it('reads each lap’s label after the save, relabelled in order through the lap types', async () => {
+  it('reads each lap’s label after the save: a kept lap keeps its type', async () => {
     const a = renderActions(lapFixture(), (s) => seedStopped(s, LAPS_AND_PAUSE, 90));
     const section = await a.section();
     await a.user.click(await within(section).findByRole('button', { name: 'Edit all times…' }));
@@ -842,9 +842,10 @@ describe('EntryEditPage Edit times with lap types', () => {
         .getAllByText(/^(Run|Rest) \d: /)
         .map((h) => h.textContent.split(':')[0]);
     expect(hints()).toEqual(['Run 1', 'Rest 1', 'Run 2']);
-    // Dropping the second lap's boundary: the third lap becomes Rest 1 (timers2.md §3.2).
+    // Dropping the second lap: the third keeps its type (the save sends it, run-epic.md §1.2)
+    // and is the second lap of that type. Before fold v6 it was re-derived as Rest 1.
     await a.user.click(within(form).getByRole('button', { name: 'Remove segment 2' }));
-    expect(hints()).toEqual(['Run 1', 'Rest 1']);
+    expect(hints()).toEqual(['Run 1', 'Run 2']);
   });
 });
 

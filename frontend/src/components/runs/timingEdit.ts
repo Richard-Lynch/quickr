@@ -7,6 +7,10 @@
  * Times are edited as local wall time to the second (`datetime-local` with seconds). Each
  * field remembers its original text and millisecond: while its text is unchanged it sends that
  * exact millisecond; once edited, it sends the second it shows.
+ *
+ * A segment the edit keeps carries its lap type and its bad-data flag from the loaded timing
+ * into the save (run-epic.md §1.2, §1.4): without them the server would re-derive every lap's
+ * type by rotation and clear every flag. A segment the edit adds has neither.
  */
 import type { StepInput as TimerStep, Timing, TimingEdit } from '../../client';
 import { MAX_RUN_MS } from '../../lib/runs/fold';
@@ -18,6 +22,10 @@ export interface DraftSegment {
   /** The step's key; null for a lap. */
   step: string | null;
   ended_at: string;
+  /** The lap's type as loaded (null: a step, an untyped lap, or a segment added here). */
+  lap_type: string | null;
+  /** The segment's bad-data flag as loaded (false for a segment added here). */
+  excluded: boolean;
 }
 
 export interface DraftPause {
@@ -103,7 +111,14 @@ export function draftFromTiming(timing: Timing): TimingDraft {
   const started_at = field('started_at', timing.started_at);
   const segments = timing.segments.map((s) => {
     const uid = nextUid('g');
-    return { uid, kind: s.kind, step: s.step, ended_at: field(`${uid}.ended_at`, s.ended_at) };
+    return {
+      uid,
+      kind: s.kind,
+      step: s.step,
+      ended_at: field(`${uid}.ended_at`, s.ended_at),
+      lap_type: s.kind === 'lap' ? (s.lap_type ?? null) : null,
+      excluded: s.excluded,
+    };
   });
   const pauses = timing.pauses.map((p) => {
     const uid = nextUid('p');
@@ -136,7 +151,14 @@ export function withNewSegment(draft: TimingDraft, steps: readonly TimerStep[]):
     ...draft,
     segments: [
       ...draft.segments,
-      { uid, kind: free ? 'step' : 'lap', step: free?.key ?? null, ended_at: text },
+      {
+        uid,
+        kind: free ? 'step' : 'lap',
+        step: free?.key ?? null,
+        ended_at: text,
+        lap_type: null,
+        excluded: false,
+      },
     ],
     skipped: free ? draft.skipped.filter((k) => k !== free.key) : draft.skipped,
     originals: original ? { ...draft.originals, [`${uid}.ended_at`]: original } : draft.originals,
@@ -175,7 +197,11 @@ export function localTimeNote(text: string): string | null {
   return null;
 }
 
-/** Pick what a segment times: a step's key, or `null` for a lap. Drops it from `skipped`. */
+/**
+ * Pick what a segment times: a step's key, or `null` for a lap. Drops it from `skipped`. A lap
+ * that stays a lap keeps its type; a segment that changes kind has none (a step never has one,
+ * and a step turned into a lap takes the type after the previous lap's).
+ */
 export function withSegmentStep(
   draft: TimingDraft,
   index: number,
@@ -184,7 +210,14 @@ export function withSegmentStep(
   return {
     ...draft,
     segments: draft.segments.map((s, i) =>
-      i === index ? { ...s, kind: step === null ? 'lap' : 'step', step } : s,
+      i === index
+        ? {
+            ...s,
+            kind: step === null ? 'lap' : 'step',
+            step,
+            lap_type: step === null && s.kind === 'lap' ? s.lap_type : null,
+          }
+        : s,
     ),
     skipped: step === null ? draft.skipped : draft.skipped.filter((k) => k !== step),
   };
@@ -204,11 +237,18 @@ export interface Checked {
  * Check a draft against the run's `steps` (its version's) and build the `TimingEdit`. The
  * rules are the server's (backend `edited_timing`, and the captured_at bounds at `now`), in
  * the client's own words: the first problem in each field is reported.
+ *
+ * The level-4 fields (run-epic.md §1.2, §1.4) are sent only where they say something: a lap's
+ * `lap_type` when it has one, `excluded` when it is true. An absent `lap_type` means "the type
+ * after the previous lap's" and an absent `excluded` false, so a timing with neither saves
+ * byte for byte as before. With `level4` false (the server is still at level 3, whose strict
+ * models refuse the new keys, §1.9) neither is sent.
  */
 export function checkTimingDraft(
   draft: TimingDraft,
   steps: readonly TimerStep[],
   now: number = Date.now(),
+  level4 = true,
 ): Checked {
   const errors: FieldErrors = {};
   const fail = (path: FieldPath, message: string) => {
@@ -308,6 +348,10 @@ export function checkTimingDraft(
           kind: seg.kind,
           step: seg.kind === 'step' ? seg.step : null,
           ended_at: formatInstant(ends[i] ?? 0),
+          ...(level4 && seg.kind === 'lap' && seg.lap_type !== null
+            ? { lap_type: seg.lap_type }
+            : {}),
+          ...(level4 && seg.excluded ? { excluded: true } : {}),
         })),
         skipped: [...draft.skipped].sort((a, b) => order.indexOf(a) - order.indexOf(b)),
         pauses: pauses.map((p) => ({ start: formatInstant(p.start), end: formatInstant(p.end) })),

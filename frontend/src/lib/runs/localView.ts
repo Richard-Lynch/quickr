@@ -15,7 +15,9 @@ import type { OutboxItem } from '../outbox/types';
 import {
   eventFromWire,
   fold,
-  lapTyping,
+  LapWalk,
+  lapsRotate,
+  lapWalkOver,
   MAX_RUN_MS,
   openOpener,
   openReopen,
@@ -284,9 +286,8 @@ function reopenState(
     ],
     effects: { ...state.effects, [reopen.id]: { effect: 'applied', reason: null } },
     terminal_id: null,
-    next_lap_type: laps?.length
-      ? lapTyping(lapCount + (last.kind === 'lap' ? 1 : 0) + 1, laps)[0]
-      : null,
+    // The type after the open lap's (run-epic.md §1.2): laps may name their type.
+    next_lap_type: laps?.length ? lapWalkOver(state.segments, laps).nextKey() : null,
     lap_count: lapCount,
     reopen_id: reopen.id,
   };
@@ -390,8 +391,9 @@ function overlay(
     if (e.type === 'lap') {
       if (e.seg !== open.index) return 'stale';
       close(open, e.at);
-      const laps = segments.filter((x) => x.kind === 'lap').length;
-      const [lapType, label] = lapTyping(laps + 1, lapTypes ?? []);
+      // An unnamed lap takes the type after the previous lap's (run-epic.md §1.2).
+      const walk = lapWalkOver(segments, lapTypes ?? []);
+      const [lapType, label] = walk.take();
       open = {
         index: open.index + 1,
         kind: 'lap',
@@ -404,7 +406,7 @@ function overlay(
         opened_by: 'lap',
       };
       opener = [e.id, 'lap'];
-      nextLapType = lapTypes?.length ? lapTyping(laps + 2, lapTypes)[0] : null;
+      nextLapType = lapTypes?.length ? walk.nextKey() : null;
       return null;
     }
     if (e.type === 'pause') {
@@ -1004,11 +1006,14 @@ function removeFromTiming(
   // Relabel the laps in order (§3.2). Without the lap types, typed laps keep their labels.
   const typed = joined.some((x) => x.kind === 'lap' && x.lap_type !== null);
   if (laps === null && typed) return { ...timing, segments: joined };
-  let n = 0;
+  // Laps that only rotated re-derive their types in order. A run where a lap named its type
+  // (run-epic.md §1.2: the types aren't plain rotation) keeps each lap's type, since the timing
+  // doesn't say which were named; only the per-type ordinals are recounted.
+  const named = !lapsRotate(timing.segments, laps ?? []);
+  const walk = new LapWalk(laps ?? []);
   const segments = joined.map((x) => {
     if (x.kind !== 'lap') return x;
-    n += 1;
-    const [lapType, label] = lapTyping(n, laps ?? []);
+    const [lapType, label] = walk.take(named ? x.lap_type : null);
     return { ...x, lap_type: lapType, label };
   });
   return { ...timing, segments };
