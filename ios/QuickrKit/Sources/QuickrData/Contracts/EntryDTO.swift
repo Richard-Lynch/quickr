@@ -160,17 +160,20 @@ public struct EntryUpdateDTO: Codable, Sendable, Hashable {
     public var meta: [String: String]?
     /// A stopped run's times, replaced as a whole (timers.md §3.8); never with `capturedAt`.
     public var timing: TimingEditDTO?
+    /// The entry's bad-data flag (run-epic.md §1.4); sent only when set.
+    public var excluded: Bool?
     public var expectedRevision: Int?
 
     enum CodingKeys: String, CodingKey {
-        case answers, source, notes, meta, timing
+        case answers, source, notes, meta, timing, excluded
         case capturedAt = "captured_at"
         case expectedRevision = "expected_revision"
     }
 
     public init(
         answers: [String: AnswerValue?]? = nil, source: String? = nil, capturedAt: Date? = nil, notes: String? = nil,
-        meta: [String: String]? = nil, timing: TimingEditDTO? = nil, expectedRevision: Int? = nil
+        meta: [String: String]? = nil, timing: TimingEditDTO? = nil, excluded: Bool? = nil,
+        expectedRevision: Int? = nil
     ) {
         self.answers = answers?.mapValues { $0.map(WireAnswer.init) }
         self.source = source
@@ -178,6 +181,7 @@ public struct EntryUpdateDTO: Codable, Sendable, Hashable {
         self.notes = notes
         self.meta = meta
         self.timing = timing
+        self.excluded = excluded
         self.expectedRevision = expectedRevision
     }
 

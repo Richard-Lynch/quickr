@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -246,8 +246,10 @@ async def update_entry(db: AsyncSession, entry_id: UUID, body: EntryUpdate) -> E
             )
         version = await db.get_one(TopicVersion, s.topic_version_id)
         # timers2.md §3.3: an edit nulls the segment and pause ids and keeps terminal_id.
+        # run-epic.md §1.3: and the marks inside the new range, with their ids.
         kept = s.timing.get("terminal_id")
-        timing = edited_timing(body.timing, version_timer(version), terminal_id=kept)
+        marks = run_fold.timing_from_json(s.timing).marks
+        timing = edited_timing(body.timing, version_timer(version), terminal_id=kept, marks=marks)
     elif body.captured_at is not None and s.timing is not None:
         raise InvalidRequest(
             "a timed entry's captured_at is the end of its run: edit the run's times instead",
@@ -308,7 +310,11 @@ def version_timer(version: TopicVersion) -> run_fold.Timer:
 
 
 def edited_timing(
-    edit: TimingEdit, timer: run_fold.Timer, *, terminal_id: str | None = None
+    edit: TimingEdit,
+    timer: run_fold.Timer,
+    *,
+    terminal_id: str | None = None,
+    marks: Sequence[run_fold.Mark] = (),
 ) -> run_fold.Timing:
     """The entry's ``Timing`` rebuilt from an edit (timers.md §3.8), or 422 at the first field
     that breaks a rule: step keys of the run's version, each at most once (T4); segments of
@@ -373,7 +379,16 @@ def edited_timing(
         floor = pause.end
     skipped = sorted(edit.skipped, key=list(by_key).index)  # in step order (§2.3)
     timing = run_fold.make_timing(
-        started_at, parts, skipped, pauses, timer=timer, edited=True, terminal_id=terminal_id
+        started_at,
+        parts,
+        skipped,
+        pauses,
+        timer=timer,
+        edited=True,
+        terminal_id=terminal_id,
+        lap_types=[seg.lap_type for seg in edit.segments],  # run-epic.md §1.2
+        excluded=[seg.excluded for seg in edit.segments],  # §1.4
+        marks=marks,
     )
     try:
         run_fold.check_timing(timing, captured_at=timing.ended_at)  # T1 to T5

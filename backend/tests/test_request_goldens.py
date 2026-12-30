@@ -132,6 +132,7 @@ EXPECTED: dict[str, int] = {
     "updateEntry": 200,
     "updateEntry.captured_at": 200,
     "updateEntry.timing": 200,  # Edit times on the finished run's entry
+    "updateEntry.excluded": 200,  # the entry's bad-data flag (run-epic.md §1.4)
     "deleteEntry": 204,
     "createPushSubscription": 201,
     "deletePushSubscription": 204,
@@ -151,6 +152,13 @@ EXPECTED: dict[str, int] = {
     "recordRunEvent.reopen": 200,  # the finished run, its stop (timers2.md §4)
     "recordRunEvent.remove": 200,  # the finished run's pause, a late merge (timers2.md §4)
     "recordRunEvent.move": 200,  # the finished run's lap, 10 s earlier: a late merge (lap-move.md §3.4)
+    # Fold v6 (run-epic.md §1.2 to §1.6); the replay checks each one is applied, not void.
+    "recordRunEvent.lap_typed": 200,  # a run of the timer_v2 version (lap types run, rest)
+    "recordRunEvent.mark": 200,  # an open run
+    "recordRunEvent.exclude": 200,  # the finished run's lap
+    "recordRunEvent.move_start": 200,  # the finished run's start, 30 s earlier
+    "recordRunEvent.move_stop": 200,  # its stop, 30 s later
+    "recordRunEvent.reopen_active": 200,  # Carry on from the finished run's stop
     "registerLiveActivity.start": 201,
     "registerLiveActivity.update": 201,  # for the open run
     "deleteLiveActivity": 204,
@@ -331,6 +339,14 @@ async def feedback(client: httpx.AsyncClient) -> None:
         await db.commit()
 
 
+async def typed_run(client: httpx.AsyncClient) -> None:
+    """The start golden's run on the timer_v2 golden's version (v2 again, published in place of
+    ``timed``'s): its lap types are run and rest."""
+    await topic(client)
+    await ok(client, "publishTopicVersion.timer_v2", 201)
+    await ok(client, "recordRunEvent.start", 201)
+
+
 # By golden name, else by operation.
 SETUP: dict[str, Setup] = {
     **{name: run_until(name) for name, _ in RUN_TAPS},
@@ -338,6 +354,12 @@ SETUP: dict[str, Setup] = {
     "recordRunEvent.reopen": finished,
     "recordRunEvent.remove": finished,
     "recordRunEvent.move": finished,
+    "recordRunEvent.lap_typed": typed_run,
+    "recordRunEvent.mark": run_until("recordRunEvent.next"),
+    "recordRunEvent.exclude": finished,
+    "recordRunEvent.move_start": finished,
+    "recordRunEvent.move_stop": finished,
+    "recordRunEvent.reopen_active": finished,
     "createTopic": nothing,
     "updateTopic": topic,
     "archiveTopic": topic,

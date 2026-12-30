@@ -1,0 +1,19 @@
+{
+  "operation_id": "updateEntry",
+  "request": {
+    "body": {
+      "excluded": true
+    },
+    "headers": {
+      "accept": "application/json",
+      "cache-control": "no-store",
+      "content-type": "application/json",
+      "x-quickr-channel": "ios",
+      "x-quickr-client": "ios; level=<level>; build=<build>",
+      "x-quickr-expect-epoch": "22222222-2222-4222-8222-222222222222",
+      "x-quickr-expect-server-id": "11111111-1111-4111-8111-111111111111"
+    },
+    "method": "PATCH",
+    "path": "/api/v1/entries/44444444-4444-4444-8444-000000000001"
+  }
+}

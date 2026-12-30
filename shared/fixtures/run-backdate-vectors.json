@@ -63,6 +63,38 @@
       "steps": [],
       "variables": []
     },
+    "smoke": {
+      "auto_end_ms": null,
+      "laps": [
+        {
+          "alerts": [],
+          "key": "inhale",
+          "label": "Inhale",
+          "target_ms": null
+        },
+        {
+          "alerts": [],
+          "key": "hold",
+          "label": "Hold",
+          "target_ms": null
+        },
+        {
+          "alerts": [],
+          "key": "exhale",
+          "label": "Exhale",
+          "target_ms": null
+        },
+        {
+          "alerts": [],
+          "key": "rest",
+          "label": "Rest",
+          "target_ms": null
+        }
+      ],
+      "run_noun": null,
+      "steps": [],
+      "variables": []
+    },
     "three": {
       "auto_end_ms": null,
       "laps": [],

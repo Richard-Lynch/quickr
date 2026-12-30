@@ -116,6 +116,7 @@ class Recorded:
     created: bool  # the call created the run (or merged its start): 201
     replayed: bool = False  # the same event again: nothing changed
     reopened: bool = False  # an applied reopen: the run is open again (timers2.md §4.6)
+    quiet: bool = False  # a mark: no Live Activity update (run-epic.md §1.3)
 
 
 # --- reads ------------------------------------------------------------------------------
@@ -237,6 +238,14 @@ async def record_event(db: AsyncSession, run_id: UUID, body: RunEventIn, channel
         raise NotFound(f"run '{run_id}' not found")
     if await db.get(RunEvent, body.id) is not None:
         return Recorded(await _replay(db, run, body, at), created=False, replayed=True)
+    return await _record(db, run, body, at, channel)
+
+
+async def _record(
+    db: AsyncSession, run: Run, body: RunEventIn, at: datetime, channel: Channel, *, auto: bool = False
+) -> Recorded:
+    """Store one new event of ``run`` and apply it. ``auto`` marks a stop the server made
+    (run-epic.md §1.6)."""
     await _check_capacity(db, run)
     if body.lap_type is not None:
         await _check_lap_type(db, run, body.lap_type)
@@ -247,8 +256,10 @@ async def record_event(db: AsyncSession, run_id: UUID, body: RunEventIn, channel
             target = await _terminal_id(db, run)
     effect = _decide(run, body)
     if body.type == "stop" and effect is None:  # a decided stop is never folded: its time can't hurt
-        _check_stop_at(run, at)
+        await _check_stop_at(db, run, at)
     event = _new_event(run.id, body, at, channel, decided=effect, target=target)
+    if auto:
+        event.auto = True
     db.add(event)
     await db.flush()
     run.revision += 1  # the one bump: a reopen, re-stop or revert adds none (timers2.md §4.5)
@@ -260,7 +271,64 @@ async def record_event(db: AsyncSession, run_id: UUID, body: RunEventIn, channel
     await db.flush()
     result = await _result(db, run, body.id)
     reopened = body.type == "reopen" and not was_open and run.status in OPEN
-    return Recorded(result, created=False, reopened=reopened)
+    return Recorded(result, created=False, reopened=reopened, quiet=body.type == "mark")
+
+
+@writer
+async def record_server_stop(db: AsyncSession, run_id: UUID, at: datetime) -> Recorded | None:
+    """Store the server's own stop of an open run (run-epic.md §1.6): an ordinary ``stop`` with a
+    fresh id, ``source`` "auto" and ``auto`` true, which no client can send. None when the run
+    isn't open any more (nothing is stored)."""
+    run = await _resolve(db, run_id)
+    if run is None or run.status not in OPEN:
+        return None
+    body = RunEventIn(id=uuid4(), type="stop", at=at, source="auto")
+    return await _record(db, run, body, _ms(at), run.channel, auto=True)
+
+
+@writer
+async def auto_end(db: AsyncSession, run_id: UUID, *, at: datetime | None = None) -> Recorded | None:
+    """End ``run_id`` if it is due (run-epic.md §1.6): under the feed lock, refold it, and when
+    its timer has ``auto_end_ms``, it is running (never paused) and ``at`` (the server clock) has
+    reached ``last_activity_at + auto_end_ms``, store the automatic stop, backdated to that
+    instant. None when it isn't due."""
+    run = await _resolve(db, run_id)
+    if run is None or run.status not in OPEN:
+        return None
+    version = await db.get_one(TopicVersion, run.topic_version_id)
+    timer = entry_svc.version_timer(version)
+    state = _fold(run, version, await _events(db, run.id))
+    due_at = run_fold.auto_end_at(state, timer)
+    if due_at is None or due_at > run_fold.to_ms(at or now()):
+        return None
+    return await record_server_stop(db, run.id, run_fold.from_ms(due_at))  # joins this transaction
+
+
+async def auto_end_candidates(db: AsyncSession) -> list[UUID]:
+    """The running runs whose version's timer has ``auto_end_ms``: what a scheduler tick checks.
+    Read outside the writer; :func:`auto_end` decides each one again under the lock."""
+    rows = await db.execute(
+        select(Run.id, TopicVersion.timer)
+        .join(TopicVersion, TopicVersion.id == Run.topic_version_id)
+        .where(Run.status == RunStatus.running)
+        .order_by(Run.started_at, Run.id)
+    )
+    out = [run_id for run_id, timer in rows if isinstance(timer, dict) and timer.get("auto_end_ms")]
+    await db.rollback()  # ends the read
+    return out
+
+
+async def auto_end_tick(db: AsyncSession, *, at: datetime | None = None) -> int:
+    """One pass of the automatic end (run-epic.md §1.6), for the scheduler: every due run is
+    stopped in its own transaction, then gets the pushes any stop gets. Returns how many
+    ended."""
+    ended = 0
+    for run_id in await auto_end_candidates(db):
+        recorded = await auto_end(db, run_id, at=at)
+        if recorded is not None:
+            ended += 1
+            await after_run_event(run_id, recorded, None)
+    return ended
 
 
 async def _check_lap_type(db: AsyncSession, run: Run, lap_type: str) -> None:
@@ -326,14 +394,18 @@ async def _check_capacity(db: AsyncSession, run: Run) -> None:
         raise RunTooManyEvents(f"the run already has {MAX_RUN_EVENTS} events")
 
 
-def _check_stop_at(run: Run, at: datetime) -> None:
-    """A stop before the start, or more than 7 days after it, is refused (§3.5, §5)."""
-    if at < run.started_at:
+async def _check_stop_at(db: AsyncSession, run: Run, at: datetime) -> None:
+    """A stop before the start, or more than 7 days after it, is refused (§3.5, §5). Judged
+    against the start event's own instant, as the fold judges a stop: ``runs.started_at`` follows
+    a moved start (run-epic.md §1.5)."""
+    start = await db.get(RunEvent, run.id)
+    started_at = run.started_at if start is None else start.at
+    if at < started_at:
         raise BeforeStart(
             "a stop can't be before the run's start",
-            [FieldIssue(loc=["at"], message=f"must not be before {run.started_at.isoformat()}")],
+            [FieldIssue(loc=["at"], message=f"must not be before {started_at.isoformat()}")],
         )
-    if run_fold.to_ms(at) > run_fold.to_ms(run.started_at) + run_fold.MAX_RUN_MS:
+    if run_fold.to_ms(at) > run_fold.to_ms(started_at) + run_fold.MAX_RUN_MS:
         raise RunTooLong(
             "a run is at most 7 days long: discard it, or stop it earlier",
             [FieldIssue(loc=["at"], message="more than 7 days after the run's start")],
@@ -601,6 +673,7 @@ async def _apply_folded(db: AsyncSession, run: Run, body: RunEventIn) -> None:
     events = await _events(db, run.id)
     state = _fold(run, version, events)
     before = run.status
+    run.started_at = run_fold.from_ms(state.started_at)  # a moved start (run-epic.md §1.5)
     if state.status in ("running", "paused") and before != RunStatus.discarded:
         # Open, or open again: a reopen of a stopped or finishing run. A stopped run keeps its
         # entry (as of the last stop); nothing is logged for it.
@@ -768,7 +841,8 @@ async def _discard(db: AsyncSession, run: Run) -> None:
 async def _merge_into_entry(
     db: AsyncSession, run: Run, version: TopicVersion, state: run_fold.RunState
 ) -> None:
-    """A late event on a stopped run (§4.4): when it changes the times, the entry gets them."""
+    """A late event on a stopped run (§4.4): when it changes the times, the entry gets them,
+    and ``captured_at`` and the run's end follow a moved stop (T1, run-epic.md §1.5)."""
     projected = run_fold.project_timing(state, entry_svc.version_timer(version))
     run_fold.check_timing(projected, captured_at=state.ended_at)  # T1 to T5: a guard on the fold
     timing = run_fold.timing_json(projected)
@@ -778,6 +852,8 @@ async def _merge_into_entry(
     if entry.timing is not None and run_fold.timing_json(run_fold.timing_from_json(entry.timing)) == timing:
         return
     entry.timing = timing
+    entry.captured_at = run_fold.from_ms(projected.ended_at)
+    run.ended_at = entry.captured_at
     entry.revision += 1
     entry.updated_at = func.now()
     await log_change(db, FeedKind.entry, FeedOp.upsert, entry.id, entry.topic_id)
@@ -789,9 +865,10 @@ async def _merge_into_entry(
 async def after_run_event(path_id: UUID, recorded: Recorded, device: RunDevice | None) -> None:
     """Runs once the response is sent (the route's background task; MCP awaits it after the
     commit), outside the writer (§6): the Live Activity pushes (§10.3). Only an event that changed
-    the run pushes: not a replay, not a void event. ``path_id`` is the id the event was sent to;
-    a start whose run is another (merged) created nothing, so it owes no push-to-start."""
-    if recorded.replayed or recorded.result.event.effect != "applied":
+    the run pushes: not a replay, not a void event, and not a mark (run-epic.md §1.3).
+    ``path_id`` is the id the event was sent to; a start whose run is another (merged) created
+    nothing, so it owes no push-to-start."""
+    if recorded.replayed or recorded.quiet or recorded.result.event.effect != "applied":
         return
     run = recorded.result.run
     # An applied reopen is a start for push-to-start tokens (timers2.md §4.6, §8.3).

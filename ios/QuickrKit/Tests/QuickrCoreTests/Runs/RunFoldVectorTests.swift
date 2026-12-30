@@ -59,8 +59,11 @@ import Testing
 
     @Test func casesHaveUniqueNamesAndTheSameLimit() throws {
         let vectors = try Self.load()
-        #expect(vectors.cases.count >= 150)
-        #expect(vectors.meta.generatorVersion == 5)
+        // Generator 6 (docs/specs/run-epic.md §1.10) dropped two v5 cases that fold v6 reverses and
+        // added `cases_v6`, which this port runs once it is fold v6 (stream 2a); `cases` reads
+        // the same under v5 and v6.
+        #expect(vectors.cases.count >= 148)
+        #expect(vectors.meta.generatorVersion == 6)
         #expect(Set(vectors.cases.map(\.name)).count == vectors.cases.count)
         #expect(vectors.meta.maxRunMs == RunFold.maxRunMs)
     }

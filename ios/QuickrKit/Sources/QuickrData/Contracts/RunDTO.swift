@@ -663,6 +663,14 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
     public var target: String?
     /// A move's new instant for its target (lap-move.md §3.2); nil for every other type.
     public var to: String?
+    /// Fold v6 (run-epic.md §1.1), each sent only when set, so a tap that uses none of them is
+    /// the level-3 request: a lap's named type; a mark's label and kind; an exclude's flag; a
+    /// reopen's gap ("active" for Carry on).
+    public var lapType: String?
+    public var label: String?
+    public var kind: String?
+    public var excluded: Bool?
+    public var gap: String?
     public var topicId: String?
     public var version: Int?
     public var answers: [String: WireAnswer?]?
@@ -688,7 +696,8 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
 
     public init(
         id: String, type: String, at: String, seg: Int? = nil, step: String? = nil, pauseId: String? = nil,
-        target: String? = nil, to: String? = nil, topicId: String? = nil, version: Int? = nil,
+        target: String? = nil, to: String? = nil, lapType: String? = nil, label: String? = nil,
+        kind: String? = nil, excluded: Bool? = nil, gap: String? = nil, topicId: String? = nil, version: Int? = nil,
         answers: [String: WireAnswer?]? = nil, notes: String? = nil,
         meta: [String: String]? = nil, source: String? = nil, device: Device? = nil
     ) {
@@ -700,6 +709,11 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
         self.pauseId = pauseId
         self.target = target
         self.to = to
+        self.lapType = lapType
+        self.label = label
+        self.kind = kind
+        self.excluded = excluded
+        self.gap = gap
         self.topicId = topicId
         self.version = version
         self.answers = answers
@@ -711,6 +725,8 @@ public struct RunEventInDTO: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case id, type, at, seg, step, version, answers, notes, meta, source, device, target, to
+        case label, kind, excluded, gap
+        case lapType = "lap_type"
         case pauseId = "pause_id"
         case topicId = "topic_id"
     }

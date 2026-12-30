@@ -1,0 +1,66 @@
+{
+  "body": {
+    "appearance": {
+      "color": null,
+      "icon": null,
+      "tags": []
+    },
+    "archived_at": null,
+    "created_at": "2026-06-01T12:00:00.123456Z",
+    "current_version": 1,
+    "description": "",
+    "due": null,
+    "entry_count": 0,
+    "id": "00000000-0000-4000-8000-000000000020",
+    "last_captured_at": null,
+    "last_entry": null,
+    "name": "Smoke",
+    "question_count": 0,
+    "questions": [],
+    "revision": 1,
+    "schedule": null,
+    "schedule_updated_at": null,
+    "slug": "smoke",
+    "status": "active",
+    "timer": {
+      "auto_end_ms": 300000,
+      "laps": [
+        {
+          "alerts": [],
+          "key": "inhale",
+          "label": "Inhale",
+          "target_ms": 120000
+        },
+        {
+          "alerts": [],
+          "key": "hold",
+          "label": "Hold",
+          "target_ms": null
+        },
+        {
+          "alerts": [],
+          "key": "exhale",
+          "label": "Exhale",
+          "target_ms": null
+        },
+        {
+          "alerts": [],
+          "key": "rest",
+          "label": "Rest",
+          "target_ms": null
+        }
+      ],
+      "run_noun": "Bowl",
+      "steps": [],
+      "variables": []
+    },
+    "updated_at": "2026-06-01T12:00:00.123456Z"
+  },
+  "operation_id": "getTopic",
+  "request": {
+    "body": null,
+    "method": "GET",
+    "path": "/api/v1/topics/smoke"
+  },
+  "status": 200
+}

@@ -1,0 +1,74 @@
+{
+  "body": {
+    "answers": [],
+    "captured_at": "2026-03-04T11:33:00Z",
+    "channel": "api",
+    "created_at": "2026-06-01T12:00:00.123456Z",
+    "excluded": true,
+    "id": "0a000000-0000-4000-8000-000000000007",
+    "meta": {},
+    "notes": "",
+    "revision": 3,
+    "source": "api",
+    "timing": {
+      "active_ms": 190000,
+      "auto_ended": true,
+      "complete": true,
+      "edited": false,
+      "ended_at": "2026-03-04T11:33:00Z",
+      "marks": [
+        {
+          "at": "2026-03-04T11:30:25Z",
+          "id": "0e000000-0000-4000-8000-000000000027",
+          "kind": "mark",
+          "label": "cough"
+        }
+      ],
+      "paused_ms": 0,
+      "pauses": [],
+      "segments": [
+        {
+          "active_ms": 30000,
+          "ended_at": "2026-03-04T11:30:20Z",
+          "event_id": null,
+          "excluded": true,
+          "kind": "lap",
+          "label": "Inhale 1",
+          "lap_type": "inhale",
+          "opened_by": "start",
+          "paused_ms": 0,
+          "started_at": "2026-03-04T11:29:50Z",
+          "step": null
+        },
+        {
+          "active_ms": 160000,
+          "ended_at": "2026-03-04T11:33:00Z",
+          "event_id": "0e000000-0000-4000-8000-000000000026",
+          "excluded": true,
+          "kind": "lap",
+          "label": "Exhale 1",
+          "lap_type": "exhale",
+          "opened_by": "lap",
+          "paused_ms": 0,
+          "started_at": "2026-03-04T11:30:20Z",
+          "step": null
+        }
+      ],
+      "skipped": [],
+      "started_at": "2026-03-04T11:29:50Z",
+      "terminal_id": "00000000-0000-4000-8000-000000000021"
+    },
+    "topic_id": "00000000-0000-4000-8000-000000000020",
+    "updated_at": "2026-06-01T12:00:00.123456Z",
+    "version": 1
+  },
+  "operation_id": "updateEntry",
+  "request": {
+    "body": {
+      "excluded": true
+    },
+    "method": "PATCH",
+    "path": "/api/v1/entries/0a000000-0000-4000-8000-000000000007"
+  },
+  "status": 200
+}

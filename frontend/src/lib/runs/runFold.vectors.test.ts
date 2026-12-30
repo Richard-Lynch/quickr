@@ -63,7 +63,9 @@ function timer(c: Case): FoldTimer {
 
 describe('run fold vectors (shared with the backend and iOS)', () => {
   it('is fold v5, with cases with unique names, and the same limit', () => {
-    expect(vectors.meta.generator_version).toBe(5);
+    // Generator 6 (docs/specs/run-epic.md §1.10) adds `cases_v6`, which this port runs once it
+    // is fold v6 (stream 2b); `cases` reads the same under v5 and v6.
+    expect(vectors.meta.generator_version).toBe(6);
     expect(vectors.cases.length).toBeGreaterThanOrEqual(90);
     const names = [...vectors.cases, ...vectors.timings].map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);

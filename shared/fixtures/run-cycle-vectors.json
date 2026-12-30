@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {"expected":[{"end":2,"number":1,"start":0},{"end":6,"number":2,"start":2}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_spec_example","segments":[{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"rest"},{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"exhale"},{"kind":"lap","lap_type":"rest"}]},
+    {"expected":[{"end":1,"number":1,"start":0},{"end":3,"number":2,"start":1}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_two_firsts_in_a_row","segments":[{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"}]},
+    {"expected":[{"end":4,"number":1,"start":0},{"end":8,"number":2,"start":4}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_full_rotation_twice","segments":[{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"exhale"},{"kind":"lap","lap_type":"rest"},{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"exhale"},{"kind":"lap","lap_type":"rest"}]},
+    {"expected":[{"end":2,"number":1,"start":0},{"end":4,"number":2,"start":2}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_first_lap_is_not_the_first_type","segments":[{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"exhale"},{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"}]},
+    {"expected":[{"end":3,"number":1,"start":0}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_never_the_first_type","segments":[{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"rest"},{"kind":"lap","lap_type":"hold"}]},
+    {"expected":[{"end":4,"number":1,"start":2},{"end":5,"number":2,"start":4}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_steps_then_laps","segments":[{"kind":"step","lap_type":null},{"kind":"step","lap_type":null},{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"inhale"}]},
+    {"expected":[],"laps":["inhale","hold","exhale","rest"],"name":"cycle_steps_only","segments":[{"kind":"step","lap_type":null},{"kind":"step","lap_type":null}]},
+    {"expected":[{"end":1,"number":1,"start":0}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_one_lap","segments":[{"kind":"lap","lap_type":"inhale"}]},
+    {"expected":[{"end":4,"number":1,"start":0},{"end":5,"number":2,"start":4}],"laps":["inhale","hold","exhale","rest"],"name":"cycle_open_segment_starts_one","segments":[{"kind":"lap","lap_type":"inhale"},{"kind":"lap","lap_type":"hold"},{"kind":"lap","lap_type":"exhale"},{"kind":"lap","lap_type":"rest"},{"kind":"lap","lap_type":"inhale"}]},
+    {"expected":[{"end":2,"number":1,"start":0},{"end":4,"number":2,"start":2},{"end":5,"number":3,"start":4}],"laps":["run","walk"],"name":"cycle_two_lap_types","segments":[{"kind":"lap","lap_type":"run"},{"kind":"lap","lap_type":"walk"},{"kind":"lap","lap_type":"run"},{"kind":"lap","lap_type":"walk"},{"kind":"lap","lap_type":"run"}]},
+    {"expected":[],"laps":["lap"],"name":"cycle_one_lap_type_has_none","segments":[{"kind":"lap","lap_type":"lap"},{"kind":"lap","lap_type":"lap"},{"kind":"lap","lap_type":"lap"}]},
+    {"expected":[],"laps":[],"name":"cycle_no_lap_types_has_none","segments":[{"kind":"lap","lap_type":null},{"kind":"lap","lap_type":null}]},
+    {"expected":[],"laps":["inhale","hold","exhale","rest"],"name":"cycle_no_segments","segments":[]}
+  ],
+  "meta": {
+    "generator": "backend/tests/test_run_cycle_vectors.py",
+    "generator_version": 1,
+    "semantics": [
+      "docs/specs/run-epic.md §1.6. `laps` is the timer's lap type keys in order; `segments` the run's segments in time order (the open one last, if any), each {kind, lap_type}. A new cycle starts at every lap whose type is the first lap type, and at the first lap of the run. Steps belong to no cycle. With fewer than two lap types there are no cycles. Each expected cycle is its 1-based number and the half-open index range [start, end) into `segments`; the count is the list's length."
+    ]
+  }
+}

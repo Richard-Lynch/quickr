@@ -41,6 +41,7 @@ import pytest
 
 from app.db import get_sessionmaker
 from app.models import Entry
+from app.services import runs as run_svc
 from app.services.feedback.sources.testflight.ingest import ingest
 from tests.conftest import AscOn
 from tests.fake_apns import FakeApns
@@ -127,7 +128,12 @@ REOPEN_IDS = [f"0e000000-0000-4000-8000-{n:012d}" for n in range(13, 22)]
 LAP_TYPE_IDS = ["0a000000-0000-4000-8000-000000000006"] + [
     f"0e000000-0000-4000-8000-{n:012d}" for n in range(22, 26)
 ]
-CLIENT_IDS = [*ENTRY_IDS, *RUN_IDS, *EVENT_IDS, *REOPEN_IDS, *LAP_TYPE_IDS]
+# A run of the Smoke topic (run-epic.md §1.10): its run id, then a typed lap, a mark, an exclude,
+# the moves of its start and its stop, and the Carry on.
+RUN_EPIC_IDS = ["0a000000-0000-4000-8000-000000000007"] + [
+    f"0e000000-0000-4000-8000-{n:012d}" for n in range(26, 32)
+]
+CLIENT_IDS = [*ENTRY_IDS, *RUN_IDS, *EVENT_IDS, *REOPEN_IDS, *LAP_TYPE_IDS, *RUN_EPIC_IDS]
 
 EVERYTHING: list[dict[str, Any]] = [
     {"key": "glasses", "label": "Glasses of water", "type": "int", "min": 0, "max": 30, "unit": "glasses"},
@@ -492,7 +498,8 @@ async def scenario(client: httpx.AsyncClient, asc_on: AscOn) -> dict[str, str]:
     await runs(client, rec)
     await live_activities(client, rec)
     await lap_types(client, rec)
-    await feedback(asc_on, rec)  # last: its new server ids don't renumber the others
+    await feedback(asc_on, rec)  # after the rest: its new server ids don't renumber the others
+    await run_epic(client, rec)  # and then this, for the same reason
     return rec.files
 
 
@@ -783,6 +790,113 @@ async def runs(client: httpx.AsyncClient, rec: Recorder) -> None:
         run_event(ev12, "stop", "2026-03-04T11:42:00Z"),
         status=409,
         variant="run_deleted",
+    )
+
+
+async def run_epic(client: httpx.AsyncClient, rec: Recorder) -> None:
+    """Fold v6 on the wire (run-epic.md §1.10): a Smoke run with a lap that names its type, a
+    mark, a flagged lap, a moved start, the server's automatic stop, a moved stop, the entry's
+    own flag, and Carry on."""
+    run_id, lap, mark, exclude, move_start, move_stop, carry_on = RUN_EPIC_IDS
+    timer = {
+        "steps": [],
+        "laps": [
+            {"key": "inhale", "label": "Inhale", "target_ms": 120_000},
+            {"key": "hold", "label": "Hold"},
+            {"key": "exhale", "label": "Exhale"},
+            {"key": "rest", "label": "Rest"},
+        ],
+        "auto_end_ms": 300_000,
+        "run_noun": "Bowl",
+    }
+    topic = (await client.post("/topics", json={"name": "Smoke", "questions": [], "timer": timer})).json()
+    await rec("getTopic", "GET", "/topics/smoke", status=200, variant="smoke")
+    post = f"/runs/{run_id}/events"
+    start = run_event(run_id, "start", "2026-03-04T11:30:00Z", topic_id=topic["id"], version=1)
+    assert (await client.post(post, json=start)).status_code == 201
+    # Inhale straight to Exhale: the lap names its type, so no Hold is recorded (§1.2).
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(lap, "lap", "2026-03-04T11:30:20Z", seg=0, lap_type="exhale"),
+        status=200,
+        variant="lap_typed",
+    )
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(mark, "mark", "2026-03-04T11:30:25Z", label="cough"),
+        status=200,
+        variant="mark",
+    )
+    # The first segment (the start's: its target is the run id) is bad data (§1.4).
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(exclude, "exclude", "2026-03-04T11:30:40Z", target=run_id, excluded=True),
+        status=200,
+        variant="exclude",
+    )
+    # The start, ten seconds earlier (§1.5): the run's started_at follows.
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(move_start, "move", "2026-03-04T11:31:00Z", target=run_id, to="2026-03-04T11:29:50Z"),
+        status=200,
+        variant="move_start",
+    )
+    # Five minutes on the Exhale: the server ends the run itself, backdated to the due instant
+    # (§1.6). No client sends this stop, so the fixture is the run and the entry it leaves.
+    async with get_sessionmaker()() as db:
+        recorded = await run_svc.auto_end(db, UUID(run_id), at=datetime(2026, 3, 4, 11, 40, tzinfo=UTC))
+    assert recorded is not None
+    stopped = await rec("getRun", "GET", f"/runs/{run_id}", status=200, variant="stop_auto")
+    assert stopped["events"][-1] | {"id": "", "arrival": 0} == {
+        "id": "",
+        "type": "stop",
+        "at": "2026-03-04T11:35:20Z",
+        "seg": None,
+        "step": None,
+        "pause_id": None,
+        "target": None,
+        "to": None,
+        "lap_type": None,
+        "label": None,
+        "kind": None,
+        "excluded": None,
+        "gap": None,
+        "auto": True,
+        "arrival": 0,
+        "effect": "applied",
+        "reason": None,
+        "source": "auto",
+    }
+    await rec("getEntry", "GET", f"/entries/{run_id}", status=200, variant="auto_ended")
+    # The end dragged back to 11:33 (§1.5): a late merge, and captured_at follows.
+    terminal = stopped["state"]["terminal_id"]
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(move_stop, "move", "2026-03-04T11:41:00Z", target=terminal, to="2026-03-04T11:33:00Z"),
+        status=200,
+        variant="move_stop",
+    )
+    await rec(
+        "updateEntry", "PATCH", f"/entries/{run_id}", {"excluded": True}, status=200, variant="excluded"
+    )
+    # Carry on (§1.6): the Exhale is open again from its start, with no pause.
+    await rec(
+        "recordRunEvent",
+        "POST",
+        post,
+        run_event(carry_on, "reopen", "2026-03-04T11:45:00Z", target=terminal, gap="active"),
+        status=200,
+        variant="reopen_active",
     )
 
 

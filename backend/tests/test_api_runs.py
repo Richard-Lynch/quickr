@@ -129,7 +129,7 @@ async def event_count() -> int:
 # --- T1: every fold vector through the endpoint ---------------------------------------------
 
 
-@pytest.mark.parametrize("case", VECTORS["cases"], ids=lambda c: c["name"])
+@pytest.mark.parametrize("case", VECTORS["cases"] + VECTORS["cases_v6"], ids=lambda c: c["name"])
 async def test_fold_vectors_through_the_endpoint(
     client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, case: dict[str, Any]
 ) -> None:
@@ -145,14 +145,33 @@ async def test_fold_vectors_through_the_endpoint(
     effects = expected["state"]["effects"]
     frozen = case["frozen"]
     refused: set[str] = set()
+    renamed: dict[str, str] = {}  # a vector's automatic stop id -> the id the server gave it
     for i, e in enumerate(events):
         if frozen is not None and i == frozen["after"]:
             await _freeze(client, run_id, frozen["reason"])
         frozen_clock(monkeypatch, max(base, run_fold.from_ms(run_fold.parse_instant(e["at"]))))
+        if e.get("auto"):
+            # Only the server makes an automatic stop (run-epic.md §1.6): stored as the scheduler
+            # stores it, at the vector's instant. Its id is the server's, so the vector's maps to it.
+            async with get_sessionmaker()() as db:
+                recorded = await run_svc.record_server_stop(
+                    db, UUID(run_id), run_fold.from_ms(run_fold.parse_instant(e["at"]))
+                )
+            assert recorded is not None
+            renamed[e["id"].lower()] = str(recorded.result.event.id)
+            continue
         body = {k: e[k] for k in ("id", "type", "at", "seg", "step", "pause_id", "target", "to")}
+        body |= {k: e[k] for k in ("lap_type", "label", "kind", "excluded", "gap") if k in e}
+        if body["target"] is not None:
+            body["target"] = renamed.get(body["target"].lower(), body["target"])
         if e["type"] == "start":
             body |= {"topic_id": topic["id"], "version": 1}
         r = await client.post(f"/runs/{e['id'] if e['type'] == 'start' else run_id}/events", json=body)
+        if r.status_code == 422 and e.get("lap_type") is not None:
+            # The server refuses a lap type the run's version doesn't have; the fold ignores it
+            # (run-epic.md §1.2). Sent again without it, the lap folds the same.
+            assert r.json()["errors"][0]["loc"] == ["lap_type"], r.text
+            r = await client.post(f"/runs/{run_id}/events", json=body | {"lap_type": None})
         if r.status_code == 422:
             # The server refuses a stop the fold would void as out of range (§3.5, §5).
             code = r.json()["code"]
@@ -167,6 +186,12 @@ async def test_fold_vectors_through_the_endpoint(
 
     run = (await client.get(f"/runs/{run_id}")).json()
     state = run["state"]
+    if renamed:
+        text = json.dumps(expected)
+        for vector_id, server_id in renamed.items():
+            text = text.replace(vector_id, server_id)
+        expected = json.loads(text)
+        effects = expected["state"]["effects"]
     finishes = {e["id"].lower() for e in events if e["type"] == "finish"}  # the server decides them
     assert {k: v for k, v in state["effects"].items() if k not in finishes} == {
         k: v for k, v in effects.items() if k not in refused
@@ -1117,3 +1142,280 @@ async def test_entry_excluded_is_stored(client: httpx.AsyncClient) -> None:
     r = await client.post(f"/topics/{topic['slug']}/entries", json={"answers": {}, "excluded": True})
     assert r.status_code == 201
     assert r.json()["excluded"] is True
+
+
+# --- fold v6 through the API (run-epic.md §4.2) ---------------------------------------------------
+
+
+async def entry_of(client: httpx.AsyncClient, run: Driver) -> dict[str, Any]:
+    r = await client.get(f"/entries/{run.id}")
+    assert r.status_code == 200, r.text
+    out: dict[str, Any] = r.json()
+    return out
+
+
+async def server_stop(run: Driver, seconds: float) -> str:
+    """The server's own stop at ``seconds`` (what the scheduler stores); its id."""
+    async with get_sessionmaker()() as db:
+        recorded = await run_svc.record_server_stop(db, UUID(run.id), T0 + timedelta(seconds=seconds))
+    assert recorded is not None
+    return str(recorded.result.event.id)
+
+
+async def test_mark_late_merge_keeps_edited_false(client: httpx.AsyncClient) -> None:
+    """§1.3: a mark on a stopped, unedited run replaces the timing: revision + 1, not edited."""
+    run = Driver(client, await timed(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0)
+    await run.tap("stop", 100)
+    before = await entry_of(client, run)
+    out = await run.tap("mark", 70, label="cough")
+    assert (out["event"]["effect"], out["entry"]["revision"]) == ("applied", before["revision"] + 1)
+    timing = out["entry"]["timing"]
+    assert [(m["at"], m["label"], m["kind"]) for m in timing["marks"]] == [
+        ("2026-10-23T08:01:10Z", "cough", "mark")
+    ]
+    assert (timing["edited"], out["run"]["edited"]) == (False, False)
+    assert timing["segments"] == before["timing"]["segments"]
+    # Stamped after the end, it changes nothing: no new revision.
+    late = await run.tap("mark", 150)
+    assert (late["event"]["reason"], late["entry"]["revision"]) == ("after_stop", before["revision"] + 1)
+
+
+async def test_exclude_on_edited_run_is_void(client: httpx.AsyncClient) -> None:
+    """§1.4: the edit owns the times; the flag then goes through Edit times."""
+    run = Driver(client, await smoke(client))
+    await run.start()
+    lap = str(uuid4())
+    await run.tap("lap", 60, id=lap, seg=0, lap_type="rest")
+    await run.tap("stop", 100)
+    flagged = await run.tap("exclude", 110, target=lap, excluded=True)
+    assert [s["excluded"] for s in flagged["entry"]["timing"]["segments"]] == [False, True]
+    assert flagged["entry"]["timing"]["edited"] is False
+    edit = {
+        "started_at": at(0),
+        "segments": [
+            {"kind": "lap", "ended_at": at(60), "excluded": True},
+            {"kind": "lap", "ended_at": at(100), "lap_type": "rest"},
+        ],
+        "pauses": [],
+        "skipped": [],
+    }
+    body = {"timing": edit, "expected_revision": flagged["entry"]["revision"]}
+    r = await client.patch(f"/entries/{run.id}", json=body)
+    assert r.status_code == 200, r.text
+    timing = r.json()["timing"]
+    # The edit carries the names and the flags (§1.2, §1.4).
+    assert [(s["label"], s["excluded"]) for s in timing["segments"]] == [
+        ("Inhale 1", True),
+        ("Rest 1", False),
+    ]
+    void = await run.tap("exclude", 120, target=lap, excluded=True)
+    assert (void["event"]["effect"], void["event"]["reason"]) == ("void", "run_edited")
+    assert (await entry_of(client, run))["timing"] == timing
+
+
+async def test_reopen_gap_active_makes_no_pause(client: httpx.AsyncClient) -> None:
+    """§1.6: Carry on. The lap is open again from its own start and the away time is its own."""
+    run = Driver(client, await smoke(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0, lap_type="hold")
+    stop = await server_stop(run, 360)
+    out = await run.tap("reopen", 2000, target=stop, gap="active")
+    state = out["run"]["state"]
+    assert (out["event"]["effect"], state["status"], state["pauses"]) == ("applied", "running", [])
+    assert (state["open"]["label"], state["open"]["started_at"]) == ("Hold 1", "2026-10-23T08:01:00Z")
+    assert state["last_activity_at"] == "2026-10-23T08:33:20Z"
+    restop = await run.tap("stop", 2100)
+    timing = restop["entry"]["timing"]
+    assert (timing["paused_ms"], timing["active_ms"], timing["auto_ended"]) == (0, 2_100_000, False)
+    assert [s["excluded"] for s in timing["segments"]] == [False, False]
+    # The same reopen without the flag is today's resume: the gap is a pause.
+    again = await run.tap("reopen", 2200, target=restop["run"]["state"]["terminal_id"])
+    assert [p["start"] for p in again["run"]["state"]["pauses"]] == ["2026-10-23T08:35:00Z"]
+
+
+async def test_reopen_gap_active_with_another_open_run_is_refused(client: httpx.AsyncClient) -> None:
+    """R3: Carry on passes ``_check_reopen`` like any reopen: one open run per topic."""
+    topic = await smoke(client)
+    first = Driver(client, topic)
+    await first.start()
+    stop = await server_stop(first, 300)
+    second = Driver(client, topic)
+    await second.start(400)
+    events = await event_count()
+    refused = await first.tap("reopen", 500, target=stop, gap="active", status=409)
+    assert refused["code"] == "conflict"
+    assert await event_count() == events  # nothing stored
+    assert ((await first.get())["status"], (await second.get())["status"]) == ("stopped", "running")
+
+
+async def test_answers_notes_meta_survive_carry_on_restop_and_revert(client: httpx.AsyncClient) -> None:
+    """R4: nothing withdraws the entry. It is kept through Carry on; a restop updates its times
+    and keeps its content; a discard after another Carry on reverts to it."""
+    questions = [{"key": "mood", "label": "Mood", "type": "int", "min": 1, "max": 5, "required": False}]
+    topic = await timed(client, "Smoke", timer=SMOKE, questions=questions)
+    run = Driver(client, topic)
+    await run.start()
+    stop = await server_stop(run, 300)
+    r = await client.patch(
+        f"/entries/{run.id}", json={"answers": {"mood": 4}, "notes": "good one", "meta": {"where": "porch"}}
+    )
+    assert r.status_code == 200, r.text
+    content = {k: r.json()[k] for k in ("answers", "notes", "meta")}
+
+    await run.tap("reopen", 900, target=stop, gap="active")
+    kept = await entry_of(client, run)  # the entry stays, as of the last stop, while the run is open
+    assert {k: kept[k] for k in content} == content
+    assert kept["timing"]["auto_ended"] is True
+
+    restop = await run.tap("stop", 1000)
+    assert {k: restop["entry"][k] for k in content} == content
+    assert (restop["entry"]["captured_at"], restop["entry"]["timing"]["auto_ended"]) == (
+        "2026-10-23T08:16:40Z",
+        False,
+    )
+
+    await run.tap("reopen", 1100, target=restop["run"]["state"]["terminal_id"], gap="active")
+    reverted = await run.tap("discard", 1200)
+    assert reverted["run"]["status"] == "stopped"
+    after = await entry_of(client, run)
+    assert {k: after[k] for k in content} == content
+    assert after["timing"] == restop["entry"]["timing"]
+
+
+async def test_timing_carries_auto_ended(client: httpx.AsyncClient) -> None:
+    """R5: a device holding only the entry sees the automatic end, and the stuck lap is bad data."""
+    run = Driver(client, await smoke(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0, lap_type="hold")
+    stop = await server_stop(run, 360)
+    out = await run.get()
+    assert [(e["type"], e["auto"], e["source"]) for e in out["events"] if e["id"] == stop] == [
+        ("stop", True, "auto")
+    ]
+    entry = await entry_of(client, run)
+    assert entry["timing"]["auto_ended"] is True
+    assert [s["excluded"] for s in entry["timing"]["segments"]] == [False, True]
+    assert entry["excluded"] is False  # the entry itself still counts
+    manual = Driver(client, await timed(client, "Other"))
+    await manual.start()
+    assert (await manual.tap("stop", 60))["entry"]["timing"]["auto_ended"] is False
+
+
+async def test_move_stop_of_paused_run_moves_pause_end(client: httpx.AsyncClient) -> None:
+    run = Driver(client, await timed(client))
+    await run.start()
+    await run.tap("pause", 60)
+    stop = str(uuid4())
+    await run.tap("stop", 100, id=stop)
+    out = await run.tap("move", 300, target=stop, to=at(80))
+    timing = out["entry"]["timing"]
+    assert out["event"]["effect"] == "applied"
+    assert [(p["start"], p["end"]) for p in timing["pauses"]] == [
+        ("2026-10-23T08:01:00Z", "2026-10-23T08:01:20Z")
+    ]
+    assert (timing["ended_at"], timing["active_ms"], timing["paused_ms"]) == (
+        "2026-10-23T08:01:20Z",
+        60_000,
+        20_000,
+    )
+
+
+async def test_move_stop_beyond_seven_days_is_out_of_range(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = Driver(client, await timed(client))
+    await run.start()
+    stop = str(uuid4())
+    frozen_clock(monkeypatch, T0 + timedelta(days=9))
+    await run.tap("stop", 6 * 86_400, id=stop)
+    before = await entry_of(client, run)
+    out = await run.tap("move", 8 * 86_400, target=stop, to=at(7 * 86_400 + 1))
+    assert (out["event"]["effect"], out["event"]["reason"]) == ("void", "out_of_range")
+    assert await entry_of(client, run) == before
+    ok = await run.tap("move", 8 * 86_400, target=stop, to=at(7 * 86_400))
+    assert (ok["event"]["effect"], ok["entry"]["captured_at"]) == ("applied", "2026-10-30T08:00:00Z")
+
+
+async def test_move_start_updates_started_at(client: httpx.AsyncClient) -> None:
+    """§1.5: live, and after the stop; ``runs.started_at`` and the timing follow."""
+    run = Driver(client, await timed(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0)
+    live = await run.tap("move", 90, target=run.id, to=at(-30))
+    assert (live["event"]["effect"], live["run"]["started_at"]) == ("applied", "2026-10-23T07:59:30Z")
+    assert live["run"]["state"]["started_at"] == "2026-10-23T07:59:30Z"
+    # The 7-day bound on a stop is still judged against the start event's own instant.
+    stopped = await run.tap("stop", 120)
+    assert stopped["entry"]["timing"]["started_at"] == "2026-10-23T07:59:30Z"
+    later = await run.tap("move", 200, target=run.id, to=at(10))
+    assert (later["run"]["started_at"], later["entry"]["timing"]["started_at"]) == (
+        "2026-10-23T08:00:10Z",
+        "2026-10-23T08:00:10Z",
+    )
+    assert (later["entry"]["timing"]["edited"], later["entry"]["revision"]) == (
+        False,
+        stopped["entry"]["revision"] + 1,
+    )
+    assert later["entry"]["timing"]["active_ms"] == 110_000
+
+
+async def test_move_stop_updates_captured_at(client: httpx.AsyncClient) -> None:
+    """§1.5: T1. A moved stop is a late merge; the entry's ``captured_at`` and the run's end follow."""
+    run = Driver(client, await timed(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0)
+    stop = str(uuid4())
+    stopped = await run.tap("stop", 120, id=stop)
+    before = await head()
+    out = await run.tap("move", 200, target=stop, to=at(100))
+    entry = out["entry"]
+    assert (entry["captured_at"], entry["timing"]["ended_at"]) == (
+        "2026-10-23T08:01:40Z",
+        "2026-10-23T08:01:40Z",
+    )
+    assert out["run"]["ended_at"] == "2026-10-23T08:01:40Z"
+    assert (entry["revision"], entry["timing"]["edited"]) == (stopped["entry"]["revision"] + 1, False)
+    assert await log_rows(before) == [("entry", "upsert", run.id)]
+
+
+async def test_a_mark_pushes_no_live_activity_update(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§1.3: an applied mark changes no content state, so nothing is pushed for it."""
+    pushed: list[UUID] = []
+
+    async def notify(run_id: UUID, *_: Any, **__: Any) -> None:
+        pushed.append(run_id)
+
+    monkeypatch.setattr("app.services.push.live_activity.notify", notify)
+    run = Driver(client, await timed(client))
+    await run.start()
+    await run.tap("lap", 60, seg=0)
+    assert len(pushed) == 2
+    assert (await run.tap("mark", 70))["event"]["effect"] == "applied"
+    assert len(pushed) == 2
+
+
+async def test_edit_times_keeps_the_marks_inside_the_new_range(client: httpx.AsyncClient) -> None:
+    """§1.3: an edit carries no marks; the stored ones inside the edited range stay, by id."""
+    run = Driver(client, await timed(client))
+    await run.start()
+    early, late = str(uuid4()), str(uuid4())
+    await run.tap("mark", 20, id=early, label="early")
+    await run.tap("mark", 90, id=late)
+    stopped = await run.tap("stop", 100)
+    assert [m["id"] for m in stopped["entry"]["timing"]["marks"]] == [early, late]
+    edit = {
+        "started_at": at(0),
+        "segments": [{"kind": "lap", "ended_at": at(60)}],
+        "pauses": [],
+        "skipped": [],
+    }
+    body = {"timing": edit, "expected_revision": stopped["entry"]["revision"], "captured_at": None}
+    r = await client.patch(f"/entries/{run.id}", json={k: v for k, v in body.items() if v is not None})
+    assert r.status_code == 200, r.text
+    timing = r.json()["timing"]
+    assert [(m["id"], m["label"]) for m in timing["marks"]] == [(early, "early")]
+    assert (timing["edited"], timing["auto_ended"]) == (True, False)
