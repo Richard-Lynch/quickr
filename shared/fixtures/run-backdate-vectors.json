@@ -43,23 +43,30 @@
   },
   "timer_sets": {
     "none": {
+      "auto_end_ms": null,
       "laps": [],
+      "run_noun": null,
       "steps": [],
       "variables": []
     },
     "renamed": {
+      "auto_end_ms": null,
       "laps": [
         {
           "alerts": [],
           "key": "cig",
-          "label": "Cig"
+          "label": "Cig",
+          "target_ms": null
         }
       ],
+      "run_noun": null,
       "steps": [],
       "variables": []
     },
     "three": {
+      "auto_end_ms": null,
       "laps": [],
+      "run_noun": null,
       "steps": [
         {
           "alerts": [],
@@ -80,23 +87,28 @@
       "variables": []
     },
     "three_types": {
+      "auto_end_ms": null,
       "laps": [
         {
           "alerts": [],
           "key": "run",
-          "label": "Run"
+          "label": "Run",
+          "target_ms": null
         },
         {
           "alerts": [],
           "key": "rest",
-          "label": "Rest"
+          "label": "Rest",
+          "target_ms": null
         },
         {
           "alerts": [],
           "key": "walk",
-          "label": "Walk"
+          "label": "Walk",
+          "target_ms": null
         }
       ],
+      "run_noun": null,
       "steps": [
         {
           "alerts": [],
@@ -107,23 +119,29 @@
       "variables": []
     },
     "tiktok": {
+      "auto_end_ms": null,
       "laps": [
         {
           "alerts": [],
           "key": "run",
-          "label": "Run"
+          "label": "Run",
+          "target_ms": null
         },
         {
           "alerts": [],
           "key": "rest",
-          "label": "Rest"
+          "label": "Rest",
+          "target_ms": null
         }
       ],
+      "run_noun": null,
       "steps": [],
       "variables": []
     },
     "two": {
+      "auto_end_ms": null,
       "laps": [],
+      "run_noun": null,
       "steps": [
         {
           "alerts": [],

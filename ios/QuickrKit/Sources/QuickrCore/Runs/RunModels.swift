@@ -7,6 +7,30 @@ import Foundation
 /// `target` and its new instant `to`, lap-move.md §3.2).
 public enum RunEventType: String, Sendable, Hashable, CaseIterable {
     case start, next, lap, skip, pause, resume, stop, finish, discard, reopen, remove, move
+    /// Fold v6 (docs/specs/run-epic.md §1.3, §1.4): a time marker, and a lap's bad-data flag.
+    case mark, exclude
+}
+
+/// How a `reopen` treats the time since the stop it reopens (run-epic.md §1.6): `pause` (and
+/// absent) is the gap pause of timers2.md §3.4; `active` makes it active time of the lap.
+public enum RunReopenGap: String, Sendable, Hashable, CaseIterable {
+    case pause, active
+}
+
+/// A time marker of a run (run-epic.md §1.3). A `kind` a client doesn't know is a plain mark.
+public struct RunMark: Sendable, Hashable, Identifiable {
+    /// The `mark` event's id (lowercase).
+    public var id: String
+    public var at: Int
+    public var label: String?
+    public var kind: String
+
+    public init(id: String, at: Int, label: String? = nil, kind: String = "mark") {
+        self.id = id
+        self.at = at
+        self.label = label
+        self.kind = kind
+    }
 }
 
 /// Why an event had no effect (§4.2).
@@ -77,11 +101,27 @@ public struct RunEvent: Sendable, Hashable {
     public var pauseId: String?
     public var target: String?
     public var to: Int?
+    /// Fold v6 (run-epic.md §1.1). `lapType`: the type a `lap` opens. `label`, `kind`: a `mark`'s.
+    /// `excluded`: an `exclude`'s flag. `gap`: a `reopen`'s. `auto`: a `stop` the server sent
+    /// (an automatic end); never sent by a client.
+    public var lapType: String?
+    public var label: String?
+    public var kind: String?
+    public var excluded: Bool?
+    public var gap: RunReopenGap?
+    public var auto: Bool?
 
     public init(
         id: String, type: RunEventType, at: Int, seg: Int? = nil, step: String? = nil, pauseId: String? = nil,
-        target: String? = nil, to: Int? = nil
+        target: String? = nil, to: Int? = nil, lapType: String? = nil, label: String? = nil, kind: String? = nil,
+        excluded: Bool? = nil, gap: RunReopenGap? = nil, auto: Bool? = nil
     ) {
+        self.lapType = lapType
+        self.label = label
+        self.kind = kind
+        self.excluded = excluded
+        self.gap = gap
+        self.auto = auto
         self.id = id
         self.type = type
         self.at = at
@@ -145,11 +185,14 @@ public struct RunSegment: Sendable, Hashable {
     /// opened); nil on a pre-v2 stored timing and after an edit (timers2.md §3.3).
     public var eventId: String?
     public var openedBy: RunOpenedBy?
+    /// Bad data (run-epic.md §1.4): left out of sums, stats and targets; the time still happened.
+    public var excluded: Bool
 
     public init(
         kind: RunSegmentKind, step: String?, label: String, startedAt: Int, endedAt: Int, activeMs: Int, pausedMs: Int,
-        lapType: String? = nil, eventId: String? = nil, openedBy: RunOpenedBy? = nil
+        lapType: String? = nil, eventId: String? = nil, openedBy: RunOpenedBy? = nil, excluded: Bool = false
     ) {
+        self.excluded = excluded
         self.kind = kind
         self.step = step
         self.label = label
@@ -171,10 +214,19 @@ public struct RunOpenSegment: Sendable, Hashable {
     public var startedAt: Int
     /// A lap's type key; nil for a step and an untyped lap.
     public var lapType: String?
+    /// Bad data (run-epic.md §1.4).
+    public var excluded: Bool
+    /// Its opener, as `RunSegment.eventId` and `.openedBy` (nil `eventId`: the start opened it).
+    public var eventId: String?
+    public var openedBy: RunOpenedBy?
 
     public init(
-        index: Int, kind: RunSegmentKind, step: String?, label: String, startedAt: Int, lapType: String? = nil
+        index: Int, kind: RunSegmentKind, step: String?, label: String, startedAt: Int, lapType: String? = nil,
+        excluded: Bool = false, eventId: String? = nil, openedBy: RunOpenedBy? = nil
     ) {
+        self.excluded = excluded
+        self.eventId = eventId
+        self.openedBy = openedBy
         self.index = index
         self.kind = kind
         self.step = step
@@ -210,13 +262,21 @@ public struct RunState: Sendable, Hashable {
     /// open: a discard now reverts it (timers2.md §3.4's `open_reopen`). Not a wire field: the
     /// fold sets it, and the DTO mapping derives it from the run's events (`RunFold.openReopen`).
     public var reopenId: String?
+    /// The applied marks, by instant then id (run-epic.md §1.3).
+    public var marks: [RunMark]
+    /// The latest instant something happened in an open run (run-epic.md §1.6): the open
+    /// segment's start, the last resume, the last applied reopen. Nil when the run isn't open or
+    /// the state came from a server that doesn't send it.
+    public var lastActivityAt: Int?
 
     public init(
         status: RunStatus, startedAt: Int, endedAt: Int?, open: RunOpenSegment?, nextStep: String?,
         pausedSince: Int?, segments: [RunSegment], skipped: [String], pauses: [RunPause],
         effects: [String: RunEffect], terminalId: String? = nil, nextLapType: String? = nil, lapCount: Int? = nil,
-        reopenId: String? = nil
+        reopenId: String? = nil, marks: [RunMark] = [], lastActivityAt: Int? = nil
     ) {
+        self.marks = marks
+        self.lastActivityAt = lastActivityAt
         self.terminalId = terminalId
         self.nextLapType = nextLapType
         self.lapCount = lapCount ?? segments.count { $0.kind == .lap }
@@ -249,11 +309,18 @@ public struct Timing: Sendable, Hashable {
     public var pauses: [RunPause]
     /// The applied stop's id; nil on a pre-v2 stored timing (an edit keeps it, timers2.md §3.3).
     public var terminalId: String?
+    /// The marks inside the run (run-epic.md §1.3).
+    public var marks: [RunMark]
+    /// The terminal stop is an automatic one (run-epic.md §1.6).
+    public var autoEnded: Bool
 
     public init(
         startedAt: Int, endedAt: Int, activeMs: Int, pausedMs: Int, complete: Bool, edited: Bool,
-        segments: [RunSegment], skipped: [String], pauses: [RunPause], terminalId: String? = nil
+        segments: [RunSegment], skipped: [String], pauses: [RunPause], terminalId: String? = nil,
+        marks: [RunMark] = [], autoEnded: Bool = false
     ) {
+        self.marks = marks
+        self.autoEnded = autoEnded
         self.terminalId = terminalId
         self.startedAt = startedAt
         self.endedAt = endedAt

@@ -18,6 +18,7 @@ function segment(kind: TimingSegment['kind'], start: number, end: number): Timin
     lap_type: null,
     event_id: null,
     opened_by: null,
+    excluded: false,
   };
 }
 
@@ -30,6 +31,8 @@ function timing(segments: TimingSegment[], pauses: [number, number][] = []): Tim
     complete: true,
     edited: false,
     terminal_id: null,
+    marks: [],
+    auto_ended: false,
     segments,
     skipped: [],
     pauses: pauses.map(([start, end]) => ({

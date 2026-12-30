@@ -234,6 +234,8 @@ struct EntryTimingSection: View {
             moving = EntryMoveRequest(
                 target: target, title: target.edge.isStart ? "Move the pause’s start" : "Move the pause’s end"
             ) { to in pause.map { RunMovePreview.pause($0, edge: target.edge, to: to) } ?? "" }
+        case .runStart, .runEnd, .mark:
+            break  // run-epic.md §2.3: the timeline's handles (stream 4); no row offers them yet
         }
     }
 

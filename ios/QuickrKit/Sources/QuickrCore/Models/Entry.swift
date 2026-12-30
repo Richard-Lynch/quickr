@@ -56,12 +56,15 @@ public struct Entry: Sendable, Hashable, Identifiable {
     public var answers: [String: AnswerValue]
     /// A finished run's times; nil for an untimed entry (timers.md §2.3).
     public var timing: Timing?
+    /// Bad data (run-epic.md §1.4): listed and counted, left out of every aggregate.
+    public var excluded: Bool
 
     public init(
         id: UUID, topicId: UUID, version: Int, revision: Int, source: String, channel: Channel, capturedAt: Date,
         createdAt: Date, updatedAt: Date, notes: String = "", meta: [String: String] = [:],
-        answers: [String: AnswerValue], timing: Timing? = nil
+        answers: [String: AnswerValue], timing: Timing? = nil, excluded: Bool = false
     ) {
+        self.excluded = excluded
         self.id = id
         self.topicId = topicId
         self.version = version

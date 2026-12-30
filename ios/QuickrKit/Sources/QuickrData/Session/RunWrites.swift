@@ -175,6 +175,11 @@ public struct RunWrites: Sendable {
     /// discard of a run the server never saw drops the run's items instead (K6, `.cancelled`),
     /// unless a reopen is queued (A8).
     ///
+    /// `id` and `stamp` (run-epic.md §3.2, `RunActions.prepare` and `commit`): the event's id and
+    /// its `at` as fixed on touch-down, instead of a fresh id and the clamp of the device time
+    /// (the stamp is still kept after the run's latest `at` here). The spec names the second
+    /// `at`, which is the backdated instant's label here already.
+    ///
     /// `at` makes a **backdated** lap, next or pause (lap-move.md §2.3): the event is stamped at
     /// `at` (server clock, epoch ms) instead of the clamp, after the no-change check
     /// (`RunBackdate.check`) against the local view, the same events the local fold uses (the
@@ -184,7 +189,8 @@ public struct RunWrites: Sendable {
     @discardableResult
     public func tap(
         _ type: RunTapType, runId: String, target: RunTapTarget = .current, answers: [String: AnswerValue]? = nil,
-        notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil
+        notes: String? = nil, meta: [String: String]? = nil, at backdated: Int? = nil, id: String? = nil,
+        stamp: Int? = nil
     ) async throws -> OutboxEnqueueResult? {
         let tapAt = now()
         let device = await device()
@@ -212,7 +218,7 @@ public struct RunWrites: Sendable {
             }
             return try Self.tap(
                 db, type, run: run, target: target, body: body, tapAt: tapAt, device: device, origin: origin,
-                now: now, wall: wall, backdated: backdated)
+                now: now, wall: wall, backdated: backdated, id: id, stamp: stamp)
         }
     }
 
@@ -425,10 +431,11 @@ public struct RunWrites: Sendable {
 
     static func tap(
         _ db: Database, _ type: RunTapType, run: LocalRun, target: RunTapTarget, body: Body, tapAt: Int,
-        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date, backdated: Int? = nil
+        device: RunEventInDTO.Device?, origin: OutboxOrigin, now: LeaseInstant, wall: Date, backdated: Int? = nil,
+        id given: String? = nil, stamp givenStamp: Int? = nil
     ) throws -> OutboxEnqueueResult? {
         if try StoreFence.isRetired(db) { throw StoreError.retired }
-        let id = UUID().wireString
+        let id = given?.lowercased() ?? UUID().wireString
         // lap-move.md §2.3: a backdated tap is checked against the local view first, with the
         // stamp a plain tap would get as its `now`; it throws when the check fails.
         var checked: RunEvent?
@@ -457,6 +464,8 @@ public struct RunWrites: Sendable {
         guard let topic else { return nil }
         let carries = type == .stop || type == .finish
         var at = try stamp(db, tapAt, ats: try ats(db, run))
+        // A prepared tap's stamp (run-epic.md §3.2), kept after the run's latest `at` like any.
+        if let givenStamp { at = max(givenStamp, try ats(db, run).max().map { $0 + 1 } ?? givenStamp) }
         if let checked {
             // The chosen instant, and the open segment's index in the local view.
             fields.seg = checked.seg

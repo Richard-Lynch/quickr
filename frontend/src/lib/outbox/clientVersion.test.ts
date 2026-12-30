@@ -74,8 +74,9 @@ describe('page outbox, outdated (V10)', () => {
 // lap-move.md §3.7 (D2): api_level 3. A level-2 bundle meets the level-3 minimum with 426 and
 // holds its queue; this bundle is level 3, and a queued `move` is held and sent like any tap.
 describe('page outbox, outdated at api_level 3 (V10, lap-move.md §3.7)', () => {
-  it('this bundle is level 3: the level-3 minimum lets it send', async () => {
-    expect(API_LEVEL).toBe(3);
+  // run-epic.md §1.1 raised the level to 4: the bundle still meets the level-3 minimum.
+  it('this bundle is at least level 3: the level-3 minimum lets it send', async () => {
+    expect(API_LEVEL).toBeGreaterThanOrEqual(3);
     server.minWebLevel = 3;
     expect(await outbox.flush({ force: true })).toMatchObject({ sent: 2, remaining: 0 });
     expect(isClientOutdated()).toBe(false);

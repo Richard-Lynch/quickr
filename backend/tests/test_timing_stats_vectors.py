@@ -278,6 +278,7 @@ def to_entry(d: dict[str, Any]) -> timing_stats.TimedEntry:
 def stats_json(t: timing_stats.TopicTiming) -> dict[str, Any]:
     return {
         "runs": t.runs,
+        "excluded_runs": t.excluded_runs,
         "complete_runs": t.complete_runs,
         "total": {"best_ms": t.total.best_ms, "median_ms": t.total.median_ms, "mean_ms": t.total.mean_ms},
         "steps": [
@@ -301,6 +302,8 @@ def stats_json(t: timing_stats.TopicTiming) -> dict[str, Any]:
                 "best_ms": lt.best_ms,
                 "median_ms": lt.median_ms,
                 "mean_ms": lt.mean_ms,
+                "target_ms": lt.target_ms,
+                "runs_met": lt.runs_met,
             }
             for lt in t.lap_types
         ],
@@ -320,6 +323,9 @@ def stats_json(t: timing_stats.TopicTiming) -> dict[str, Any]:
                 "complete": p.complete,
                 "steps": dict(p.steps),
                 "lap_types": dict(p.lap_types),
+                "excluded": p.excluded,
+                "counted_ms": p.counted_ms,
+                "cycles": p.cycles,
             }
             for p in t.series
         ],

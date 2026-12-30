@@ -313,7 +313,16 @@ def test_open_run_state() -> None:
     state = fold([e(1, "next", 10, seg=0)])
     assert state.status == "running"
     assert state.ended_at is None
-    assert state.open == run_fold.OpenSegment(index=1, kind="step", step="b", label="Beta", started_at=10 * S)
+    assert state.open == run_fold.OpenSegment(
+        index=1,
+        kind="step",
+        step="b",
+        label="Beta",
+        started_at=10 * S,
+        event_id=e(1, "next", 10, seg=0).id.lower(),
+        opened_by="next",
+    )
+    assert state.last_activity_at == 10 * S
     assert state.next_step == "c"
 
 

@@ -26,6 +26,15 @@ public struct TopicTimerDTO: Codable, Sendable, Hashable, DomainConvertible {
     public var steps: [StepDTO]
     public var laps: [LapTypeDTO]
     public var variables: [VariableDTO]
+    /// run-epic.md §1.6: the automatic end's limit and the run's noun; null when unset.
+    @RequiredKey public var autoEndMs: Int?
+    @RequiredKey public var runNoun: String?
+
+    enum CodingKeys: String, CodingKey {
+        case steps, laps, variables
+        case autoEndMs = "auto_end_ms"
+        case runNoun = "run_noun"
+    }
 
     public struct StepDTO: Codable, Sendable, Hashable {
         public var key: String
@@ -37,6 +46,13 @@ public struct TopicTimerDTO: Codable, Sendable, Hashable, DomainConvertible {
         public var key: String
         public var label: String
         public var alerts: [AlertDTO]
+        /// run-epic.md §1.7: the type's target per run; null when unset.
+        @RequiredKey public var targetMs: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case key, label, alerts
+            case targetMs = "target_ms"
+        }
     }
 
     public struct VariableDTO: Codable, Sendable, Hashable {
@@ -69,16 +85,22 @@ public struct TopicTimerDTO: Codable, Sendable, Hashable, DomainConvertible {
     /// test servers that use this don't evaluate expressions).
     public init(_ timer: TopicTimer) {
         steps = timer.steps.map { StepDTO(key: $0.key, label: $0.label, alerts: $0.alerts.map(AlertDTO.init)) }
-        laps = timer.laps.map { LapTypeDTO(key: $0.key, label: $0.label, alerts: $0.alerts.map(AlertDTO.init)) }
+        laps = timer.laps.map {
+            LapTypeDTO(key: $0.key, label: $0.label, alerts: $0.alerts.map(AlertDTO.init), targetMs: $0.targetMs)
+        }
         variables = timer.variables.map { VariableDTO(name: $0.name, ms: $0.ms) }
+        autoEndMs = timer.autoEndMs
+        runNoun = timer.runNoun
     }
 
     public func toDomain() -> TopicTimer {
         TopicTimer(
             steps: steps.map { TopicTimer.Step(key: $0.key, label: $0.label, alerts: $0.alerts.map(\.domain)) },
-            laps: laps.map { TopicTimer.LapType(key: $0.key, label: $0.label, alerts: $0.alerts.map(\.domain)) },
-            variables: variables.map { TopicTimer.Variable(name: $0.name, ms: $0.ms) }
-        )
+            laps: laps.map {
+                TopicTimer.LapType(key: $0.key, label: $0.label, alerts: $0.alerts.map(\.domain), targetMs: $0.targetMs)
+            },
+            variables: variables.map { TopicTimer.Variable(name: $0.name, ms: $0.ms) }, autoEndMs: autoEndMs,
+            runNoun: runNoun)
     }
 }
 

@@ -46,6 +46,7 @@ const entry = (id: string, topicId: string): EntryOut => ({
   meta: {},
   answers: [],
   timing: null,
+  excluded: false,
 });
 
 const json = (body: unknown) =>

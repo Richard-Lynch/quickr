@@ -103,6 +103,7 @@ def entry_out(s: Entry) -> EntryOut:
         meta=s.meta,
         answers=[_answer_out(a) for a in s.answers],
         timing=None if s.timing is None else Timing.model_validate(s.timing),
+        excluded=s.excluded,
     )
 
 
@@ -191,6 +192,7 @@ async def create_entry(db: AsyncSession, ref: str, body: EntryCreate, channel: C
         captured_at=body.captured_at or func.now(),
         notes=body.notes,
         meta=body.meta,
+        excluded=bool(body.excluded),
         answers=answer_rows(topic.id, typed),
     )
     db.add(entry)
@@ -270,6 +272,8 @@ async def update_entry(db: AsyncSession, entry_id: UUID, body: EntryUpdate) -> E
         s.notes = body.notes
     if body.meta is not None:
         s.meta = body.meta
+    if body.excluded is not None:
+        s.excluded = body.excluded
     if timing is not None:
         s.timing = run_fold.timing_json(timing)
         s.captured_at = run_fold.from_ms(timing.ended_at)  # T1
@@ -294,6 +298,7 @@ def fold_timer(timer: StoredTimer | None) -> run_fold.Timer:
     return run_fold.Timer(
         steps=tuple(run_fold.Step(s.key, s.label) for s in timer.steps),
         laps=tuple(run_fold.LapType(lap.key, lap.label) for lap in timer.laps),
+        auto_end_ms=timer.auto_end_ms,
     )
 
 

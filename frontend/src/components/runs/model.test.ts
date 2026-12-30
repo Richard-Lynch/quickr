@@ -643,7 +643,10 @@ describe('resumable (timers2.md glossary "Resumable", OQ-1, A15; R18)', () => {
         skipped: [],
         pauses: [],
         terminal_id: opts.terminal === undefined ? `${id}-stop` : opts.terminal,
+        marks: [],
+        auto_ended: false,
       },
+      excluded: false,
     };
   };
   /** A pre-v2 stored timing: no `terminal_id` key at all (A12). */

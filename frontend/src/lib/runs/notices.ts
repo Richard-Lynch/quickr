@@ -32,6 +32,8 @@ const TAP_NAMES: Record<RunEventPayload['event']['type'], string> = {
   reopen: 'Resume',
   remove: 'Remove',
   move: 'Move',
+  mark: 'Mark',
+  exclude: 'Bad data',
 };
 
 function clockTime(iso: string): string {

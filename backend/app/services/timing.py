@@ -86,6 +86,8 @@ def _out(t: timing_stats.TopicTiming) -> TopicTiming:
                 best_ms=s.best_ms,
                 median_ms=s.median_ms,
                 mean_ms=s.mean_ms,
+                target_ms=s.target_ms,
+                runs_met=s.runs_met,
             )
             for s in t.lap_types
         ],
@@ -103,7 +105,11 @@ def _out(t: timing_stats.TopicTiming) -> TopicTiming:
                 complete=p.complete,
                 steps=dict(p.steps),
                 lap_types=dict(p.lap_types),
+                excluded=p.excluded,
+                counted_ms=p.counted_ms,
+                cycles=p.cycles,
             )
             for p in t.series
         ],
+        excluded_runs=t.excluded_runs,
     )

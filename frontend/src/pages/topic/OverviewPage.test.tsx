@@ -38,9 +38,32 @@ const entriesFixture = (JSON.parse(entriesRaw) as { body: EntryPage }).body;
 const seriesFixture = (JSON.parse(seriesRaw) as { body: QuestionSeries }).body;
 const enumSeriesFixture = (JSON.parse(enumSeriesRaw) as { body: QuestionSeries }).body;
 const vectors = JSON.parse(vectorsRaw) as { cases: { name: string; expected: TopicTiming }[] };
-const renamed = vectors.cases.find((c) => c.name === 'renamed-and-removed-steps')?.expected;
+/**
+ * A vector's expected stats as the server sends them. The vectors come from the pure stats
+ * function, which doesn't carry the level-4 fields yet (run-epic.md §1.1): they get the API's
+ * defaults here, and a vector that has them keeps its own.
+ */
+const served = (t: TopicTiming | undefined): TopicTiming | undefined =>
+  t && {
+    ...t,
+    excluded_runs: (t as Partial<TopicTiming>).excluded_runs ?? 0,
+    lap_types: t.lap_types.map((l) => {
+      const own: Partial<typeof l> = l;
+      return { ...l, target_ms: own.target_ms ?? null, runs_met: own.runs_met ?? 0 };
+    }),
+    series: t.series.map((p) => {
+      const own: Partial<typeof p> = p;
+      return {
+        ...p,
+        excluded: own.excluded ?? false,
+        counted_ms: own.counted_ms ?? p.active_ms,
+        cycles: own.cycles ?? 0,
+      };
+    }),
+  };
+const renamed = served(vectors.cases.find((c) => c.name === 'renamed-and-removed-steps')?.expected);
 /** A run/rest cycle (timers2.md's `tiktok` timer: no steps, lap types Run and Rest). */
-const tiktok = vectors.cases.find((c) => c.name === 'lap_types_cycle')?.expected;
+const tiktok = served(vectors.cases.find((c) => c.name === 'lap_types_cycle')?.expected);
 
 const topic: TopicDetail = {
   id: '6f1c0000-0000-4000-8000-000000000001',

@@ -63,6 +63,9 @@ def normalised(timer: dict[str, Any], *, stored: bool = False) -> dict[str, Any]
     return out
 
 
+# run-epic.md §1.6: a timer that sets neither reads back with both null.
+NO_RUN_EPIC: dict[str, Any] = {"auto_end_ms": None, "run_noun": None}
+
 # --- the v1 shape and normalisation (§1.4) ----------------------------------------------------
 
 
@@ -76,8 +79,14 @@ def test_v1_shape_is_accepted_and_normalised(stored: bool) -> None:
         ],
         "laps": [],
         "variables": [],
+        **NO_RUN_EPIC,
     }
-    assert normalised({"steps": []}, stored=stored) == {"steps": [], "laps": [], "variables": []}
+    assert normalised({"steps": []}, stored=stored) == {
+        "steps": [],
+        "laps": [],
+        "variables": [],
+        **NO_RUN_EPIC,
+    }
 
 
 def test_output_is_normalised_with_at_ms_and_lowercase_names() -> None:
@@ -105,10 +114,12 @@ def test_output_is_normalised_with_at_ms_and_lowercase_names() -> None:
                     {"key": "half", "label": "Half", "at": "T/2", "at_ms": 30_000},
                     {"key": "full", "label": "Full", "at": "T", "at_ms": 60_000},
                 ],
+                "target_ms": None,
             },
-            {"key": "rest", "label": "Rest", "alerts": []},
+            {"key": "rest", "label": "Rest", "alerts": [], "target_ms": None},
         ],
         "variables": [{"name": "t", "ms": 60_000}, {"name": "rest", "ms": 30_000}],
+        **NO_RUN_EPIC,
     }
 
 
@@ -368,10 +379,12 @@ V2_OUT = {
             "key": "run",
             "label": "Run",
             "alerts": [{"key": "half", "label": "Half", "at": "t/2", "at_ms": 30_000}],
+            "target_ms": None,
         },
-        {"key": "rest", "label": "Rest", "alerts": []},
+        {"key": "rest", "label": "Rest", "alerts": [], "target_ms": None},
     ],
     "variables": [{"name": "t", "ms": 60_000}, {"name": "rest", "ms": 30_000}],
+    **NO_RUN_EPIC,
 }
 
 
@@ -434,7 +447,12 @@ async def test_a_stored_v1_timer_reads_back_as_v2(client: httpx.AsyncClient, db:
     await make_topic(client, "Dishwasher", questions=Q, timer=v1)
     await db.execute(update(TopicVersion).values(timer=v1))  # as a v1 server stored it
     await db.commit()
-    out = {"steps": [{"key": "load", "label": "Load", "alerts": []}], "laps": [], "variables": []}
+    out = {
+        "steps": [{"key": "load", "label": "Load", "alerts": []}],
+        "laps": [],
+        "variables": [],
+        **NO_RUN_EPIC,
+    }
     assert (await client.get("/topics/dishwasher")).json()["timer"] == out
     assert [v["timer"] for v in (await client.get("/topics/dishwasher/versions")).json()] == [out]
     r = await client.post(
@@ -452,4 +470,5 @@ def test_parse_timer_of_a_v1_row() -> None:
         "steps": [{"key": "a", "label": "A", "alerts": []}],
         "laps": [],
         "variables": [],
+        **NO_RUN_EPIC,
     }

@@ -21,6 +21,8 @@ public enum RunNoticeText {
         case .reopen: "Resume"
         case .remove: "Remove"
         case .move: "Move"
+        case .mark: "Mark"
+        case .exclude: "Bad data"
         }
     }
 

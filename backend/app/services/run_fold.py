@@ -40,8 +40,22 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 type EventType = Literal[
-    "start", "next", "lap", "skip", "pause", "resume", "stop", "finish", "discard", "reopen", "remove", "move"
+    "start",
+    "next",
+    "lap",
+    "skip",
+    "pause",
+    "resume",
+    "stop",
+    "finish",
+    "discard",
+    "reopen",
+    "remove",
+    "move",
+    "mark",
+    "exclude",
 ]
+type Gap = Literal["pause", "active"]
 type VoidReason = Literal[
     "merged",
     "already_closed",
@@ -79,6 +93,8 @@ EVENT_TYPES: frozenset[str] = frozenset(
         "reopen",
         "remove",
         "move",
+        "mark",
+        "exclude",
     }
 )
 MOVE_TARGET_TYPES: frozenset[str] = frozenset({"next", "lap", "pause", "resume"})  # lap-move.md §3.3
@@ -136,6 +152,7 @@ class Timer:
 
     steps: Sequence[Step] = ()
     laps: Sequence[LapType] = ()
+    auto_end_ms: int | None = None  # run-epic.md §1.6: only :func:`auto_end_at` reads it
 
     def __post_init__(self) -> None:  # stored as tuples: hashable, and equal whatever was passed
         object.__setattr__(self, "steps", tuple(self.steps))
@@ -147,7 +164,9 @@ class Event:
     """One stored tap. ``at`` is epoch milliseconds; ``seg`` is set for next, lap and skip,
     ``step`` for skip, ``pause_id`` for resume (§3.2), ``target`` for reopen, remove and move
     (timers2.md §3, lap-move.md §3), ``to`` (epoch milliseconds) for move only: the boundary's
-    new instant (lap-move.md §3.2)."""
+    new instant (lap-move.md §3.2). Fold v6 (run-epic.md §1.1): ``lap_type`` for a lap that names
+    its type, ``label`` and ``kind`` for a mark, ``excluded`` for an exclude, ``gap`` for a reopen
+    (None reads "pause"), ``auto`` for a stop the server made."""
 
     id: str
     type: EventType
@@ -157,6 +176,12 @@ class Event:
     pause_id: str | None = None
     target: str | None = None
     to: int | None = None
+    lap_type: str | None = None
+    label: str | None = None
+    kind: str | None = None
+    excluded: bool | None = None
+    gap: Gap | None = None
+    auto: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,16 +233,44 @@ class Segment:
     lap_type: str | None = None
     event_id: str | None = None
     opened_by: OpenedBy | None = None
+    excluded: bool = False  # run-epic.md §1.4
 
 
 @dataclass(frozen=True, slots=True)
 class OpenSegment:
+    """``event_id`` and ``opened_by`` name its opener, as a :class:`Segment`'s do (None and
+    "start" for the start's segment)."""
+
     index: int
     kind: SegmentKind
     step: str | None
     label: str
     started_at: int
     lap_type: str | None = None
+    excluded: bool = False
+    event_id: str | None = None
+    opened_by: OpenedBy | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Mark:
+    """An applied mark (run-epic.md §1.3): its event id, its instant after any move, its label
+    and its kind ("mark" when the event carried none)."""
+
+    id: str
+    at: int
+    label: str | None = None
+    kind: str = "mark"
+
+
+@dataclass(frozen=True, slots=True)
+class Cycle:
+    """One cycle (run-epic.md §1.6): its 1-based ``number`` and the half-open range
+    ``[start, end)`` of indices, into the segments given to :func:`cycles`, of its laps."""
+
+    number: int
+    start: int
+    end: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,7 +282,10 @@ class RunState:
     events are left out (the server decides them). ``terminal_id`` is the applied stop that
     closed the run: None while open, after a reopen, and for a discarded run.
     ``next_lap_type`` is the type of the lap a ``lap`` tap would open now (None when untyped
-    or the run isn't open); ``lap_count`` the closed lap segments.
+    or the run isn't open); ``lap_count`` the closed lap segments. ``marks`` are the applied
+    marks, by instant then id. ``last_activity_at`` is the latest instant something happened in
+    an open run (run-epic.md §1.6): the open segment's start, the last closed pause's end, the
+    last applied reopen's ``at``; None once the run is closed.
     """
 
     status: Status
@@ -245,6 +301,8 @@ class RunState:
     terminal_id: str | None
     next_lap_type: str | None
     lap_count: int
+    marks: tuple[Mark, ...] = ()
+    last_activity_at: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +320,8 @@ class Timing:
     skipped: tuple[str, ...]
     pauses: tuple[Pause, ...]
     terminal_id: str | None = None
+    marks: tuple[Mark, ...] = ()
+    auto_ended: bool = False
 
 
 # --- the fold ---------------------------------------------------------------------------
@@ -468,6 +528,8 @@ def _arrival_pass(
             reason = st.move(e)
             if reason is None:
                 continue  # its effect is pass 3's
+        elif e.type in ("mark", "exclude"):
+            reason = None  # accepted; fold v6 gives them their effect (run-epic.md §1.3, §1.4)
         else:
             st.accepted.append(e)  # next, lap, skip, pause, resume
             continue
@@ -660,6 +722,8 @@ class _Clock:
                 label=label,
                 started_at=self.open_start,
                 lap_type=lap_type,
+                event_id=self.open_event[0],
+                opened_by=self.open_event[1],
             )
             if laps:  # the lap a `lap` tap would open now
                 next_lap_type = lap_typing(lap_count + (1 if step is None else 0) + 1, laps)[0]
@@ -677,6 +741,9 @@ class _Clock:
             terminal_id=terminal_id,
             next_lap_type=next_lap_type,
             lap_count=lap_count,
+            last_activity_at=None
+            if open_seg is None
+            else max([self.open_start, *(p.end for p in self.pauses)]),
         )
 
 
@@ -805,6 +872,34 @@ def _segments(
             )
         )
     return out
+
+
+# --- cycles and auto-end (run-epic.md §1.6) ----------------------------------------------
+
+
+def cycles(segments: Sequence[Segment | OpenSegment], laps: Sequence[LapType]) -> list[Cycle]:
+    """The cycles of ``segments`` (in time order; the open segment may be appended): a new cycle
+    starts at every lap whose type is the timer's first lap type, and at the first lap. Steps
+    belong to no cycle. With fewer than two lap types there are no cycles."""
+    if len(laps) < 2:
+        return []
+    first = laps[0].key
+    starts = [
+        i
+        for i, s in enumerate(segments)
+        if s.kind == "lap" and (s.lap_type == first or not any(p.kind == "lap" for p in segments[:i]))
+    ]
+    ends = [*starts[1:], len(segments)]
+    return [Cycle(n + 1, start, end) for n, (start, end) in enumerate(zip(starts, ends, strict=True))]
+
+
+def auto_end_at(state: RunState, timer: Timer) -> int | None:
+    """The instant a running run becomes due for its automatic end: ``last_activity_at`` plus
+    the timer's ``auto_end_ms``. None when the timer has none, and when the run is paused or
+    closed (a paused run is never due)."""
+    if timer.auto_end_ms is None or state.status != "running" or state.last_activity_at is None:
+        return None
+    return state.last_activity_at + timer.auto_end_ms
 
 
 # --- timing -----------------------------------------------------------------------------
@@ -938,7 +1033,12 @@ def segment_json(s: Segment) -> dict[str, Any]:
         "lap_type": s.lap_type,
         "event_id": s.event_id,
         "opened_by": s.opened_by,
+        "excluded": s.excluded,
     }
+
+
+def mark_json(m: Mark) -> dict[str, Any]:
+    return {"id": m.id, "at": format_instant(m.at), "label": m.label, "kind": m.kind}
 
 
 def pause_json(p: Pause) -> dict[str, Any]:
@@ -977,6 +1077,9 @@ def state_json(state: RunState) -> dict[str, Any]:
             "label": o.label,
             "started_at": format_instant(o.started_at),
             "lap_type": o.lap_type,
+            "excluded": o.excluded,
+            "event_id": o.event_id,
+            "opened_by": o.opened_by,
         },
         "next_step": state.next_step,
         "paused_since": None if state.paused_since is None else format_instant(state.paused_since),
@@ -987,6 +1090,10 @@ def state_json(state: RunState) -> dict[str, Any]:
         "terminal_id": state.terminal_id,
         "next_lap_type": state.next_lap_type,
         "lap_count": state.lap_count,
+        "marks": [mark_json(m) for m in state.marks],
+        "last_activity_at": None
+        if state.last_activity_at is None
+        else format_instant(state.last_activity_at),
     }
 
 
@@ -1002,13 +1109,16 @@ def timing_json(t: Timing) -> dict[str, Any]:
         "skipped": list(t.skipped),
         "pauses": [pause_json(p) for p in t.pauses],
         "terminal_id": t.terminal_id,
+        "marks": [mark_json(m) for m in t.marks],
+        "auto_ended": t.auto_ended,
     }
 
 
 def timing_from_json(d: Mapping[str, Any]) -> Timing:
     """A stored timing. The v2 fields (``terminal_id``, ``lap_type``, ``event_id``,
     ``opened_by``, a pause's ``id``) are None when absent: a pre-v2 stored timing (§3.3); so are
-    a pause's v5 ``start_id`` and ``end_id`` on a pre-v5 one (lap-move.md §3.2)."""
+    a pause's v5 ``start_id`` and ``end_id`` on a pre-v5 one (lap-move.md §3.2). A pre-v6 one has
+    no ``excluded``, ``marks`` or ``auto_ended``: false, none and false (run-epic.md §1.1)."""
     return Timing(
         started_at=parse_instant(d["started_at"]),
         ended_at=parse_instant(d["ended_at"]),
@@ -1028,6 +1138,7 @@ def timing_from_json(d: Mapping[str, Any]) -> Timing:
                 lap_type=s.get("lap_type"),
                 event_id=s.get("event_id"),
                 opened_by=s.get("opened_by"),
+                excluded=bool(s.get("excluded", False)),
             )
             for s in d["segments"]
         ),
@@ -1043,6 +1154,11 @@ def timing_from_json(d: Mapping[str, Any]) -> Timing:
             for p in d["pauses"]
         ),
         terminal_id=d.get("terminal_id"),
+        marks=tuple(
+            Mark(m["id"], parse_instant(m["at"]), m.get("label"), m.get("kind") or "mark")
+            for m in d.get("marks") or ()
+        ),
+        auto_ended=bool(d.get("auto_ended", False)),
     )
 
 

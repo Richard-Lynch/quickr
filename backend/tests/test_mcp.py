@@ -679,7 +679,7 @@ async def test_create_and_publish_take_the_v2_timer(mcp_client: Client[Any]) -> 
     )
     assert (published["current_version"], published["timer"]["laps"]) == (
         2,
-        [{"key": "run", "label": "Jog", "alerts": []}],
+        [{"key": "run", "label": "Jog", "alerts": [], "target_ms": None}],
     )
     bad = {**TIMER_V2, "laps": [{"key": "warm_up", "label": "Dup", "alerts": []}]}
     with pytest.raises(ToolError, match="warm_up"):

@@ -39,6 +39,7 @@ from app.schemas.limits import (
     INT64_MIN,
     KEY_PATTERN,
     MAX_ALERTS,
+    MAX_AUTO_END_MS,
     MAX_DECIMALS,
     MAX_ENUM_OPTIONS,
     MAX_EXPR_LENGTH,
@@ -49,10 +50,12 @@ from app.schemas.limits import (
     MAX_SHORT_LABEL_LENGTH,
     MAX_STEPS,
     MAX_STR_LENGTH,
+    MAX_TARGET_MS,
     MAX_UNIT_LENGTH,
     MAX_VAR_NAME_LENGTH,
     MAX_VARIABLE_MS,
     MAX_VARIABLES,
+    MIN_AUTO_END_MS,
     RESERVED_VAR_NAMES,
     VAR_NAME_PATTERN,
 )
@@ -346,6 +349,11 @@ class LapType(StrictModel):
     key: QuestionKey
     label: ShortLabel
     alerts: Alerts
+    target_ms: Annotated[StrictInt, Field(ge=1, le=MAX_TARGET_MS)] | None = Field(
+        default=None,
+        description="The target for this lap type's total counted time in one run (run-epic.md §1.7); "
+        "null: none.",
+    )
 
 
 class Timer(StrictModel):
@@ -361,6 +369,14 @@ class Timer(StrictModel):
         Field(max_length=MAX_LAP_TYPES, default_factory=list, description="None: laps are untyped."),
     ]
     variables: Annotated[list[Variable], Field(max_length=MAX_VARIABLES, default_factory=list)]
+    auto_end_ms: Annotated[StrictInt, Field(ge=MIN_AUTO_END_MS, le=MAX_AUTO_END_MS)] | None = Field(
+        default=None,
+        description="A running run whose open segment has seen no activity for this long is stopped "
+        "by the server (run-epic.md §1.6); null: off.",
+    )
+    run_noun: ShortLabel | None = Field(
+        default=None, description="What a run of this topic is called ('Bowl'); null: 'run'."
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Self:

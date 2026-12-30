@@ -148,7 +148,7 @@ public enum RunFold {
     public static func overlay(_ state: RunState, events: [RunEvent], pauseId: String? = nil) -> RunState {
         var s = state
         var pauseId = pauseId?.lowercased()
-        let leftOut: Set<RunEventType> = [.next, .skip, .reopen, .remove, .move]
+        let leftOut: Set<RunEventType> = [.next, .skip, .reopen, .remove, .move, .mark, .exclude]
         let mine = events.filter { s.effects[$0.id.lowercased()] == nil && !leftOut.contains($0.type) }
         func inRange(_ e: RunEvent) -> VoidReason? {
             if e.at < s.startedAt { return .beforeStart }
@@ -209,7 +209,9 @@ public enum RunFold {
             if e.seg != s.segments.count { return .stale }
             overlayClose(&s, at: e.at)
             s.open = RunOpenSegment(
-                index: s.segments.count, kind: .lap, step: nil, label: lapLabel(s.lapCount + 1), startedAt: e.at)
+                index: s.segments.count, kind: .lap, step: nil, label: lapLabel(s.lapCount + 1), startedAt: e.at,
+                eventId: e.id.lowercased(), openedBy: .lap)
+            s.lastActivityAt = e.at
             s.nextLapType = nil  // untyped until the version is stored
         case .pause:
             if s.pausedSince != nil { return .alreadyPaused }
@@ -223,6 +225,7 @@ public enum RunFold {
             s.pauses.append(RunPause(start: since, end: e.at, id: open))
             s.pausedSince = nil
             s.status = .running
+            s.lastActivityAt = max(s.lastActivityAt ?? e.at, e.at)
             pauseId = nil
         default:
             break
@@ -345,6 +348,9 @@ public enum RunFold {
                         accepted.append(e)
                         continue
                     case .finish: continue
+                    // Fold v6 (run-epic.md §1.3, §1.4), skeleton: accepted, with no effect on the
+                    // state yet. Stream 2 (ports) folds them.
+                    case .mark, .exclude: reason = nil
                     }
                 }
                 effects[eid] = RunEffect(reason)
@@ -527,7 +533,7 @@ public enum RunFold {
                 if pausedSince == nil { return .notPaused }
                 if named != pauseId { return .stale }  // it ends an older pause, or one the gap took over
                 endPause(at: e.at, endId: eid)
-            case .start, .stop, .discard, .finish, .reopen, .remove, .move:  // never reach pass 2
+            case .start, .stop, .discard, .finish, .reopen, .remove, .move, .mark, .exclude:  // never reach pass 2
                 preconditionFailure("\(e.type) in pass 2")
             }
             return nil
@@ -576,7 +582,8 @@ public enum RunFold {
                     openStep.map { (nil, $0.label) } ?? lapTyping(lapCount + 1, laps)
                 open = RunOpenSegment(
                     index: closed.count, kind: openStep == nil ? .lap : .step, step: openStep?.key,
-                    label: typing.label, startedAt: openStart, lapType: typing.lapType)
+                    label: typing.label, startedAt: openStart, lapType: typing.lapType, eventId: openEvent.id,
+                    openedBy: openEvent.by)
                 if !laps.isEmpty {  // the lap a `lap` tap would open now
                     nextLapType = lapTyping(lapCount + (openStep == nil ? 1 : 0) + 1, laps).lapType
                 }
@@ -585,7 +592,11 @@ public enum RunFold {
                 status: status, startedAt: startedAt, endedAt: endedAt, open: open,
                 nextStep: open != nil ? pending.first?.key : nil, pausedSince: pausedSince, segments: segments,
                 skipped: skipped, pauses: pauses, effects: effects, terminalId: terminalId, nextLapType: nextLapType,
-                lapCount: lapCount)
+                lapCount: lapCount,
+                // Skeleton (run-epic.md §1.6), as the server's: the open segment's start or the last
+                // closed pause's end, whichever is later; nil once closed. Stream 2 (ports) adds the
+                // last applied reopen.
+                lastActivityAt: open == nil ? nil : pauses.map(\.end).reduce(openStart, max))
         }
     }
 

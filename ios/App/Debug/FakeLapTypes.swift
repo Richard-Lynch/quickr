@@ -35,9 +35,9 @@ enum FakeLapTypes {
           "type": "int", "unit": null}]
         """#
     static let timer = #"""
-        {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": []},
-                               {"key": "rest", "label": "Rest", "alerts": []}],
-         "variables": []}
+        {"steps": [], "laps": [{"key": "run", "label": "Run", "alerts": [], "target_ms": null},
+                               {"key": "rest", "label": "Rest", "alerts": [], "target_ms": null}],
+         "variables": [], "auto_end_ms": null, "run_noun": null}
         """#
     static let lapTypes: [TopicTimer.LapType] = [.init(key: "run", label: "Run"), .init(key: "rest", label: "Rest")]
 
@@ -151,7 +151,7 @@ enum FakeLapTypes {
             "id": run.id.wireString, "topic_id": topicId.wireString, "version": 1, "revision": 1, "source": "ios",
             "channel": "ios", "captured_at": end, "created_at": end, "updated_at": end, "notes": "",
             "meta": [String: String](), "answers": [["key": "effort", "type": "int", "value": run.effort]],
-            "timing": timingJSON(timing),
+            "timing": timingJSON(timing), "excluded": false,
         ]
     }
 
@@ -160,13 +160,14 @@ enum FakeLapTypes {
         [
             "started_at": RunInstant.format(t.startedAt), "ended_at": RunInstant.format(t.endedAt),
             "active_ms": t.activeMs, "paused_ms": t.pausedMs, "complete": t.complete, "edited": t.edited,
-            "terminal_id": t.terminalId ?? NSNull(),
+            "terminal_id": t.terminalId ?? NSNull(), "marks": [[String: Any]](), "auto_ended": t.autoEnded,
             "segments": t.segments.map { s -> [String: Any] in
                 [
                     "kind": s.kind.rawValue, "step": s.step ?? NSNull(), "label": s.label,
                     "started_at": RunInstant.format(s.startedAt), "ended_at": RunInstant.format(s.endedAt),
                     "active_ms": s.activeMs, "paused_ms": s.pausedMs, "lap_type": s.lapType ?? NSNull(),
                     "event_id": s.eventId ?? NSNull(), "opened_by": s.openedBy?.rawValue ?? NSNull(),
+                    "excluded": s.excluded,
                 ]
             },
             "skipped": t.skipped,

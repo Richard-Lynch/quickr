@@ -217,7 +217,11 @@ async def test_start_creates_a_running_run(client: httpx.AsyncClient) -> None:
         "label": "Shower",
         "started_at": "2026-10-23T08:00:00Z",
         "lap_type": None,
+        "excluded": False,
+        "event_id": None,
+        "opened_by": "start",
     }
+    assert out["state"]["last_activity_at"] == "2026-10-23T08:00:00Z"
     assert out["state"]["next_step"] == "breakfast"
     assert (out["state"]["terminal_id"], out["state"]["next_lap_type"], out["state"]["lap_count"]) == (
         None,
@@ -234,6 +238,12 @@ async def test_start_creates_a_running_run(client: httpx.AsyncClient) -> None:
             "pause_id": None,
             "target": None,
             "to": None,
+            "lap_type": None,
+            "label": None,
+            "kind": None,
+            "excluded": None,
+            "gap": None,
+            "auto": None,
             "arrival": out["events"][0]["arrival"],
             "effect": "applied",
             "reason": None,
@@ -986,3 +996,124 @@ async def test_reads_see_one_snapshot(
     assert [e["type"] for e in out["events"]] == ["start"]  # the snapshot from before the tap
     assert set(out["state"]["effects"]) == {run.id}
     assert [e["type"] for e in (await run.get())["events"]] == ["start", "pause"]
+
+
+# --- run-epic.md §1: api_level 4 (the wire) ---------------------------------------------------
+
+SMOKE = {
+    "steps": [],
+    "laps": [
+        {"key": "inhale", "label": "Inhale", "target_ms": 120_000},
+        {"key": "hold", "label": "Hold"},
+        {"key": "exhale", "label": "Exhale"},
+        {"key": "rest", "label": "Rest"},
+    ],
+    "auto_end_ms": 300_000,
+    "run_noun": "Bowl",
+}
+LEVEL_3_IOS = {"X-QuickR-Client": "ios; level=3; build=20261229.223336", "X-QuickR-Channel": "ios"}
+
+
+async def smoke(client: httpx.AsyncClient) -> dict[str, Any]:
+    return await timed(client, "Smoke", timer=SMOKE)
+
+
+async def test_timer_carries_targets_auto_end_and_noun(client: httpx.AsyncClient) -> None:
+    topic = await smoke(client)
+    r = await client.get(f"/topics/{topic['slug']}/versions")
+    assert r.status_code == 200, r.text
+    timer = r.json()[0]["timer"]
+    assert (timer["auto_end_ms"], timer["run_noun"]) == (300_000, "Bowl")
+    assert [lap["target_ms"] for lap in timer["laps"]] == [120_000, None, None, None]
+    for bad in ({"auto_end_ms": 59_999}, {"auto_end_ms": 86_400_001}, {"run_noun": ""}):
+        r = await client.post("/topics", json={"name": "X", "questions": [], "timer": {"steps": [], **bad}})
+        assert r.status_code == 422, r.text
+
+
+async def test_level3_client_gets_426_for_typed_lap(client: httpx.AsyncClient) -> None:
+    run = Driver(client, await smoke(client))
+    await run.start()
+    body = {"id": str(uuid4()), "type": "lap", "at": at(10), "seg": 0, "lap_type": "rest"}
+    before = await event_count()
+    r = await client.post(f"/runs/{run.id}/events", json=body, headers=LEVEL_3_IOS)
+    assert r.status_code == 426, r.text
+    assert r.json()["code"] == "client_outdated"
+    assert await event_count() == before
+    result = await run.post(body)  # no client headers: not checked
+    assert result["event"]["effect"] == "applied"
+    assert result["run"]["events"][-1]["lap_type"] == "rest"
+
+
+async def test_lap_type_unknown_key_is_422(client: httpx.AsyncClient) -> None:
+    run = Driver(client, await smoke(client))
+    await run.start()
+    before = await event_count()
+    r = await run.tap("lap", 10, seg=0, lap_type="sip", status=422)
+    assert r["errors"][0]["loc"] == ["lap_type"]
+    # A timer with no lap types takes none (§1.2 rule 0).
+    plain = Driver(client, await timed(client, "Plain"))
+    await plain.start()
+    await plain.tap("lap", 10, seg=0, lap_type="rest", status=422)
+    # Only a lap carries it.
+    await run.tap("pause", 10, lap_type="rest", status=422)
+    assert await event_count() == before + 1  # plain's start
+
+
+async def test_client_cannot_send_auto_stop(client: httpx.AsyncClient) -> None:
+    run = Driver(client, await smoke(client))
+    await run.start()
+    before = await event_count()
+    await run.tap("stop", 10, auto=True, status=422)
+    assert await event_count() == before
+    stopped = await run.tap("stop", 10)
+    assert stopped["run"]["events"][-1]["auto"] is None
+
+
+async def test_level_4_fields_are_stored_echoed_and_replayed(client: httpx.AsyncClient) -> None:
+    run = Driver(client, await smoke(client))
+    await run.start()
+    lap, mark, exclude = str(uuid4()), str(uuid4()), str(uuid4())
+    await run.tap("lap", 10, id=lap, seg=0, lap_type="rest")
+    await run.post({"id": mark, "type": "mark", "at": at(12), "label": "cough", "kind": "mark"})
+    await run.tap("exclude", 13, id=exclude, target=lap, excluded=True)
+    events = {e["id"]: e for e in (await run.get())["events"]}
+    assert events[lap]["lap_type"] == "rest"
+    assert (events[mark]["label"], events[mark]["kind"]) == ("cough", "mark")
+    assert (events[exclude]["target"], events[exclude]["excluded"]) == (lap, True)
+    assert events[run.id]["lap_type"] is None
+    assert events[run.id]["gap"] is None
+    # The same event again is a replay; a new value under a used id is a conflict (§1.1).
+    await run.tap("lap", 10, id=lap, seg=0, lap_type="rest")
+    await run.tap("lap", 10, id=lap, seg=0, lap_type="hold", status=409)
+    await run.tap("lap", 10, id=lap, seg=0, status=409)
+    await run.post({"id": mark, "type": "mark", "at": at(12), "label": "sneeze", "kind": "mark"}, status=409)
+    await run.tap("exclude", 13, id=exclude, target=lap, excluded=False, status=409)
+    # Each field belongs to one type; an exclude needs its flag.
+    await run.tap("lap", 20, seg=1, label="x", status=422)
+    await run.tap("lap", 20, seg=1, excluded=True, status=422)
+    await run.tap("lap", 20, seg=1, gap="active", status=422)
+    await run.tap("mark", 20, lap_type="rest", status=422)
+    await run.tap("exclude", 20, target=lap, status=422)
+    await run.tap("exclude", 20, excluded=True, status=422)
+    stop = (await run.tap("stop", 30))["run"]["state"]["terminal_id"]
+    reopen = str(uuid4())
+    reopened = await run.tap("reopen", 40, id=reopen, target=stop, gap="active")
+    assert reopened["run"]["events"][-1]["gap"] == "active"
+    await run.tap("reopen", 40, id=reopen, target=stop, status=409)  # sent without the gap
+    await run.tap("reopen", 50, target=stop, gap="sideways", status=422)
+
+
+async def test_entry_excluded_is_stored(client: httpx.AsyncClient) -> None:
+    topic = await make_topic(client, questions=OPTIONAL)
+    r = await client.post(f"/topics/{topic['slug']}/entries", json={"answers": {}})
+    assert r.status_code == 201, r.text
+    entry = r.json()
+    assert entry["excluded"] is False
+    r = await client.patch(f"/entries/{entry['id']}", json={"excluded": True})
+    assert r.status_code == 200, r.text
+    assert (r.json()["excluded"], r.json()["revision"]) == (True, entry["revision"] + 1)
+    r = await client.patch(f"/entries/{entry['id']}", json={"notes": "kept"})
+    assert r.json()["excluded"] is True  # absent: unchanged
+    r = await client.post(f"/topics/{topic['slug']}/entries", json={"answers": {}, "excluded": True})
+    assert r.status_code == 201
+    assert r.json()["excluded"] is True

@@ -459,6 +459,9 @@ function targetOf(run: LocalRun, type: TapType, opts: TapOptions): Partial<RunEv
     }
     case 'move': // its window needs the run's events: `moveRun`
       return null;
+    case 'mark': // run-epic.md §1.3, §1.4: the PWA sends neither yet
+    case 'exclude':
+      return null;
   }
 }
 

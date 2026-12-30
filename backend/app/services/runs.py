@@ -157,6 +157,12 @@ async def run_out(db: AsyncSession, run: Run) -> RunOut:
                 pause_id=e.pause_id,
                 target=e.target_id,
                 to=e.to_at,
+                lap_type=e.lap_type,
+                label=e.label,
+                kind=e.kind,
+                excluded=e.excluded,
+                gap=_gap(e),
+                auto=e.auto,
                 arrival=e.arrival,
                 effect=effects[str(e.id)]["effect"],
                 reason=effects[str(e.id)]["reason"],
@@ -232,6 +238,8 @@ async def record_event(db: AsyncSession, run_id: UUID, body: RunEventIn, channel
     if await db.get(RunEvent, body.id) is not None:
         return Recorded(await _replay(db, run, body, at), created=False, replayed=True)
     await _check_capacity(db, run)
+    if body.lap_type is not None:
+        await _check_lap_type(db, run, body.lap_type)
     target = body.target
     if body.type == "reopen":
         await _check_reopen(db, run)
@@ -253,6 +261,17 @@ async def record_event(db: AsyncSession, run_id: UUID, body: RunEventIn, channel
     result = await _result(db, run, body.id)
     reopened = body.type == "reopen" and not was_open and run.status in OPEN
     return Recorded(result, created=False, reopened=reopened)
+
+
+async def _check_lap_type(db: AsyncSession, run: Run, lap_type: str) -> None:
+    """A lap names a lap type of the run's version, or it is refused (run-epic.md §1.2): nothing
+    is stored. A timer with no lap types takes none."""
+    version = await db.get_one(TopicVersion, run.topic_version_id)
+    if all(lap.key != lap_type for lap in entry_svc.version_timer(version).laps):
+        raise InvalidRequest(
+            f"'{lap_type}' is not a lap type of the run's version",
+            [FieldIssue(loc=["lap_type"], message="not a lap type of the run's topic version")],
+        )
 
 
 async def _check_reopen(db: AsyncSession, run: Run) -> None:
@@ -286,6 +305,12 @@ async def _replay(db: AsyncSession, run: Run, body: RunEventIn, at: datetime) ->
         and (None if stored.payload.get("target_resolved") else stored.target_id) == body.target
         and _ms_or_none(stored.to_at) == _ms_or_none(body.to)  # a move's new instant (lap-move.md §3.2)
         and (body.type != "start" or body.topic_id == run.topic_id)
+        # The level-4 request fields (run-epic.md §1.1).
+        and stored.lap_type == body.lap_type
+        and stored.label == body.label
+        and stored.kind == body.kind
+        and stored.excluded == body.excluded
+        and stored.gap == body.gap
     )
     if not same:
         raise EventConflict(
@@ -344,6 +369,11 @@ def _new_event(
         pause_id=body.pause_id,
         target_id=target if target is not None else body.target,
         to_at=None if body.to is None else _ms(body.to),  # truncated like `at` (lap-move.md §3.2)
+        lap_type=body.lap_type,
+        label=body.label,
+        kind=body.kind,
+        excluded=body.excluded,
+        gap=body.gap,
         payload=payload,
         source=body.source or channel.value,
     )
@@ -481,6 +511,14 @@ def _effect_json(effect: Effect) -> dict[str, Any]:
     return {"effect": effect[0], "reason": effect[1]}
 
 
+def _gap(e: RunEvent) -> run_fold.Gap | None:
+    """A reopen's stored ``gap`` (run-epic.md §1.6): the column is text, the request model the
+    only writer."""
+    if e.gap is None:
+        return None
+    return "active" if e.gap == "active" else "pause"
+
+
 def _fold_event(e: RunEvent) -> run_fold.Event:
     return run_fold.Event(
         id=str(e.id),
@@ -491,6 +529,12 @@ def _fold_event(e: RunEvent) -> run_fold.Event:
         pause_id=None if e.pause_id is None else str(e.pause_id),
         target=None if e.target_id is None else str(e.target_id),
         to=None if e.to_at is None else run_fold.to_ms(e.to_at),
+        lap_type=e.lap_type,
+        label=e.label,
+        kind=e.kind,
+        excluded=e.excluded,
+        gap=_gap(e),
+        auto=e.auto,
     )
 
 
@@ -729,7 +773,9 @@ async def _merge_into_entry(
     run_fold.check_timing(projected, captured_at=state.ended_at)  # T1 to T5: a guard on the fold
     timing = run_fold.timing_json(projected)
     entry = await db.get_one(Entry, run.id, populate_existing=True)
-    if entry.timing == timing:
+    # Compared as the fold writes it: a timing stored before fold v6 lacks its fields, and a late
+    # event that changes nothing must not rewrite it (run-epic.md §1.1).
+    if entry.timing is not None and run_fold.timing_json(run_fold.timing_from_json(entry.timing)) == timing:
         return
     entry.timing = timing
     entry.revision += 1

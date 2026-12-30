@@ -29,6 +29,7 @@
         "captured_at": "2026-03-03T07:00:00Z",
         "channel": "api",
         "created_at": "2026-06-01T12:00:00.123456Z",
+        "excluded": false,
         "id": "0f1e2d3c-4b5a-4968-8778-000000000003",
         "meta": {},
         "notes": "Weekend.",
@@ -65,6 +66,7 @@
         "captured_at": "2026-03-02T07:55:00Z",
         "channel": "api",
         "created_at": "2026-06-01T12:00:00.123456Z",
+        "excluded": false,
         "id": "0f1e2d3c-4b5a-4968-8778-000000000002",
         "meta": {},
         "notes": "Edited later.",
@@ -109,6 +111,7 @@
         "captured_at": "2026-03-01T08:05:00Z",
         "channel": "api",
         "created_at": "2026-06-01T12:00:00.123456Z",
+        "excluded": false,
         "id": "0f1e2d3c-4b5a-4968-8778-000000000001",
         "meta": {
           "device": "iphone"

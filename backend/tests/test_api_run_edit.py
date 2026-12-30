@@ -61,7 +61,12 @@ async def patch(client: httpx.AsyncClient, entry: Any, body: dict[str, Any], sta
 
 # --- the edit (§3.8) ------------------------------------------------------------------------------
 
-NO_IDS = {"lap_type": None, "event_id": None, "opened_by": None}  # an edited segment's (timers2.md §3.3)
+NO_IDS = {
+    "lap_type": None,
+    "event_id": None,
+    "opened_by": None,
+    "excluded": False,
+}  # an edited segment's (timers2.md §3.3)
 
 
 async def test_edit_rebuilds_the_timing(client: httpx.AsyncClient) -> None:
@@ -113,6 +118,8 @@ async def test_edit_rebuilds_the_timing(client: httpx.AsyncClient) -> None:
         ],
         # timers2.md §3.3: an edit nulls the segment and pause ids and keeps the terminal stop's.
         "terminal_id": entry["timing"]["terminal_id"],
+        "marks": [],
+        "auto_ended": False,
     }
     assert entry["timing"]["terminal_id"] is not None
     assert edited["captured_at"] == timing["ended_at"]  # T1

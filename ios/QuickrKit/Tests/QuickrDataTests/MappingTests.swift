@@ -49,9 +49,11 @@ private func date(_ text: String) throws -> Date { try #require(WireDate.parse(t
         let json = #"""
             {"steps": [{"key": "warmup", "label": "Warmup", "alerts": [
                 {"key": "half", "label": "Half", "at": "t/2", "at_ms": 30000}]}],
-             "laps": [{"key": "run", "label": "Run", "alerts": []},
-                      {"key": "rest", "label": "Rest", "alerts": [{"key": "go", "label": "Go", "at": "rest", "at_ms": 20000}]}],
-             "variables": [{"name": "t", "ms": 60000}, {"name": "rest", "ms": 20000}]}
+             "laps": [{"key": "run", "label": "Run", "alerts": [], "target_ms": null},
+                      {"key": "rest", "label": "Rest", "target_ms": null,
+                       "alerts": [{"key": "go", "label": "Go", "at": "rest", "at_ms": 20000}]}],
+             "variables": [{"name": "t", "ms": 60000}, {"name": "rest", "ms": 20000}],
+             "auto_end_ms": null, "run_noun": null}
             """#
         let timer = try WireCoding.decoder().decode(TopicTimerDTO.self, from: Data(json.utf8)).toDomain()
         #expect(

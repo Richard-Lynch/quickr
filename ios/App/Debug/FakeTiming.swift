@@ -65,7 +65,7 @@ enum FakeTiming {
             "id": entryId.wireString, "topic_id": morningId.wireString, "version": 1, "revision": revision,
             "source": "ios", "channel": "ios", "captured_at": end, "created_at": end, "updated_at": end, "notes": "",
             "meta": [String: String](), "answers": [["key": "mood", "type": "enum", "value": "good"]],
-            "timing": timingJSON(timing),
+            "timing": timingJSON(timing), "excluded": false,
         ]
     }
 
@@ -77,11 +77,12 @@ enum FakeTiming {
                 [
                     "kind": s.kind.rawValue, "step": s.step ?? NSNull(), "label": s.label,
                     "started_at": RunInstant.format(s.startedAt), "ended_at": RunInstant.format(s.endedAt),
-                    "active_ms": s.activeMs, "paused_ms": s.pausedMs,
+                    "active_ms": s.activeMs, "paused_ms": s.pausedMs, "excluded": s.excluded,
                 ]
             },
             "skipped": t.skipped,
             "pauses": t.pauses.map { ["start": RunInstant.format($0.start), "end": RunInstant.format($0.end)] },
+            "marks": [[String: Any]](), "auto_ended": t.autoEnded,
         ]
     }
 
@@ -187,7 +188,8 @@ enum FakeTiming {
     static func timingStatsJSON(_ s: TimingStats.TopicTiming) -> [String: Any] {
         func value(_ n: Int?) -> Any { n ?? NSNull() }
         return [
-            "runs": s.runs, "complete_runs": s.completeRuns,
+            // run-epic.md §1.4, §1.7 as the skeleton serves them: no bad data, targets or cycles yet.
+            "runs": s.runs, "complete_runs": s.completeRuns, "excluded_runs": 0,
             "total": [
                 "best_ms": value(s.total.bestMs), "median_ms": value(s.total.medianMs),
                 "mean_ms": value(s.total.meanMs),
@@ -202,7 +204,8 @@ enum FakeTiming {
             "lap_types": s.lapTypes.map { type -> [String: Any] in
                 [
                     "key": type.key, "label": type.label, "laps": type.laps, "best_ms": value(type.bestMs),
-                    "median_ms": value(type.medianMs), "mean_ms": value(type.meanMs),
+                    "median_ms": value(type.medianMs), "mean_ms": value(type.meanMs), "target_ms": NSNull(),
+                    "runs_met": 0,
                 ]
             },
             "laps": [
@@ -214,7 +217,8 @@ enum FakeTiming {
                 [
                     "entry_id": p.entryId, "captured_at": RunInstant.format(p.capturedAt),
                     "started_at": RunInstant.format(p.startedAt), "active_ms": p.activeMs, "paused_ms": p.pausedMs,
-                    "complete": p.complete, "steps": p.steps, "lap_types": p.lapTypes,
+                    "complete": p.complete, "steps": p.steps, "lap_types": p.lapTypes, "excluded": false,
+                    "counted_ms": p.activeMs, "cycles": 0,
                 ]
             },
         ]

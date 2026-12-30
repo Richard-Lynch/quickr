@@ -33,10 +33,18 @@ enum RunWire {
         var target: String?
         /// A move's new instant (fold v5, lap-move.md §3.2).
         var to: String?
+        /// Fold v6 (run-epic.md §1.1).
+        var lapType: String?
+        var label: String?
+        var kind: String?
+        var excluded: Bool?
+        var gap: String?
+        var auto: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case id, type, at, seg, step, target, to
+            case id, type, at, seg, step, target, to, label, kind, excluded, gap, auto
             case pauseId = "pause_id"
+            case lapType = "lap_type"
         }
 
         func domain() throws -> RunEvent {
@@ -44,7 +52,11 @@ enum RunWire {
             guard let at = RunInstant.parse(at) else { throw WireError("instant \(at)") }
             return RunEvent(
                 id: id, type: type, at: at, seg: seg, step: step, pauseId: pauseId, target: target,
-                to: try to.map(instant))
+                to: try to.map(instant), lapType: lapType, label: label, kind: kind, excluded: excluded,
+                gap: try gap.map { raw in
+                    guard let gap = RunReopenGap(rawValue: raw) else { throw WireError("gap \(raw)") }
+                    return gap
+                }, auto: auto)
         }
     }
 
@@ -106,9 +118,10 @@ enum RunWire {
         var lapType: String?
         var eventId: String?
         var openedBy: String?
+        var excluded: Bool
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case kind, step, label
+            case kind, step, label, excluded
             case startedAt = "started_at"
             case endedAt = "ended_at"
             case activeMs = "active_ms"
@@ -116,6 +129,22 @@ enum RunWire {
             case lapType = "lap_type"
             case eventId = "event_id"
             case openedBy = "opened_by"
+        }
+
+        /// `excluded` is absent on a stored pre-v6 timing (the vectors' `timings[].stored`).
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(String.self, forKey: .kind)
+            step = try c.decodeIfPresent(String.self, forKey: .step)
+            label = try c.decode(String.self, forKey: .label)
+            startedAt = try c.decode(String.self, forKey: .startedAt)
+            endedAt = try c.decode(String.self, forKey: .endedAt)
+            activeMs = try c.decode(Int.self, forKey: .activeMs)
+            pausedMs = try c.decode(Int.self, forKey: .pausedMs)
+            lapType = try c.decodeIfPresent(String.self, forKey: .lapType)
+            eventId = try c.decodeIfPresent(String.self, forKey: .eventId)
+            openedBy = try c.decodeIfPresent(String.self, forKey: .openedBy)
+            excluded = try c.decodeIfPresent(Bool.self, forKey: .excluded) ?? false
         }
 
         init(_ s: RunSegment) {
@@ -129,6 +158,7 @@ enum RunWire {
             lapType = s.lapType
             eventId = s.eventId
             openedBy = s.openedBy?.rawValue
+            excluded = s.excluded
         }
 
         func domain() throws -> RunSegment {
@@ -139,7 +169,8 @@ enum RunWire {
             }
             return RunSegment(
                 kind: kind, step: step, label: label, startedAt: try instant(startedAt), endedAt: try instant(endedAt),
-                activeMs: activeMs, pausedMs: pausedMs, lapType: lapType, eventId: eventId, openedBy: opened)
+                activeMs: activeMs, pausedMs: pausedMs, lapType: lapType, eventId: eventId, openedBy: opened,
+                excluded: excluded)
         }
     }
 
@@ -150,11 +181,16 @@ enum RunWire {
         var label: String
         var startedAt: String
         var lapType: String?
+        var excluded: Bool
+        var eventId: String?
+        var openedBy: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case index, kind, step, label
+            case index, kind, step, label, excluded
             case startedAt = "started_at"
             case lapType = "lap_type"
+            case eventId = "event_id"
+            case openedBy = "opened_by"
         }
 
         init(_ o: RunOpenSegment) {
@@ -164,7 +200,28 @@ enum RunWire {
             label = o.label
             startedAt = RunInstant.format(o.startedAt)
             lapType = o.lapType
+            excluded = o.excluded
+            eventId = o.eventId
+            openedBy = o.openedBy?.rawValue
         }
+    }
+
+    struct Mark: Codable, Equatable {
+        var id: String
+        var at: String
+        var label: String?
+        var kind: String
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case id, at, label, kind }
+
+        init(_ m: RunMark) {
+            id = m.id
+            at = RunInstant.format(m.at)
+            label = m.label
+            kind = m.kind
+        }
+
+        func domain() throws -> RunMark { RunMark(id: id, at: try instant(at), label: label, kind: kind) }
     }
 
     struct State: Codable, Equatable {
@@ -181,9 +238,12 @@ enum RunWire {
         var terminalId: String?
         var nextLapType: String?
         var lapCount: Int
+        var marks: [Mark]
+        var lastActivityAt: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case status, open, segments, skipped, pauses, effects
+            case status, open, segments, skipped, pauses, effects, marks
+            case lastActivityAt = "last_activity_at"
             case startedAt = "started_at"
             case endedAt = "ended_at"
             case nextStep = "next_step"
@@ -207,6 +267,8 @@ enum RunWire {
             terminalId = s.terminalId
             nextLapType = s.nextLapType
             lapCount = s.lapCount
+            marks = s.marks.map(Mark.init)
+            lastActivityAt = s.lastActivityAt.map(RunInstant.format)
         }
     }
 
@@ -221,14 +283,34 @@ enum RunWire {
         var skipped: [String]
         var pauses: [Pause]
         var terminalId: String?
+        var marks: [Mark]
+        var autoEnded: Bool
 
         enum CodingKeys: String, CodingKey, CaseIterable {
-            case complete, edited, segments, skipped, pauses
+            case complete, edited, segments, skipped, pauses, marks
+            case autoEnded = "auto_ended"
             case terminalId = "terminal_id"
             case startedAt = "started_at"
             case endedAt = "ended_at"
             case activeMs = "active_ms"
             case pausedMs = "paused_ms"
+        }
+
+        /// `marks` and `auto_ended` are absent on a stored pre-v6 timing (`timings[].stored`).
+        init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            startedAt = try c.decode(String.self, forKey: .startedAt)
+            endedAt = try c.decode(String.self, forKey: .endedAt)
+            activeMs = try c.decode(Int.self, forKey: .activeMs)
+            pausedMs = try c.decode(Int.self, forKey: .pausedMs)
+            complete = try c.decode(Bool.self, forKey: .complete)
+            edited = try c.decode(Bool.self, forKey: .edited)
+            segments = try c.decode([Segment].self, forKey: .segments)
+            skipped = try c.decode([String].self, forKey: .skipped)
+            pauses = try c.decode([Pause].self, forKey: .pauses)
+            terminalId = try c.decodeIfPresent(String.self, forKey: .terminalId)
+            marks = try c.decodeIfPresent([Mark].self, forKey: .marks) ?? []
+            autoEnded = try c.decodeIfPresent(Bool.self, forKey: .autoEnded) ?? false
         }
 
         init(_ t: Timing) {
@@ -242,13 +324,16 @@ enum RunWire {
             skipped = t.skipped
             pauses = t.pauses.map(Pause.init)
             terminalId = t.terminalId
+            marks = t.marks.map(Mark.init)
+            autoEnded = t.autoEnded
         }
 
         func domain() throws -> Timing {
             Timing(
                 startedAt: try instant(startedAt), endedAt: try instant(endedAt), activeMs: activeMs,
                 pausedMs: pausedMs, complete: complete, edited: edited, segments: try segments.map { try $0.domain() },
-                skipped: skipped, pauses: try pauses.map { try $0.domain() }, terminalId: terminalId)
+                skipped: skipped, pauses: try pauses.map { try $0.domain() }, terminalId: terminalId,
+                marks: try marks.map { try $0.domain() }, autoEnded: autoEnded)
         }
     }
 

@@ -77,11 +77,12 @@ extension RunOverlay {
         s.endedAt = nil
         s.open = RunOpenSegment(
             index: segments.count, kind: last.kind, step: last.step, label: last.label, startedAt: last.startedAt,
-            lapType: last.lapType)
+            lapType: last.lapType, excluded: last.excluded, eventId: last.eventId, openedBy: last.openedBy)
         s.nextStep = steps?.first { !done.contains($0.key) }?.key
         s.pausedSince = nil
         s.segments = segments
         s.pauses = state.pauses + [RunPause(start: endedAt, end: reopen.at, id: state.terminalId)]
+        s.lastActivityAt = s.pauses.map(\.end).reduce(last.startedAt, max)  // as the fold's (run-epic.md §1.6)
         s.effects[reopen.id.lowercased()] = .applied
         s.terminalId = nil
         if let laps, !laps.isEmpty {

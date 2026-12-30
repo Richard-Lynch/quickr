@@ -159,7 +159,7 @@ public enum RunMovePreview {
         switch edge {
         case .pauseStart: ms = pause.end - to
         case .pauseEnd: ms = to - pause.start
-        case .segmentStart: ms = pause.end - pause.start
+        case .segmentStart, .runStart, .runEnd, .mark: ms = pause.end - pause.start
         }
         return "Pause \(DurationFormat.format(ms))"
     }

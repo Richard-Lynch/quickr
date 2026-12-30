@@ -36,6 +36,8 @@ const timing: Timing = {
   complete: false,
   edited: false,
   terminal_id: null,
+  marks: [],
+  auto_ended: false,
   segments: [
     seg('step', 'shower', 'Shower', '07:00:00.000', '07:04:00.250', 30_000),
     seg('lap', null, 'Lap 1', '07:04:00.250', '07:05:00.000', 0),
@@ -74,6 +76,7 @@ function seg(
     lap_type: null,
     event_id: null,
     opened_by: null,
+    excluded: false,
   };
 }
 

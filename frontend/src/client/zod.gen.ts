@@ -214,7 +214,8 @@ export const zEntryCreate = z.object({
     captured_at: z.iso.datetime({ offset: true }).nullish(),
     notes: z.string().max(5000).optional().default(''),
     meta: z.record(z.string(), z.string().max(500)).optional().default({}),
-    version: z.int().gte(1).nullish()
+    version: z.int().gte(1).nullish(),
+    excluded: z.boolean().nullish()
 });
 
 /**
@@ -586,7 +587,8 @@ export const zIntervalScheduleOutput = z.object({
 export const zLapTypeInput = z.object({
     key: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
     label: z.string().min(1).max(64),
-    alerts: z.array(zAlertInput).max(8).optional()
+    alerts: z.array(zAlertInput).max(8).optional(),
+    target_ms: z.int().gte(1).lte(86400000).nullish()
 });
 
 /**
@@ -598,7 +600,8 @@ export const zLapTypeInput = z.object({
 export const zLapTypeOutput = z.object({
     key: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
     label: z.string().min(1).max(64),
-    alerts: z.array(zAlertOutput).max(8)
+    alerts: z.array(zAlertOutput).max(8),
+    target_ms: z.int().gte(1).lte(86400000).nullable()
 });
 
 /**
@@ -875,7 +878,9 @@ export const zRunEventIn = z.object({
         'discard',
         'reopen',
         'remove',
-        'move'
+        'move',
+        'mark',
+        'exclude'
     ]),
     at: z.iso.datetime({ offset: true }),
     seg: z.int().gte(0).nullish(),
@@ -883,6 +888,11 @@ export const zRunEventIn = z.object({
     pause_id: z.uuid().nullish(),
     target: z.uuid().nullish(),
     to: z.iso.datetime({ offset: true }).nullish(),
+    lap_type: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).nullish(),
+    label: z.string().min(1).max(64).nullish(),
+    kind: z.string().min(1).max(64).nullish(),
+    excluded: z.boolean().nullish(),
+    gap: z.enum(['pause', 'active']).nullish(),
     topic_id: z.uuid().nullish(),
     version: z.int().gte(1).nullish(),
     answers: z.record(z.string(), z.union([
@@ -913,7 +923,9 @@ export const zRunEventOut = z.object({
         'discard',
         'reopen',
         'remove',
-        'move'
+        'move',
+        'mark',
+        'exclude'
     ]),
     at: z.iso.datetime({ offset: true }),
     seg: z.int().nullable(),
@@ -921,6 +933,12 @@ export const zRunEventOut = z.object({
     pause_id: z.uuid().nullable(),
     target: z.uuid().nullable(),
     to: z.iso.datetime({ offset: true }).nullable(),
+    lap_type: z.string().nullable(),
+    label: z.string().nullable(),
+    kind: z.string().nullable(),
+    excluded: z.boolean().nullable(),
+    gap: z.enum(['pause', 'active']).nullable(),
+    auto: z.boolean().nullable(),
     arrival: z.int(),
     effect: z.enum(['applied', 'void']),
     reason: z.enum([
@@ -979,7 +997,15 @@ export const zRunOpenSegment = z.object({
     step: z.string().nullable(),
     label: z.string(),
     started_at: z.iso.datetime({ offset: true }),
-    lap_type: z.string().nullable()
+    lap_type: z.string().nullable(),
+    excluded: z.boolean().default(false),
+    event_id: z.uuid().nullable(),
+    opened_by: z.enum([
+        'start',
+        'next',
+        'lap',
+        'skip'
+    ]).nullable()
 });
 
 /**
@@ -1090,7 +1116,9 @@ export const zTimingEditPause = z.object({
 export const zTimingEditSegment = z.object({
     kind: z.enum(['step', 'lap']),
     step: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).nullish(),
-    ended_at: z.iso.datetime({ offset: true })
+    ended_at: z.iso.datetime({ offset: true }),
+    lap_type: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/).nullish(),
+    excluded: z.boolean().optional().default(false)
 });
 
 /**
@@ -1123,6 +1151,7 @@ export const zEntryUpdate = z.object({
     notes: z.string().max(5000).nullish(),
     meta: z.record(z.string(), z.string().max(500)).nullish(),
     expected_revision: z.int().gte(1).nullish(),
+    excluded: z.boolean().nullish(),
     timing: zTimingEdit.optional()
 });
 
@@ -1135,7 +1164,9 @@ export const zTimingLapTypeStats = z.object({
     laps: z.int(),
     best_ms: z.int().nullable(),
     median_ms: z.int().nullable(),
-    mean_ms: z.int().nullable()
+    mean_ms: z.int().nullable(),
+    target_ms: z.int().nullable(),
+    runs_met: z.int().default(0)
 });
 
 /**
@@ -1145,6 +1176,18 @@ export const zTimingLaps = z.object({
     runs_with_laps: z.int(),
     median_ms: z.int().nullable(),
     mean_ms: z.int().nullable()
+});
+
+/**
+ * TimingMark
+ *
+ * A marked instant of a run (run-epic.md §1.3).
+ */
+export const zTimingMark = z.object({
+    id: z.uuid(),
+    at: z.iso.datetime({ offset: true }),
+    label: z.string().nullable(),
+    kind: z.string()
 });
 
 /**
@@ -1186,7 +1229,8 @@ export const zTimingSegment = z.object({
         'next',
         'lap',
         'skip'
-    ]).nullable()
+    ]).nullable(),
+    excluded: z.boolean().default(false)
 });
 
 /**
@@ -1215,7 +1259,9 @@ export const zRunState = z.object({
     effects: z.record(z.string(), zRunEventEffect),
     terminal_id: z.uuid().nullable(),
     next_lap_type: z.string().nullable(),
-    lap_count: z.int().default(0)
+    lap_count: z.int().default(0),
+    marks: z.array(zTimingMark),
+    last_activity_at: z.iso.datetime({ offset: true }).nullable()
 });
 
 /**
@@ -1271,7 +1317,9 @@ export const zTiming = z.object({
     segments: z.array(zTimingSegment),
     skipped: z.array(z.string()),
     pauses: z.array(zTimingPause),
-    terminal_id: z.uuid().nullable()
+    terminal_id: z.uuid().nullable(),
+    marks: z.array(zTimingMark),
+    auto_ended: z.boolean().default(false)
 });
 
 /**
@@ -1296,7 +1344,8 @@ export const zEntryOut = z.object({
         zEnumAnswer,
         zEnumListAnswer
     ])),
-    timing: zTiming.nullable()
+    timing: zTiming.nullable(),
+    excluded: z.boolean().default(false)
 });
 
 /**
@@ -1338,7 +1387,10 @@ export const zTimingSeriesPoint = z.object({
     paused_ms: z.int(),
     complete: z.boolean(),
     steps: z.record(z.string(), z.int()),
-    lap_types: z.record(z.string(), z.int())
+    lap_types: z.record(z.string(), z.int()),
+    excluded: z.boolean().default(false),
+    counted_ms: z.int().default(0),
+    cycles: z.int().default(0)
 });
 
 /**
@@ -1460,6 +1512,7 @@ export const zTopicStatus = z.enum(['active', 'archived']);
  */
 export const zTopicTiming = z.object({
     runs: z.int(),
+    excluded_runs: z.int().default(0),
     complete_runs: z.int(),
     total: zTimingSummary,
     steps: z.array(zTimingStepStats),
@@ -1566,7 +1619,9 @@ export const zVariable = z.object({
 export const zTimerInput = z.object({
     steps: z.array(zStepInput).max(30),
     laps: z.array(zLapTypeInput).max(8).optional(),
-    variables: z.array(zVariable).max(16).optional()
+    variables: z.array(zVariable).max(16).optional(),
+    auto_end_ms: z.int().gte(60000).lte(86400000).nullish(),
+    run_noun: z.string().min(1).max(64).nullish()
 });
 
 /**
@@ -1581,7 +1636,9 @@ export const zTimerInput = z.object({
 export const zTimerOutput = z.object({
     steps: z.array(zStepOutput).max(30),
     laps: z.array(zLapTypeOutput).max(8),
-    variables: z.array(zVariable).max(16)
+    variables: z.array(zVariable).max(16),
+    auto_end_ms: z.int().gte(60000).lte(86400000).nullable(),
+    run_noun: z.string().min(1).max(64).nullable()
 });
 
 /**

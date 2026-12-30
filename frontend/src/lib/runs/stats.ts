@@ -151,6 +151,10 @@ export function timingStats(
       complete: t.complete,
       steps,
       lap_types: byType,
+      excluded: false,
+      counted_ms:
+        t.active_ms - t.segments.filter((s) => s.excluded).reduce((sum, s) => sum + s.active_ms, 0),
+      cycles: 0,
     });
   }
 
@@ -158,6 +162,7 @@ export function timingStats(
   const complete = timed.filter((e) => e.timing.complete).map((e) => e.timing.active_ms);
   return {
     runs: timed.length,
+    excluded_runs: 0,
     complete_runs: complete.length,
     total: summary(complete),
     steps: order.map((key): StepStats => ({
@@ -175,6 +180,8 @@ export function timingStats(
         label: typeLabels.get(key) ?? key,
         laps: durations.length,
         ...summary(durations),
+        target_ms: null,
+        runs_met: 0,
       };
     }),
     laps: {

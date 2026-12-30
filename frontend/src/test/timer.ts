@@ -11,7 +11,10 @@ export function normalTimer(timer: TimerInput): TimerOutput {
     laps: (timer.laps ?? []).map((l) => ({
       ...l,
       alerts: (l.alerts ?? []).map((a) => ({ ...a, at_ms: a.at_ms ?? 0 })),
+      target_ms: l.target_ms ?? null,
     })),
     variables: timer.variables ?? [],
+    auto_end_ms: timer.auto_end_ms ?? null,
+    run_noun: timer.run_noun ?? null,
   };
 }

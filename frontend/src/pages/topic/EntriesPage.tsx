@@ -236,6 +236,7 @@ function pendingAsEntry(
     meta: b.meta ?? {},
     answers,
     timing: null, // createEntry makes untimed entries
+    excluded: b.excluded ?? false,
   };
 }
 
@@ -256,6 +257,7 @@ function pendingAsEntryShape(topic: TopicDetail, id: string): EntryOut {
     meta: {},
     answers: [],
     timing: null,
+    excluded: false,
   };
 }
 

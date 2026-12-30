@@ -307,6 +307,8 @@ describe('timer drafts (timers.md §2.1)', () => {
       ],
       laps: [],
       variables: [],
+      auto_end_ms: null,
+      run_noun: null,
     });
     const off = versionDraftSchema.safeParse({
       ...base,
@@ -324,7 +326,13 @@ describe('timer drafts (timers.md §2.1)', () => {
       laps: [],
       variables: [],
     });
-    expect(stopwatch.data?.timer).toEqual({ steps: [], laps: [], variables: [] });
+    expect(stopwatch.data?.timer).toEqual({
+      steps: [],
+      laps: [],
+      variables: [],
+      auto_end_ms: null,
+      run_noun: null,
+    });
   });
 
   it('refuses blank, duplicate and too many steps at their paths', () => {
@@ -506,8 +514,17 @@ describe('timer v2 drafts (timers2.md §1)', () => {
       ok: true,
       timer: {
         steps: [{ key: 'a', label: bom, alerts: [] }],
-        laps: [{ key: 'b', label: bom, alerts: [{ key: 'c', label: bom, at: '1s', at_ms: 1000 }] }],
+        laps: [
+          {
+            key: 'b',
+            label: bom,
+            alerts: [{ key: 'c', label: bom, at: '1s', at_ms: 1000 }],
+            target_ms: null,
+          },
+        ],
         variables: [],
+        auto_end_ms: null,
+        run_noun: null,
       },
     });
   });
@@ -530,10 +547,13 @@ describe('timer v2 drafts (timers2.md §1)', () => {
             key: 'run',
             label: 'Run',
             alerts: [{ key: 'half', label: 'Half', at: 't/2', at_ms: 30_000 }],
+            target_ms: null,
           },
-          { key: 'rest', label: 'Rest', alerts: [] },
+          { key: 'rest', label: 'Rest', alerts: [], target_ms: null },
         ],
         variables: [{ name: 't', ms: 60_000 }],
+        auto_end_ms: null,
+        run_noun: null,
       },
     });
     const sent = versionDraftSchema.safeParse({ ...base, questions: [], schedule, ...d });

@@ -119,6 +119,12 @@ export function fakeRunServer(topic: TopicDetail, versions: TopicVersionOut[]): 
         pause_id: e.pause_id,
         target: e.target ?? null,
         to: e.to == null ? null : formatInstant(e.to),
+        lap_type: e.lap_type ?? null,
+        label: e.label ?? null,
+        kind: e.kind ?? null,
+        excluded: e.excluded ?? null,
+        gap: e.gap ?? null,
+        auto: e.auto ?? null,
         arrival: e.arrival,
         effect: state.effects[e.id]?.effect ?? 'applied',
         reason: state.effects[e.id]?.reason ?? null,
@@ -151,6 +157,7 @@ export function fakeRunServer(topic: TopicDetail, versions: TopicVersionOut[]): 
       updated_at: now,
       notes: notes ?? prior?.notes ?? '',
       meta: {},
+      excluded: prior?.excluded ?? false,
       answers:
         answers == null && prior
           ? prior.answers

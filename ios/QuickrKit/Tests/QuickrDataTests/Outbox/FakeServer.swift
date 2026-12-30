@@ -487,7 +487,7 @@ struct WireEntry: Encodable {
     init(_ entry: Entry) { self.entry = entry }
 
     enum Keys: String, CodingKey {
-        case id, version, revision, source, channel, notes, meta, answers, timing
+        case id, version, revision, source, channel, notes, meta, answers, timing, excluded
         case topicId = "topic_id"
         case capturedAt = "captured_at"
         case createdAt = "created_at"
@@ -516,6 +516,7 @@ struct WireEntry: Encodable {
         } else {
             try c.encodeNil(forKey: .timing)
         }
+        try c.encode(entry.excluded, forKey: .excluded)
     }
 
     static func type(_ value: AnswerValue) -> String {

@@ -12,6 +12,47 @@ import QuickrCore
 // and `RunEventOut.to` (lap-move.md §3.2); all read as absent from a run cached before they
 // existed. A pause's v5 provenance (`start_id`, `end_id`) is a plain optional, like its `id`:
 // absent on a pre-v5 stored timing (lap-move.md §3.5).
+//
+// Fold v6's keys (docs/specs/run-epic.md §1.1: an event's `lap_type`, `label`, `kind`, `excluded`,
+// `gap` and `auto`; a segment's `excluded`; the open segment's `excluded`, `event_id` and
+// `opened_by`; a state's `marks` and `last_activity_at`; a timing's `marks` and `auto_ended`) are
+// required on the wire and read as absent (false, none, null) from a run or timing this app
+// stored before they existed (`KeyedDecodingContainer.added`).
+
+extension KeyedDecodingContainer {
+    /// A key added to the wire after stores existed: required off the wire; `fallback` when the
+    /// app's own stored JSON lacks it.
+    func added<T: Decodable>(_ key: Key, _ decoder: any Decoder, default fallback: T) throws -> T {
+        decoder.isStoredJSON && !contains(key) ? fallback : try decode(T.self, forKey: key)
+    }
+
+    func added<T>(_ key: Key, _ decoder: any Decoder) throws -> RequiredKey<T> {
+        try added(key, decoder, default: RequiredKey<T>(wrappedValue: nil))
+    }
+}
+
+/// `TimingMark`: an applied mark of a run (run-epic.md §1.3).
+public struct TimingMarkDTO: Codable, Sendable, Hashable {
+    public var id: String
+    public var at: String
+    @RequiredKey public var label: String?
+    public var kind: String
+
+    public init(id: String, at: String, label: String?, kind: String) {
+        self.id = id
+        self.at = at
+        self.label = label
+        self.kind = kind
+    }
+
+    public init(_ mark: RunMark) {
+        self.init(id: mark.id, at: RunInstant.format(mark.at), label: mark.label, kind: mark.kind)
+    }
+
+    public func toDomain() throws -> RunMark {
+        RunMark(id: id.lowercased(), at: try RunWire.instant(at, "mark.at"), label: label, kind: kind)
+    }
+}
 
 /// One segment of a finished run (`TimingSegment`).
 public struct TimingSegmentDTO: Codable, Sendable, Hashable {
@@ -25,9 +66,11 @@ public struct TimingSegmentDTO: Codable, Sendable, Hashable {
     public var lapType: String?
     public var eventId: String?
     public var openedBy: String?
+    /// Bad data (run-epic.md §1.4).
+    public var excluded: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case kind, step, label
+        case kind, step, label, excluded
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case activeMs = "active_ms"
@@ -35,6 +78,23 @@ public struct TimingSegmentDTO: Codable, Sendable, Hashable {
         case lapType = "lap_type"
         case eventId = "event_id"
         case openedBy = "opened_by"
+    }
+}
+
+extension TimingSegmentDTO {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decode(String.self, forKey: .kind)
+        _step = try c.decode(RequiredKey<String>.self, forKey: .step)
+        label = try c.decode(String.self, forKey: .label)
+        startedAt = try c.decode(String.self, forKey: .startedAt)
+        endedAt = try c.decode(String.self, forKey: .endedAt)
+        activeMs = try c.decode(Int.self, forKey: .activeMs)
+        pausedMs = try c.decode(Int.self, forKey: .pausedMs)
+        lapType = try c.decodeIfPresent(String.self, forKey: .lapType)
+        eventId = try c.decodeIfPresent(String.self, forKey: .eventId)
+        openedBy = try c.decodeIfPresent(String.self, forKey: .openedBy)
+        excluded = try c.added(.excluded, decoder, default: false)
     }
 }
 
@@ -74,14 +134,36 @@ public struct TimingDTO: Codable, Sendable, Hashable {
     public var skipped: [String]
     public var pauses: [TimingPauseDTO]
     public var terminalId: String?
+    public var marks: [TimingMarkDTO] = []
+    /// The terminal stop is an automatic one (run-epic.md §1.6).
+    public var autoEnded: Bool = false
 
     enum CodingKeys: String, CodingKey {
-        case complete, edited, segments, skipped, pauses
+        case complete, edited, segments, skipped, pauses, marks
         case terminalId = "terminal_id"
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case activeMs = "active_ms"
         case pausedMs = "paused_ms"
+        case autoEnded = "auto_ended"
+    }
+}
+
+extension TimingDTO {
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        startedAt = try c.decode(String.self, forKey: .startedAt)
+        endedAt = try c.decode(String.self, forKey: .endedAt)
+        activeMs = try c.decode(Int.self, forKey: .activeMs)
+        pausedMs = try c.decode(Int.self, forKey: .pausedMs)
+        complete = try c.decode(Bool.self, forKey: .complete)
+        edited = try c.decode(Bool.self, forKey: .edited)
+        segments = try c.decode([TimingSegmentDTO].self, forKey: .segments)
+        skipped = try c.decode([String].self, forKey: .skipped)
+        pauses = try c.decode([TimingPauseDTO].self, forKey: .pauses)
+        terminalId = try c.decodeIfPresent(String.self, forKey: .terminalId)
+        marks = try c.added(.marks, decoder, default: [])
+        autoEnded = try c.added(.autoEnded, decoder, default: false)
     }
 }
 
@@ -108,10 +190,19 @@ public struct RunEventDTO: Codable, Sendable, Hashable {
     @RequiredKey public var target: String?
     /// A move's new instant for its target (lap-move.md §3.2); null for every other type.
     @RequiredKey public var to: String?
+    /// Fold v6 (run-epic.md §1.1): a lap's named type; a mark's label and kind; an exclude's flag;
+    /// a reopen's gap; a stop the server made. Null for the types that don't take them.
+    @RequiredKey public var lapType: String? = nil
+    @RequiredKey public var label: String? = nil
+    @RequiredKey public var kind: String? = nil
+    @RequiredKey public var excluded: Bool? = nil
+    @RequiredKey public var gap: String? = nil
+    @RequiredKey public var auto: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, type, at, seg, step, arrival, effect, reason, source, target, to
+        case id, type, at, seg, step, arrival, effect, reason, source, target, to, label, kind, excluded, gap, auto
         case pauseId = "pause_id"
+        case lapType = "lap_type"
     }
 }
 
@@ -136,6 +227,12 @@ extension RunEventDTO {
         _to =
             decoder.isStoredJSON && !c.contains(.to)
             ? RequiredKey(wrappedValue: nil) : try c.decode(RequiredKey<String>.self, forKey: .to)
+        _lapType = try c.added(.lapType, decoder)
+        _label = try c.added(.label, decoder)
+        _kind = try c.added(.kind, decoder)
+        _excluded = try c.added(.excluded, decoder)
+        _gap = try c.added(.gap, decoder)
+        _auto = try c.added(.auto, decoder)
     }
 }
 
@@ -157,20 +254,32 @@ public struct RunOpenSegmentDTO: Codable, Sendable, Hashable {
     public var label: String
     public var startedAt: String
     @RequiredKey public var lapType: String?
+    /// Fold v6 (run-epic.md §1.1): its bad-data flag and its opener, as a segment's.
+    public var excluded: Bool
+    @RequiredKey public var eventId: String?
+    @RequiredKey public var openedBy: String?
 
     enum CodingKeys: String, CodingKey {
-        case index, kind, step, label
+        case index, kind, step, label, excluded
         case startedAt = "started_at"
         case lapType = "lap_type"
+        case eventId = "event_id"
+        case openedBy = "opened_by"
     }
 
-    public init(index: Int, kind: String, step: String?, label: String, startedAt: String, lapType: String?) {
+    public init(
+        index: Int, kind: String, step: String?, label: String, startedAt: String, lapType: String?,
+        excluded: Bool = false, eventId: String? = nil, openedBy: String? = nil
+    ) {
         self.index = index
         self.kind = kind
         self.step = step
         self.label = label
         self.startedAt = startedAt
         self.lapType = lapType
+        self.excluded = excluded
+        self.eventId = eventId
+        self.openedBy = openedBy
     }
 
     /// `lap_type` is required on the wire; a run cached before fold v4 lacks it (untyped).
@@ -184,6 +293,9 @@ public struct RunOpenSegmentDTO: Codable, Sendable, Hashable {
         _lapType =
             decoder.isStoredJSON && !c.contains(.lapType)
             ? RequiredKey(wrappedValue: nil) : try c.decode(RequiredKey<String>.self, forKey: .lapType)
+        excluded = try c.added(.excluded, decoder, default: false)
+        _eventId = try c.added(.eventId, decoder)
+        _openedBy = try c.added(.openedBy, decoder)
     }
 }
 
@@ -203,9 +315,13 @@ public struct RunStateDTO: Codable, Sendable, Hashable {
     @RequiredKey public var terminalId: String?
     @RequiredKey public var nextLapType: String?
     public var lapCount: Int
+    public var marks: [TimingMarkDTO]
+    /// The latest instant something happened in an open run (run-epic.md §1.6); null once closed.
+    @RequiredKey public var lastActivityAt: String?
 
     enum CodingKeys: String, CodingKey {
-        case status, open, segments, skipped, pauses, effects
+        case status, open, segments, skipped, pauses, effects, marks
+        case lastActivityAt = "last_activity_at"
         case startedAt = "started_at"
         case endedAt = "ended_at"
         case nextStep = "next_step"
@@ -218,8 +334,11 @@ public struct RunStateDTO: Codable, Sendable, Hashable {
     public init(
         status: String, startedAt: String, endedAt: String?, open: RunOpenSegmentDTO?, nextStep: String?,
         pausedSince: String?, segments: [TimingSegmentDTO], skipped: [String], pauses: [TimingPauseDTO],
-        effects: [String: RunEventEffectDTO], terminalId: String?, nextLapType: String?, lapCount: Int
+        effects: [String: RunEventEffectDTO], terminalId: String?, nextLapType: String?, lapCount: Int,
+        marks: [TimingMarkDTO] = [], lastActivityAt: String? = nil
     ) {
+        self.marks = marks
+        self.lastActivityAt = lastActivityAt
         self.status = status
         self.startedAt = startedAt
         self.endedAt = endedAt
@@ -260,6 +379,8 @@ public struct RunStateDTO: Codable, Sendable, Hashable {
             _nextLapType = try c.decode(RequiredKey<String>.self, forKey: .nextLapType)
             lapCount = try c.decode(Int.self, forKey: .lapCount)
         }
+        marks = try c.added(.marks, decoder, default: [])
+        _lastActivityAt = try c.added(.lastActivityAt, decoder)
     }
 }
 
@@ -347,6 +468,12 @@ enum RunWire {
         return opened
     }
 
+    static func gap(_ text: String?, _ field: String) throws -> RunReopenGap? {
+        guard let text else { return nil }
+        guard let gap = RunReopenGap(rawValue: text) else { throw ContractError.invalid("\(field): \(text)") }
+        return gap
+    }
+
     static func effect(_ effect: String, _ reason: String?, _ field: String) throws -> RunEffect {
         switch (effect, reason) {
         case ("applied", nil): return .applied
@@ -366,7 +493,8 @@ extension TimingSegmentDTO {
             kind: try RunWire.kind(kind, step: step, "segment.kind"), step: step, label: label,
             startedAt: try RunWire.instant(startedAt, "segment.started_at"),
             endedAt: try RunWire.instant(endedAt, "segment.ended_at"), activeMs: activeMs, pausedMs: pausedMs,
-            lapType: lapType, eventId: eventId, openedBy: try RunWire.openedBy(openedBy, "segment.opened_by"))
+            lapType: lapType, eventId: eventId, openedBy: try RunWire.openedBy(openedBy, "segment.opened_by"),
+            excluded: excluded)
     }
 }
 
@@ -384,7 +512,8 @@ extension TimingDTO {
             startedAt: try RunWire.instant(startedAt, "timing.started_at"),
             endedAt: try RunWire.instant(endedAt, "timing.ended_at"), activeMs: activeMs, pausedMs: pausedMs,
             complete: complete, edited: edited, segments: try segments.map { try $0.toDomain() }, skipped: skipped,
-            pauses: try pauses.map { try $0.toDomain() }, terminalId: terminalId)
+            pauses: try pauses.map { try $0.toDomain() }, terminalId: terminalId,
+            marks: try marks.map { try $0.toDomain() }, autoEnded: autoEnded)
     }
 }
 
@@ -394,7 +523,8 @@ extension RunEventDTO {
         return Run.StoredEvent(
             event: RunEvent(
                 id: id, type: type, at: try RunWire.instant(at, "run_event.at"), seg: seg, step: step, pauseId: pauseId,
-                target: target, to: try to.map { try RunWire.instant($0, "run_event.to") }),
+                target: target, to: try to.map { try RunWire.instant($0, "run_event.to") }, lapType: lapType,
+                label: label, kind: kind, excluded: excluded, gap: try RunWire.gap(gap, "run_event.gap"), auto: auto),
             arrival: arrival, effect: try RunWire.effect(effect, reason, "run_event \(id)"), source: source)
     }
 }
@@ -403,7 +533,8 @@ extension RunOpenSegmentDTO {
     public func toDomain() throws -> RunOpenSegment {
         RunOpenSegment(
             index: index, kind: try RunWire.kind(kind, step: step, "open.kind"), step: step, label: label,
-            startedAt: try RunWire.instant(startedAt, "open.started_at"), lapType: lapType)
+            startedAt: try RunWire.instant(startedAt, "open.started_at"), lapType: lapType, excluded: excluded,
+            eventId: eventId, openedBy: try RunWire.openedBy(openedBy, "open.opened_by"))
     }
 }
 
@@ -417,7 +548,9 @@ extension RunStateDTO {
             segments: try segments.map { try $0.toDomain() }, skipped: skipped,
             pauses: try pauses.map { try $0.toDomain() },
             effects: try effects.mapValues { try RunWire.effect($0.effect, $0.reason, "state.effects") },
-            terminalId: terminalId, nextLapType: nextLapType, lapCount: lapCount)
+            terminalId: terminalId, nextLapType: nextLapType, lapCount: lapCount,
+            marks: try marks.map { try $0.toDomain() },
+            lastActivityAt: try lastActivityAt.map { try RunWire.instant($0, "state.last_activity_at") })
     }
 }
 
@@ -443,7 +576,7 @@ extension TimingSegmentDTO {
             kind: segment.kind.rawValue, step: segment.step, label: segment.label,
             startedAt: RunInstant.format(segment.startedAt), endedAt: RunInstant.format(segment.endedAt),
             activeMs: segment.activeMs, pausedMs: segment.pausedMs, lapType: segment.lapType,
-            eventId: segment.eventId, openedBy: segment.openedBy?.rawValue)
+            eventId: segment.eventId, openedBy: segment.openedBy?.rawValue, excluded: segment.excluded)
     }
 }
 
@@ -461,7 +594,8 @@ extension TimingDTO {
             startedAt: RunInstant.format(timing.startedAt), endedAt: RunInstant.format(timing.endedAt),
             activeMs: timing.activeMs, pausedMs: timing.pausedMs, complete: timing.complete, edited: timing.edited,
             segments: timing.segments.map(TimingSegmentDTO.init), skipped: timing.skipped,
-            pauses: timing.pauses.map(TimingPauseDTO.init), terminalId: timing.terminalId)
+            pauses: timing.pauses.map(TimingPauseDTO.init), terminalId: timing.terminalId,
+            marks: timing.marks.map(TimingMarkDTO.init), autoEnded: timing.autoEnded)
     }
 }
 
@@ -472,7 +606,9 @@ extension RunEventDTO {
             id: stored.event.id, type: stored.event.type.rawValue, at: RunInstant.format(stored.event.at),
             seg: stored.event.seg, step: stored.event.step, pauseId: stored.event.pauseId, arrival: stored.arrival,
             effect: effect.effect, reason: effect.reason, source: stored.source, target: stored.event.target,
-            to: stored.event.to.map(RunInstant.format))
+            to: stored.event.to.map(RunInstant.format), lapType: stored.event.lapType, label: stored.event.label,
+            kind: stored.event.kind, excluded: stored.event.excluded, gap: stored.event.gap?.rawValue,
+            auto: stored.event.auto)
     }
 }
 
@@ -480,7 +616,8 @@ extension RunOpenSegmentDTO {
     public init(_ open: RunOpenSegment) {
         self.init(
             index: open.index, kind: open.kind.rawValue, step: open.step, label: open.label,
-            startedAt: RunInstant.format(open.startedAt), lapType: open.lapType)
+            startedAt: RunInstant.format(open.startedAt), lapType: open.lapType, excluded: open.excluded,
+            eventId: open.eventId, openedBy: open.openedBy?.rawValue)
     }
 }
 
@@ -495,7 +632,8 @@ extension RunStateDTO {
             effects: state.effects.mapValues { effect in
                 let wire = RunWire.wire(effect)
                 return RunEventEffectDTO(effect: wire.effect, reason: wire.reason)
-            }, terminalId: state.terminalId, nextLapType: state.nextLapType, lapCount: state.lapCount)
+            }, terminalId: state.terminalId, nextLapType: state.nextLapType, lapCount: state.lapCount,
+            marks: state.marks.map(TimingMarkDTO.init), lastActivityAt: state.lastActivityAt.map(RunInstant.format))
     }
 }
 

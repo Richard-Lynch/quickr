@@ -263,6 +263,9 @@ function reopenState(
       label: last.label,
       started_at: last.started_at,
       lap_type: last.lap_type,
+      excluded: last.excluded,
+      event_id: last.event_id,
+      opened_by: last.opened_by,
     },
     open_event_id: last.event_id === null ? null : lc(last.event_id),
     next_step: steps?.find((x) => !done.has(x.key))?.key ?? null,
@@ -368,6 +371,7 @@ function overlay(
       lap_type: seg.lap_type,
       event_id: opener[0],
       opened_by: opener[1],
+      excluded: seg.excluded,
     });
   };
   // A tap before the server's open segment began would close it with negative time.
@@ -395,6 +399,9 @@ function overlay(
         label,
         started_at: e.at,
         lap_type: lapType,
+        excluded: false,
+        event_id: e.id,
+        opened_by: 'lap',
       };
       opener = [e.id, 'lap'];
       nextLapType = lapTypes?.length ? lapTyping(laps + 2, lapTypes)[0] : null;
@@ -477,6 +484,9 @@ function overlay(
     terminal_id: terminalId,
     next_lap_type: nextLapType,
     lap_count: segments.filter((x) => x.kind === 'lap').length,
+    marks: base.marks,
+    // As the fold: the open segment's start or the last closed pause's end (run-epic.md §1.6).
+    last_activity_at: open === null ? null : Math.max(open.started_at, ...pauses.map((p) => p.end)),
     open_event_id: open === null ? null : opener[0],
     // A close here (stop or discard) ends the reopen transaction.
     reopen_id: open === null ? null : (base.reopen_id ?? null),
@@ -629,6 +639,8 @@ function resumingRun(id: string, queued: readonly QueuedRunEvent[]): LocalRun | 
     terminal_id: timing.terminal_id,
     next_lap_type: null,
     lap_count: timing.segments.filter((x) => x.kind === 'lap').length,
+    marks: timing.marks,
+    last_activity_at: null,
   };
   const { steps, laps } = item.payload;
   const reopen = queuedEvent(item);

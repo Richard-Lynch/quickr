@@ -447,7 +447,11 @@ async def test_no_live_activity_pushes_to_a_token_below_the_minimum(
 
 LEVEL_2_IOS = {"X-QuickR-Client": "ios; level=2; build=20261129.172938", "X-QuickR-Channel": "ios"}
 LEVEL_2_WEB = {"X-QuickR-Client": "web; level=2; build=2026-11-29T12:00:00Z", "X-QuickR-Channel": "ui"}
-LEVEL_3_IOS = {"X-QuickR-Client": "ios; level=3; build=20261130.120000", "X-QuickR-Channel": "ios"}
+# A build at the shipped level (4 since run-epic.md §1.9): the one these cases expect to be served.
+SHIPPED_IOS = {
+    "X-QuickR-Client": f"ios; level={SHIPPED['api_level']}; build=20261230.120000",
+    "X-QuickR-Channel": "ios",
+}
 
 
 def test_the_move_raised_both_minimums_to_3() -> None:
@@ -475,8 +479,8 @@ async def test_a_level_2_clients_lap_and_move_are_refused(
         r = await client.post(f"/runs/{run.id}/events", json=body, headers=headers)
         assert_outdated(r, client_level=2, minimum=SHIPPED["min_client_level"]["ios"])
     assert await row_counts() == before
-    # The same move from a level-3 client applies.
-    r = await client.post(f"/runs/{run.id}/events", json=taps[1], headers=LEVEL_3_IOS)
+    # The same move from a client at the shipped level applies.
+    r = await client.post(f"/runs/{run.id}/events", json=taps[1], headers=SHIPPED_IOS)
     assert r.status_code == 200, r.text
     assert r.json()["event"]["effect"] == "applied"
 
@@ -502,7 +506,7 @@ async def test_no_live_activity_update_for_a_move_to_a_level_2_token(
             "topic_id": topic["id"],
             "run_id": run.id,
         }
-        r = await client.post("/push/apns/live-activities", json=body, headers=LEVEL_3_IOS)
+        r = await client.post("/push/apns/live-activities", json=body, headers=SHIPPED_IOS)
         assert r.status_code == 201, r.text
         tokens.append(la_token(n))
     old, new = tokens

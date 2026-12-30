@@ -108,6 +108,12 @@ public struct SyncStatus: Sendable, Hashable {
     /// The server is older than this build (client-versions.md §4.5).
     public var serverIsBehind: Bool { serverApiLevel.map { $0 < APILevel.current } ?? false }
 
+    /// Whether the server takes level-`level` shapes (run-epic.md §1.9): the gate for the
+    /// online-only writes (the builder's new timer fields, Edit times on a typed, flagged or
+    /// marked run) and for holding an outbox item (`OutboxItem.needsLevel`). True while the
+    /// server's level isn't known yet (before its first answer).
+    public func serverSupports(level: Int) -> Bool { serverApiLevel.map { $0 >= level } ?? true }
+
     /// Settings shows "Your iPhone's clock is off by X" past 5 minutes (§10).
     public var clockIsOff: Bool { abs(skewMilliseconds) > 300_000 }
 }

@@ -57,6 +57,9 @@ MAX_EXPR_LENGTH = 64  # an alert's `at` (timer_expr.MAX_LENGTH)
 MAX_VAR_NAME_LENGTH = 16
 MAX_SHORT_LABEL_LENGTH = 64  # lap-type and alert labels (the Live Activity label cap)
 MAX_VARIABLE_MS = 7 * 24 * 3_600_000  # 7 days (timer_expr.MAX_MS)
+MIN_AUTO_END_MS = 60_000  # Timer.auto_end_ms: 1 minute to 24 hours (run-epic.md §1.6)
+MAX_AUTO_END_MS = 24 * 3_600_000
+MAX_TARGET_MS = 24 * 3_600_000  # LapType.target_ms (run-epic.md §1.7)
 VAR_NAME_PATTERN = r"^[a-z][a-z0-9_]{0,15}$"  # after lowercasing
 RESERVED_VAR_NAMES = frozenset({"ms", "s", "m", "h"})  # the expression units
 # end T2-M1

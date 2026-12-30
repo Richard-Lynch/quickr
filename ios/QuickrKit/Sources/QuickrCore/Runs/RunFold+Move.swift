@@ -18,6 +18,12 @@ public struct RunMoveTarget: Sendable, Hashable {
         case pauseStart(Int)
         /// Closed pause `index`'s end.
         case pauseEnd(Int)
+        /// Fold v6 (run-epic.md §1.5, §1.3): the run's start (the target is the run id), its
+        /// current terminal stop, and a mark (by its event id). Skeleton: `moveTargets` lists none
+        /// of them yet; stream 2 (ports) adds their windows.
+        case runStart
+        case runEnd
+        case mark(String)
     }
 
     /// The event a move names (`RunEventIn.target`): the boundary's next or lap, the edge's user

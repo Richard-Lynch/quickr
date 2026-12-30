@@ -39,6 +39,9 @@ function run(
     complete: true,
     steps,
     lap_types: lapTypes,
+    excluded: false,
+    counted_ms: active,
+    cycles: 0,
   };
 }
 
@@ -137,8 +140,26 @@ describe('timing chart models', () => {
   it('lap-type cards: label, lap count, median, best and mean', () => {
     expect(
       lapTypeCards([
-        { key: 'run', label: 'Run', laps: 4, best_ms: 50_000, median_ms: 62_500, mean_ms: 61_250 },
-        { key: 'rest', label: 'Rest', laps: 1, best_ms: null, median_ms: null, mean_ms: null },
+        {
+          key: 'run',
+          label: 'Run',
+          laps: 4,
+          best_ms: 50_000,
+          median_ms: 62_500,
+          mean_ms: 61_250,
+          target_ms: null,
+          runs_met: 0,
+        },
+        {
+          key: 'rest',
+          label: 'Rest',
+          laps: 1,
+          best_ms: null,
+          median_ms: null,
+          mean_ms: null,
+          target_ms: null,
+          runs_met: 0,
+        },
       ]),
     ).toEqual([
       { key: 'run', label: 'Run', laps: '4 laps', median: '1:02', best: '0:50', mean: '1:01' },

@@ -29,6 +29,8 @@ import type {
   FoldTimer,
   Frozen,
   LapType,
+  Mark as RunMark,
+  MarkWire,
   OpenSegment,
   OpenedBy,
   Pause,
@@ -355,6 +357,10 @@ class Arrival {
       else if (e.type === 'move') {
         reason = this.move(e);
         if (reason === null) return; // its effect is pass 3's
+      } else if (e.type === 'mark' || e.type === 'exclude') {
+        // Accepted, with no effect on the state yet: fold v6 gives them theirs (run-epic.md
+        // §1.3, §1.4).
+        reason = null;
       } else {
         this.accepted.push(e); // next, lap, skip, pause, resume
         return;
@@ -706,6 +712,9 @@ class Clock {
         label,
         started_at: this.openStart,
         lap_type: lapType,
+        excluded: false,
+        event_id: this.openEvent[0],
+        opened_by: this.openEvent[1],
       };
       // The lap a `lap` tap would open now.
       if (this.laps.length)
@@ -726,6 +735,10 @@ class Clock {
       terminal_id: terminalId,
       next_lap_type: nextLapType,
       lap_count: lapCount,
+      marks: [],
+      // run-epic.md §1.6: the open segment's start or the last closed pause's end.
+      last_activity_at:
+        open === null ? null : Math.max(this.openStart, ...this.pauses.map((p) => p.end)),
     };
   }
 }
@@ -899,6 +912,7 @@ function toSegments(
       lap_type: lapType,
       event_id: c.event_id,
       opened_by: c.opened_by,
+      excluded: false,
     };
   });
 }
@@ -937,6 +951,8 @@ export function projectTiming(state: RunState, timer: FoldTimer): Timing {
     skipped: state.skipped,
     pauses: state.pauses,
     terminal_id: state.terminal_id,
+    marks: state.marks,
+    auto_ended: false,
   };
 }
 
@@ -960,7 +976,10 @@ const segmentFromWire = (s: StoredSegmentWire): Segment => ({
   lap_type: s.lap_type ?? null,
   event_id: s.event_id ?? null,
   opened_by: s.opened_by ?? null,
+  excluded: s.excluded ?? false,
 });
+const markToWire = (m: RunMark): MarkWire => ({ ...m, at: formatInstant(m.at) });
+const markFromWire = (m: MarkWire): RunMark => ({ ...m, at: parseInstant(m.at) });
 const pauseToWire = (p: Pause): PauseWire => ({
   start: formatInstant(p.start),
   end: formatInstant(p.end),
@@ -992,6 +1011,9 @@ export function stateToWire(state: RunState): RunStateWire {
     skipped: [...state.skipped],
     effects: { ...state.effects },
     pauses: state.pauses.map(pauseToWire),
+    marks: state.marks.map(markToWire),
+    last_activity_at:
+      state.last_activity_at === null ? null : formatInstant(state.last_activity_at),
   };
   delete wire.reopen_id; // not on the wire
   delete wire.open_event_id;
@@ -1017,6 +1039,8 @@ export function stateFromWire(state: RunStateWire): RunState {
     skipped: [...state.skipped],
     pauses: state.pauses.map(pauseFromWire),
     effects: { ...state.effects },
+    marks: state.marks.map(markFromWire),
+    last_activity_at: state.last_activity_at === null ? null : parseInstant(state.last_activity_at),
   };
 }
 
@@ -1027,6 +1051,7 @@ export function timingToWire(t: Timing): TimingWire {
     ended_at: formatInstant(t.ended_at),
     segments: t.segments.map(segmentToWire),
     pauses: t.pauses.map(pauseToWire),
+    marks: t.marks.map(markToWire),
   };
 }
 
@@ -1042,5 +1067,7 @@ export function timingFromWire(t: StoredTimingWire): Timing {
     segments: t.segments.map(segmentFromWire),
     pauses: t.pauses.map(pauseFromWire),
     terminal_id: t.terminal_id ?? null,
+    marks: (t.marks ?? []).map(markFromWire),
+    auto_ended: t.auto_ended ?? false,
   };
 }

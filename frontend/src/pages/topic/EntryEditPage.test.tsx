@@ -58,7 +58,7 @@ const topic: TopicDetail = {
 const version: TopicVersionOut = {
   version: 1,
   questions: [],
-  timer: { steps: [], laps: [], variables: [] },
+  timer: { steps: [], laps: [], variables: [], auto_end_ms: null, run_noun: null },
   change_note: '',
   created_at: '2026-10-01T00:00:00Z',
   entry_count: 1,
@@ -72,6 +72,8 @@ const timing: EntryOut['timing'] = {
   complete: true,
   edited: false,
   terminal_id: null,
+  marks: [],
+  auto_ended: false,
   segments: [
     {
       kind: 'lap',
@@ -84,6 +86,7 @@ const timing: EntryOut['timing'] = {
       lap_type: null,
       event_id: null,
       opened_by: null,
+      excluded: false,
     },
   ],
   skipped: [],
@@ -105,6 +108,7 @@ function entry(t: EntryOut['timing']): EntryOut {
     meta: {},
     answers: [],
     timing: t,
+    excluded: false,
   };
 }
 
@@ -207,6 +211,8 @@ const stepped: TopicVersionOut = {
     ],
     laps: [],
     variables: [],
+    auto_end_ms: null,
+    run_noun: null,
   },
 };
 
@@ -219,6 +225,8 @@ const steppedTiming: NonNullable<EntryOut['timing']> = {
   complete: true,
   edited: false,
   terminal_id: null,
+  marks: [],
+  auto_ended: false,
   segments: [
     {
       kind: 'step',
@@ -231,6 +239,7 @@ const steppedTiming: NonNullable<EntryOut['timing']> = {
       lap_type: null,
       event_id: null,
       opened_by: null,
+      excluded: false,
     },
     {
       kind: 'step',
@@ -243,6 +252,7 @@ const steppedTiming: NonNullable<EntryOut['timing']> = {
       lap_type: null,
       event_id: null,
       opened_by: null,
+      excluded: false,
     },
   ],
   skipped: [],
@@ -805,6 +815,8 @@ describe('EntryEditPage entry actions: rows', () => {
           timing: e.timing && {
             ...e.timing,
             terminal_id: null,
+            marks: [],
+            auto_ended: false,
             segments: e.timing.segments.map((x) => ({ ...x, event_id: null, opened_by: null })),
           },
         }),

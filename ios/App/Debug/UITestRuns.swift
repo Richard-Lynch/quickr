@@ -375,6 +375,7 @@ struct FakeServerRun: Sendable {
             "source": source, "channel": "ios", "captured_at": RunInstant.format(entry.timing.endedAt),
             "created_at": RunInstant.format(entry.createdAt), "updated_at": RunInstant.format(entry.updatedAt),
             "notes": entry.notes, "meta": entry.meta, "answers": FakeServer.echo(answers), "timing": timing,
+            "excluded": false,
         ]
     }
 }
